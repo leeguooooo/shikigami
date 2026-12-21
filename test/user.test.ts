@@ -38,6 +38,7 @@ function harness() {
     s = new Service(":memory:", cfg, api);
   const launches: string[] = [];
   s.worker = (cmd, ...args) => {
+    if (cmd === "capabilities") return { isolated: true, ready: true };
     if (cmd === "spawn") {
       launches.push(args[4]!);
       return { id: args[4] };
@@ -131,6 +132,7 @@ test("follow-up after completion reuses the verified session and worktree", () =
   let first = "",
     parent = "";
   s.worker = (cmd, ...args) => {
+    if (cmd === "capabilities") return { isolated: true, ready: true };
     if (cmd === "spawn") {
       first = args[4]!;
       return { id: first };
@@ -164,4 +166,120 @@ test("follow-up after completion reuses the verified session and worktree", () =
   s.dispatch();
   expect(parent).toBe(first);
   expect(first).not.toBe("");
+});
+
+test("worker unavailable leaves authorized request queued and accepts stop", () => {
+  const { s, api, start, launches } = harness();
+  api.comments = [start];
+  s.worker = () => {
+    throw Error("offline");
+  };
+  s.tick();
+  expect(s.get("dispatch")).toBe("waiting_worker");
+  expect(s.one("select count(*) n from queue")?.n).toBe(1);
+  expect(s.one("select count(*) n from runs")?.n).toBe(0);
+  s.exec("update tasks set poll=0");
+  api.comments.push({ ...start, id: "stop", content: "/停止" });
+  s.tick();
+  expect(s.task(task.guid)?.state).toBe("cancelled");
+  expect(launches).toHaveLength(0);
+});
+
+import { questionProject } from "../src/policy.ts";
+test("group answers require project permission for the speaker and the group and run read-only", () => {
+  const { s, api } = harness();
+  const m = {
+    message_id: "om_1234",
+    chat_id: "oc_team",
+    msg_type: "text",
+    content: "[式神] repo 怎样配置？",
+    sender: { id: "member", sender_type: "user" },
+  };
+  const g = {
+    id: m.chat_id,
+    since: new Date().toISOString(),
+    external: false,
+    answerProjects: ["/repo"],
+  };
+  s.cfg = { ...cfg, groups: [g], grants: { member: { "/repo": ["query"] } } };
+  expect(questionProject(s.cfg, m)).toBe("/repo");
+  expect(questionProject({ ...s.cfg, grants: {} }, m)).toBeUndefined();
+  expect(
+    questionProject({ ...s.cfg, groups: [{ ...g, external: true }] }, m),
+  ).toBeUndefined();
+  expect(
+    questionProject({ ...s.cfg, groups: [{ ...g, answerProjects: [] }] }, m),
+  ).toBeUndefined();
+  expect(
+    questionProject(s.cfg, { ...m, content: "[式神] repo 请帮忙发布？" }),
+  ).toBeUndefined();
+  const call = api.call.bind(api);
+  api.call = (...args: string[]) =>
+    args[1] === "+chat-messages-list"
+      ? ({ messages: [m] } as any)
+      : args[2] === "list"
+        ? ({ items: [] } as any)
+        : call(...args);
+  const worker = s.worker;
+  const received: string[][] = [];
+  s.worker = (...args) => {
+    received.push(args);
+    return worker(...args);
+  };
+  s.tick();
+  s.tick();
+  expect(received.find((a) => a[0] === "spawn")).toContain("--read-only");
+  expect(
+    api.sent.filter(
+      (a) => a.includes("+messages-send") && a.includes(m.chat_id),
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.sent.some((a) => a.includes("+create") || a.includes("+comment")),
+  ).toBeFalse();
+});
+
+import { exportComment } from "../src/comment-images.ts";
+test("user-side comment image upload is scoped to a matching task, cleans up and never guesses between comments", () => {
+  const { api } = harness();
+  api.comments = [
+    { id: "a", content: "[图片]", creator: { type: "user", id: "owner" } },
+    { id: "b", content: "[Image]" },
+  ];
+  const browser = {
+    bin: "/bin/chrome-use",
+    profile: "test",
+    origin: "https://www.larksuite.com",
+  };
+  const calls: string[] = [];
+  const capture = (comment: string) => (args: string[]) => {
+    calls.push(args[0]!);
+    if (args[0] !== "eval") return "";
+    expect(args[1]).toContain("box.dataset.commentId!==target.comment");
+    return (
+      "SHIKIGAMI_IMAGES=" +
+      JSON.stringify({
+        task: "task",
+        comment,
+        pictures: [
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        ],
+      })
+    );
+  };
+  expect(() =>
+    exportComment(api, "task", "a", browser, capture("b")),
+  ).toThrow();
+  expect(calls.at(-1)).toBe("done");
+  expect(api.sent).toHaveLength(0);
+  expect(exportComment(api, "task", "a", browser, capture("a"))).toBe(1);
+  expect(api.sent[0]).toEqual([
+    "task",
+    "+upload-attachment",
+    "--resource-id",
+    "task",
+    "--file",
+    "comment-a-1.png",
+  ]);
+  expect(calls.at(-1)).toBe("done");
 });

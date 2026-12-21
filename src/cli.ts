@@ -12,7 +12,7 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark …",
+      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark …",
     );
     return;
   }
@@ -57,14 +57,21 @@ async function main() {
   const s = new Service(join(home, "state.sqlite"), cfg);
   const out = (v: any) => console.log(JSON.stringify(v));
   switch (cmd) {
+    case "check-model": {
+      const worker = cfg.worker ?? cfg.probeWorker;
+      if (!worker) throw Error("No configured worker");
+      out(invoke(worker, ["check-model", cfg.host ?? "codex"]));
+      break;
+    }
     case "doctor": {
       const user = s.api.check();
       const listed = s.api.call("task", "tasks", "list", "--page-size", "100");
       let worker;
       try {
-        worker = cfg.probeWorker
-          ? invoke(cfg.probeWorker, ["capabilities"])
-          : s.worker("capabilities");
+        worker = invoke(cfg.worker ?? cfg.probeWorker, [
+          "capabilities",
+          cfg.host ?? "codex",
+        ]);
       } catch {}
       out({
         user: user.status,
@@ -89,7 +96,8 @@ async function main() {
         executor: !!cfg.executor,
         isolated: worker?.isolated === true,
       });
-      if (!worker?.isolated) process.exitCode = 2;
+      if (!worker?.isolated || (cfg.worker && !worker?.ready))
+        process.exitCode = 2;
       break;
     }
     case "status":
@@ -99,7 +107,25 @@ async function main() {
         lastPoll: s.get("lastPoll"),
         heartbeat: s.get("heartbeat"),
         tasks: s.all("select id,state,progress from tasks"),
-        running: s.all("select id,state from runs where ended is null"),
+        dispatch: s.get("dispatch") ?? (cfg.worker ? "idle" : "disabled"),
+        running: s
+          .all("select id,task,state from runs where ended is null")
+          .map((row) => {
+            try {
+              const status = s.worker("status", row.id);
+              if (status.id === row.id)
+                return {
+                  ...row,
+                  host: status.host,
+                  pid: status.pid,
+                  session: status.session,
+                  attended: status.attended,
+                  pauseRequested: status.pauseRequested,
+                  workerState: status.state,
+                };
+            } catch {}
+            return { ...row, workerState: "unknown" };
+          }),
         outbox: s.all("select state,count(*) n from outbox group by state"),
       });
       break;
@@ -151,13 +177,8 @@ async function main() {
       });
       try {
         s.exec(
-          "update outbox set state=case when kind in ('attachment','attend') then 'blocked' else 'pending' end,retry=retry+1 where state='sending'",
+          "update outbox set state=case when kind in ('attachment','attend','comment-image') then 'blocked' else 'pending' end,retry=retry+1 where state='sending'",
         );
-        if (cfg.worker) {
-          const cap = s.worker("capabilities");
-          if (!cap?.isolated || !cap?.ready)
-            throw Error("Isolated worker and model access required");
-        }
         do {
           try {
             s.set("heartbeat", String(Date.now()));

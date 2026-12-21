@@ -12,11 +12,13 @@ if (process.platform !== "darwin" || statSync(settings).mode & 0o077)
 const [name, ...args] = process.argv.slice(2);
 const probe = name === "probe";
 const executable = realpathSync(probe ? process.execPath : cfg.hosts[name!]);
-const cwd = realpathSync(process.cwd()),
+const cwd = realpathSync(process.env.OCS_MANAGED_CWD ?? process.cwd()),
   root = realpathSync(join(base, ".shikigami", "sandbox"));
 if (!cwd.startsWith(root + "/") || !isAbsolute(executable))
   throw Error("outside isolated worktree");
-const home = join(cwd, ".agent-home");
+const home = join(root, ".homes", cwd.slice(root.length + 1));
+if (!/^(?:[0-9a-f-]{36}|probe)$/.test(cwd.slice(root.length + 1)))
+  throw Error("Invalid managed directory");
 mkdirSync(home, { mode: 0o700, recursive: true });
 if (realpathSync(home) !== home) throw Error("unsafe agent home");
 mkdirSync(join(home, ".codex"), { recursive: true, mode: 0o700 });
@@ -35,9 +37,11 @@ let profile = `(version 1)
 (deny default)
 (import "system.sb")
 (allow process-exec process-fork sysctl-read file-read-metadata)
-(allow file-read* (subpath "/usr/lib") (subpath "/usr/share") (subpath "/usr/bin") (subpath "/bin") (subpath "/System") (subpath "/Library/Apple") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/Applications/Xcode.app/Contents/Developer") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (literal (param "BIN")) (subpath (param "WORK")))
-(allow file-write* (subpath (param "WORK")) (literal "/dev/null"))
+(allow file-read* (subpath "/usr/lib") (subpath "/usr/share") (subpath "/usr/bin") (subpath "/bin") (subpath "/System") (subpath "/Library/Apple") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/Applications/Xcode.app/Contents/Developer") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (literal (param "BIN")) (subpath (param "WORK")) (subpath (param "AGENT_HOME")))
+(allow file-write* (subpath (param "AGENT_HOME")) (literal "/dev/null"))
 (allow mach-lookup (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center"))`;
+if (probe || process.env.OCS_MANAGED_READ_ONLY === "0")
+  profile += '\n(allow file-write* (subpath (param "WORK")))';
 if (cfg.proxyPort) {
   if (
     !Number.isInteger(cfg.proxyPort) ||
@@ -75,12 +79,14 @@ const r = spawnSync(
     "-D",
     "WORK=" + cwd,
     "-D",
+    "AGENT_HOME=" + home,
+    "-D",
     "BIN=" + executable,
     "-p",
     profile,
     executable,
     ...(probe ? ["-e", check, ...files.map((f) => join(base, f))] : args),
   ],
-  { env, stdio: "inherit" },
+  { env, cwd, stdio: "inherit" },
 );
 process.exit(r.status ?? 1);

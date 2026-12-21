@@ -1,3 +1,4 @@
+import { exportComment } from "./comment-images.ts";
 import { reference, sourceText, images, transfer } from "./source.ts";
 import { Engine } from "./engine.ts";
 import {
@@ -7,6 +8,8 @@ import {
   snapshot,
   hash,
   actionValid,
+  answerScope,
+  questionProject,
 } from "./policy.ts";
 import { invoke } from "./lark-user.ts";
 
@@ -28,6 +31,7 @@ export class Service extends Engine {
       "select * from tasks where state!='cancelled' and poll<=?",
       now,
     )) {
+      if (t.id.startsWith("question:")) continue;
       if (shadow && !this.cfg.testTasks?.includes(t.id)) continue;
       if (!seen.has(t.id) && t.state !== "done")
         this.observe(this.api.task(t.id));
@@ -75,13 +79,38 @@ export class Service extends Engine {
         )
           continue;
         this.event("im:" + m.message_id, m, () => {
-          if (!shadow)
-            this.notify(
-              m.message_id,
-              JSON.stringify(m),
-              "create",
-              "create:" + m.message_id,
+          if (shadow) return;
+          const project = questionProject(this.cfg, m);
+          if (project) {
+            const id = "question:" + m.message_id;
+            const body = JSON.stringify({
+              question: m.content,
+              source: m.message_app_link,
+            });
+            this.exec(
+              "insert into tasks(id,body,digest,project,actor,state,updated,chat) values(?,?,?,?,?,'authorized',?,?)",
+              id,
+              body,
+              hash(body),
+              project,
+              m.sender.id,
+              now,
+              m.chat_id,
             );
+            this.audit(
+              id,
+              "authorized",
+              JSON.stringify([m.sender.id, project, "query"]),
+            );
+            this.enqueue(this.task(id)!, "query", "");
+            return;
+          }
+          this.notify(
+            m.message_id,
+            JSON.stringify(m),
+            "create",
+            "create:" + m.message_id,
+          );
         });
       }
       this.set(key, new Date(now - 60000).toISOString());
@@ -280,9 +309,33 @@ export class Service extends Engine {
             }
             break;
           }
+          case "comment-image": {
+            if (!this.cfg.browser || !task || task.state === "cancelled")
+              throw Error("No browser");
+            exportComment(this.api, x.task, x.body, this.cfg.browser);
+            break;
+          }
           case "attachment": {
             const { msg, key } = JSON.parse(x.body);
             transfer(this.api, x.task, msg, key);
+            break;
+          }
+          case "answer": {
+            if (
+              !task ||
+              !answerScope(this.cfg, task.chat, task.actor, task.project)
+            )
+              throw Error("Question scope revoked");
+            this.api.call(
+              "im",
+              "+messages-send",
+              "--chat-id",
+              task.chat,
+              "--text",
+              x.body,
+              "--idempotency-key",
+              hash(x.id).slice(0, 32),
+            );
             break;
           }
           case "private":
@@ -312,9 +365,17 @@ export class Service extends Engine {
         }
         this.exec("update outbox set state='sent' where id=?", x.id);
       } catch {
+        if (x.kind === "comment-image")
+          this.notify(
+            x.task,
+            "无法核对评论图片，请查看任务 " + x.task,
+            "private",
+            "review:" + x.id,
+          );
         this.exec(
           "update outbox set state=?,retry=retry+1,next=? where id=?",
-          ["attend", "attachment"].includes(x.kind) || x.retry >= 5
+          ["attend", "attachment", "comment-image"].includes(x.kind) ||
+            x.retry >= 5
             ? "blocked"
             : "pending",
           Date.now() + 30000 * 2 ** x.retry,
@@ -360,11 +421,25 @@ export class Service extends Engine {
         );
     }
     for (const row of this.all("select * from tasks where state='queued'")) {
+      if (row.id.startsWith("question:")) {
+        if (!answerScope(this.cfg, row.chat, row.actor, row.project))
+          this.stop(row.id);
+        continue;
+      }
       const current = this.api.task(row.id);
       if (!eligible(current, this.cfg) || snapshot(current) !== row.digest)
         this.observe(current);
     }
-    for (let n = 0; n < (this.cfg.limit ?? 3); n++) this.dispatch();
+    if (this.cfg.worker && this.one("select 1 from queue limit 1")) {
+      let ready = false;
+      try {
+        const cap = this.worker("capabilities", this.cfg.host ?? "codex");
+        ready = cap.isolated === true && cap.ready === true;
+      } catch {}
+      this.set("dispatch", ready ? "ready" : "waiting_worker");
+      if (ready)
+        for (let n = 0; n < (this.cfg.limit ?? 3); n++) this.dispatch();
+    }
     this.flush();
   }
 }

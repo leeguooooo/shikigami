@@ -53,17 +53,19 @@ lark 指向官方 CLI，避免自动外发的包装器。agentId 填已有负责
 }
 ```
 
-也可用 projectRules 指向现有 project-rules.json。规则按顺序匹配。groups 逐条配置 id、external 和 since（ISO 时间）。只接收以 [式神] 开头的需求。直接授权须在 grants 中按发送人 open_id、项目绝对路径和操作数组登记。默认仅本人。外部群消息只创建本人任务，外发必须审批。
+也可用 projectRules 指向现有 project-rules.json。规则按顺序匹配。groups 逐条配置 id、external 和 since（ISO 时间）。只接收以 [式神] 开头的需求。直接授权须在 grants 中按发送人 open_id、项目绝对路径和操作数组登记。默认仅本人。外部群需求不自动加入外部联系人，外发必须审批。
+
+内部群可另设 answerProjects，值为允许在该群回答的项目绝对路径数组。只有发送人具备 query 权限，且问题只匹配一个允许公开给该群的项目时，才在只读克隆中查询。用 [式神] query 提问或在句尾加问号。含改动意图、匹配不明确或权限不足的消息走任务确认。发送前重新检查权限。
 
 先运行 `shikigami doctor` 再用 `shikigami once`。持续轮询用 `shikigami serve`。默认影子模式只处理 testTasks 中的任务，屏蔽发送，执行限查询。省略 worker 即完全不派发。影子数据库和正式数据库分别使用不同的 SHIKIGAMI_HOME。
 
 ## 执行边界
 
 - macOS 使用同一登录账号。`scripts/worker.ts` 用独立本地克隆，移除 origin，OCS 调用 `scripts/isolated.ts`，通过 sandbox-exec 对模型进程及子进程限制文件读写、网络和环境。宿主二进制须用绝对路径。不要在仓库中提交密钥。开发会话不能读取控制器数据库或继承个人登录配置。
-- ~/.shikigami-worker.json 只允许本人读写。配置 ocs、git、path、hosts（宿主名到二进制路径）、projects（允许克隆的绝对路径）和 via（auto、rex、headless）。仅探测时设置控制器 probeWorker。执行时才设置 worker。默认不允许网络。proxyPort 只允许连接指定本机代理。代理应只允许模型服务，须另行验证隔离模型登录，确认可用后才设置 modelReady。doctor 的文件拒读探测不能证明代理权限。
+- ~/.shikigami-worker.json 只允许本人读写。配置 ocs、git、path、hosts（宿主名到二进制路径）、projects（允许克隆的绝对路径）和 via（auto、rex、headless）。仅探测时设置控制器 probeWorker。执行时才设置 worker。默认不允许网络。proxyPort 只允许连接指定本机代理。代理应只允许模型服务，配置隔离模型通道后运行 `shikigami check-model`，它在空仓库发出一次随机回执请求。若显示 pending，再次运行只查原轮次。收到完全匹配的结果、正常退出且进程组清空后，检查在相同配置和二进制下有效 24 小时。失效时继续收任务、处理停止和核对在途轮次，新任务保持排队。doctor 分别展示文件隔离、模型实测时间和派发开关。
 - evidence 指向 scripts/evidence.ts，按 ~/.shikigami-evidence.json 的项目配置核对 git、GitHub checks、PR、测试部署或设备证据。Jenkins 适配器要返回 result、environment、revision、deployed 和 verified。检查不到即待确认。
 - executor 默认空。scripts/executor.ts 只接受 ~/.shikigami-executor.json 中登记的精确申请 SHA-256、项目、操作、绝对路径和固定 argv。目录项字段为 digest、project、action、bin、args。支持 deploy、agent-config、bingo、game-center 和 external。执行前再次核对 SQLite 并原子认领。外发只能针对审批中的 chat 和 text。没有配置的操作交由本人处理。
-- 当前登录用户没有应用内加急权限。提醒和日本时间 18 点的变更汇总走普通消息。评论里的图片若没有可读的消息资源 ID，需本人补充任务附件。真实模型、生产执行器和共享资源在上线前分别验收。
+- 当前登录用户没有应用内加急权限。提醒和日本时间 18 点的变更汇总走普通消息。可选 browser 配置包含 bin（chrome-use 绝对路径）、profile 和 origin（Lark 租户 HTTPS 来源）。本人评论含图片占位符时按任务和评论 ID 匹配浏览器中的图片，转为 PNG 并以本人身份附在同一任务。无法匹配或上传结果不明时提醒本人核对。真实模型、生产执行器和共享资源在上线前分别验收。
 
 ## 验收和回滚
 

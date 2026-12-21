@@ -8,9 +8,15 @@ export type Rule = { match: string; project: string; also?: string[] };
 export type Config = {
   owner: string;
   agentId?: string;
+  browser?: import("./comment-images.ts").BrowserSettings;
   rules: Rule[];
   grants?: Record<string, Record<string, string[]>>;
-  groups?: { id: string; external: boolean; since: string }[];
+  groups?: {
+    id: string;
+    external: boolean;
+    since: string;
+    answerProjects?: string[];
+  }[];
   limit?: number;
   lark: string;
   worker?: string;
@@ -121,4 +127,46 @@ export function verdict(
       : "blocked";
   if (!["code", "pr", "deploy-test", "device"].includes(kind)) return "blocked";
   return verify(kind, e) ? "done" : "blocked";
+}
+
+// A question can skip task creation only when both sender and audience are allowed.
+export function answerScope(
+  cfg: Config,
+  chat: string,
+  actor: string,
+  project: string,
+) {
+  const group = cfg.groups?.find((g) => g.id === chat);
+  return (
+    !!group &&
+    !group.external &&
+    group.answerProjects?.includes(project) === true &&
+    allowed(cfg, actor, project, "query")
+  );
+}
+export function questionProject(cfg: Config, m: any) {
+  if (
+    m.sender?.sender_type !== "user" ||
+    typeof m.content !== "string" ||
+    m.msg_type !== "text"
+  )
+    return;
+  const text = m.content.replace(/^\[式神\]\s*/, "");
+  if (!/^query\s+/i.test(text) && !/[?？]\s*$/.test(text)) return;
+  if (
+    /(?:部署|修改|发布|修复|提交|deploy|publish|fix|merge|create|delete)/i.test(
+      text,
+    )
+  )
+    return;
+  const projects = [
+    ...new Set(cfg.rules.map((r) => route(text, [r])).filter(Boolean)),
+  ];
+  const project = projects[0];
+  if (
+    project &&
+    projects.length === 1 &&
+    answerScope(cfg, m.chat_id, m.sender.id, project)
+  )
+    return project;
 }

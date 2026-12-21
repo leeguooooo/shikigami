@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { fingerprint, modelCheck } from "./readiness.ts";
 import { homedir } from "node:os";
 import {
   readFileSync,
@@ -15,6 +16,9 @@ if (statSync(settings).mode & 0o077)
   throw Error("worker settings must be private");
 const cfg = JSON.parse(readFileSync(settings, "utf8"));
 const [cmd, ...args] = process.argv.slice(2);
+const separator = args.indexOf("--");
+const readOnly = separator > 0 && args[separator - 1] === "--read-only";
+if (readOnly) args.splice(separator - 1, 1);
 const root = join(base, ".shikigami", "sandbox");
 const runner = join(import.meta.dir, "isolated.ts");
 const env = {
@@ -22,6 +26,7 @@ const env = {
   PATH: cfg.path,
   OCS_HOME: join(base, ".shikigami", "ocs"),
   OCS_MANAGED_RUNNER: runner,
+  OCS_MANAGED_READ_ONLY: readOnly || cmd === "check-model" ? "1" : "0",
   OCS_NO_UPDATE_CHECK: "1",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -42,16 +47,74 @@ if (!isAbsolute(cfg.ocs) || !isAbsolute(cfg.git) || process.getuid?.() === 0)
 const probe = join(root, "probe");
 mkdirSync(probe, { recursive: true, mode: 0o700 });
 if (realpathSync(probe) !== probe) throw Error("untrusted worktree");
-if (cmd === "capabilities") {
+function proof(host: string) {
+  if (
+    !["codex", "claude", "pi"].includes(host) ||
+    !Object.hasOwn(cfg.hosts, host)
+  )
+    throw Error("Unconfigured host");
+  return modelCheck(
+    join(base, ".shikigami"),
+    fingerprint(settings, host, [
+      cfg.ocs,
+      cfg.hosts[host],
+      runner,
+      import.meta.filename,
+    ]),
+  );
+}
+if (cmd === "check-model") {
+  const host = args[0] ?? "codex";
+  const status = proof(host);
+  const old = status.read();
+  if (old?.state === "pending") {
+    const result = JSON.parse(run(cfg.ocs, ["result", old.id]));
+    console.log(
+      JSON.stringify({ id: old.id, host, state: status.observe(result) }),
+    );
+  } else if (status.verified())
+    console.log(
+      JSON.stringify({ host, state: "verified", at: status.verified() }),
+    );
+  else {
+    const isolation = JSON.parse(run(runner, ["probe"], probe));
+    if (isolation.isolated !== true) throw Error("Isolation failed");
+    const { id, challenge } = status.start();
+    const dir = join(root, id);
+    mkdirSync(dir, { mode: 0o700 });
+    run(cfg.git, ["init", "--quiet"], dir);
+    const prompt =
+      "Connectivity check only. Do not call any tools, access files, or delegate. Reply with exactly this value and nothing else: " +
+      challenge;
+    const result = JSON.parse(
+      run(cfg.ocs, [
+        "spawn",
+        dir,
+        "--host",
+        host,
+        "--via",
+        "headless",
+        "--run-id",
+        id,
+        "--",
+        prompt,
+      ]),
+    );
+    console.log(JSON.stringify({ id, host, state: status.observe(result) }));
+  }
+} else if (cmd === "capabilities") {
   const check = JSON.parse(run(runner, ["probe"], probe));
   const cap = JSON.parse(run(cfg.ocs, ["capabilities"]));
+  const verifiedAt = Object.fromEntries(
+    Object.keys(cfg.hosts).map((h) => [h, proof(h).verified()]),
+  );
   console.log(
     JSON.stringify({
       ...cap,
       ...check,
       hosts: Object.keys(cfg.hosts),
-      ready:
-        !!cfg.proxyPort && cfg.projects.length > 0 && cfg.modelReady === true,
+      verifiedAt,
+      ready: cfg.projects.length > 0 && !!verifiedAt[args[0] ?? "codex"],
       isolated: cap.managed === true && check.isolated === true,
     }),
   );
@@ -74,6 +137,7 @@ if (cmd === "capabilities") {
     !parent.session ||
     parent.state !== "ended" ||
     !Object.hasOwn(cfg.hosts, parent.host) ||
+    !proof(parent.host).verified() ||
     !realpathSync(parent.cwd).startsWith(root + "/")
   )
     throw Error("unverified session");
@@ -90,7 +154,7 @@ if (cmd === "capabilities") {
         "--",
         prompt,
       ],
-      parent.cwd,
+      base,
     ),
   );
 } else if (cmd === "spawn") {
@@ -101,6 +165,7 @@ if (cmd === "capabilities") {
     h !== "--host" ||
     !host ||
     !Object.hasOwn(cfg.hosts, host) ||
+    !proof(host).verified() ||
     flag !== "--run-id" ||
     !id ||
     !/^[a-f0-9-]{36}$/.test(id) ||
@@ -131,7 +196,7 @@ if (cmd === "capabilities") {
     run(
       cfg.ocs,
       ["spawn", dir, "--via", cfg.via ?? "auto", ...args.slice(1)],
-      dir,
+      base,
     ),
   );
 } else if (

@@ -1,9 +1,11 @@
+import { hasImage } from "./comment-images.ts";
 import { images } from "./source.ts";
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   allowed,
   actionValid,
+  answerScope,
   eligible,
   hash,
   route,
@@ -98,7 +100,7 @@ export class Engine {
       id,
     );
     this.audit(id, state, progress);
-    this.notify(id, progress);
+    if (!id.startsWith("question:")) this.notify(id, progress);
   }
   event(id: string, data: Row, apply: () => void) {
     this.exec(
@@ -180,7 +182,14 @@ export class Engine {
     this.event("comment:" + c.id, c, () => {
       const t = this.task(id);
       if (!t) return;
-      if (images(c.content).length) {
+      if (
+        hasImage(c.content) &&
+        this.cfg.browser &&
+        c.creator.type === "user" &&
+        c.creator.id === this.cfg.owner
+      ) {
+        this.notify(id, c.id, "comment-image", "comment-image:" + c.id);
+      } else if (hasImage(c.content) || images(c.content).length) {
         this.audit(id, "comment-images", json(images(c.content)));
         this.notify(id, "评论含图片，请通过任务附件上传后确认。", "private");
       }
@@ -363,12 +372,13 @@ export class Engine {
     if (!q) return;
     try {
       const history = this.all(
-        "select result from runs where task=? and digest=? and ended is not null order by started desc limit 3",
+        "select result,op from runs where task=? and digest=? and ended is not null order by started desc limit 3",
         q.task,
         q.digest,
       );
       const last = history[0]?.result ? JSON.parse(history[0].result) : null;
       const canResume =
+        history[0]?.op === q.op &&
         last?.state === "ended" &&
         last.session &&
         last.host === (this.cfg.host ?? "codex") &&
@@ -403,6 +413,7 @@ export class Engine {
           : ["spawn", q.project, "--host", this.cfg.host ?? "codex"]),
         "--run-id",
         q.id,
+        ...(q.op === "query" ? ["--read-only"] : []),
         "--",
         prompt,
       );
@@ -509,6 +520,19 @@ export class Engine {
           result.state === "ended" && data?.kind === r.op
             ? verdict(result.reply, (kind, e) => this.verify(t, kind, e))
             : "blocked";
+        if (t.id.startsWith("question:")) {
+          if (
+            state === "done" &&
+            answerScope(this.cfg, t.chat, t.actor, t.project)
+          ) {
+            this.state(t.id, "done", data.summary);
+            this.notify(t.id, data.summary, "answer", "answer:" + t.id);
+          } else {
+            this.state(t.id, "blocked", "答疑需本人复核");
+            this.notify(t.id, "群内查询未能核实，请查看 " + t.id, "private");
+          }
+          return;
+        }
         if (state === "awaiting_approval" && this.cfg.shadow === false)
           this.request(t, data.request);
         else {
