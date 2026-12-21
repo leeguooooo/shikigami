@@ -28,13 +28,17 @@ Not on Windows yet: lark-cli is a `.cmd` shim there, and cmd.exe would re-parse 
 
 ## Migrate from OCS Lark
 
-Install [Shikigami](../README.md#quick-start) first. Keep the same user and `OCS_HOME`. The poller reads the existing `lark/state.json` in place, including watches, group membership, cursors and pending reactions. Do not copy an older snapshot over a running poller.
+Keep the same user and `OCS_HOME`. The OCS installer with migration support detects an existing Lark state directory or login item and calls Shikigami before replacing the OCS binary. If you use a package manager or an older installer, install [Shikigami](../README.md#quick-start) and run the same migration directly.
 
-1. Before upgrading OCS, run `ocs lark status --json` and `shikigami lark status --json`. Compare the watches and groups. If no old poller or login item exists, skip the shutdown steps.
-2. Save a private backup of the current login item and state directory. Run `ocs lark stop` and wait for its PID to exit. On macOS, unload the old job if still loaded with `launchctl bootout "gui/$(id -u)/com.leeguooooo.ocs.lark"`. On Linux, stop the old unit with `systemctl --user stop ocs-lark.service`.
-3. Run `ocs lark autostart off` with the old OCS binary. When upgrading after the split, `ocs lark` already forwards to Shikigami. Use the saved old binary for this step.
-4. If login startup was enabled, run `shikigami lark autostart on`. Start the new poller with `shikigami lark start`. Check `shikigami lark status --json` for a new PID, advancing `lastPoll`, and the original watches and groups. Leave idle installations stopped.
-5. Upgrade OCS. The old command forwards to Shikigami during the transition. Use `shikigami lark` in new scripts. Pi users can run `shikigami lark hook install pi` to keep the post-send reminder.
+```sh
+shikigami lark migrate --dry-run
+shikigami lark migrate
+shikigami lark status --json
+```
+
+The migration preserves the interval and whether a poller was running. It moves a matching launchd or systemd login item, keeps private backups and reads watches, groups, cursors and in-flight IDs from the same `$OCS_HOME/lark/state.json`. An interrupted migration resumes from its journal. Repeating the command does not duplicate the consumer. Check the PID and an advancing `lastPoll` if the service was running.
+
+Custom service files, ambiguous processes and active bot watches require manual review. Do not start a second consumer or restore an older state file over a live poller. Pi users can run `shikigami lark hook install pi` for post-send reminders. Existing `ocs lark` scripts use the compatibility forwarder.
 
 For rollback, stop the new poller and unload its login item (`com.leeguooooo.shikigami.lark` or `shikigami-lark.service`). Run `shikigami lark autostart off`, restore the previous OCS binary, and restore its startup settings. Verify a single live poller before resuming work. The task controller and the Lark poller have separate startup commands.
 

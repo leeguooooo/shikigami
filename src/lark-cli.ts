@@ -1,4 +1,5 @@
-import {piHook} from "./pi-lark.ts";
+import { migrate } from "./lark-migrate.ts";
+import { piHook } from "./pi-lark.ts";
 // `shikigami lark …`: command layer over src/lark.ts (docs/lark.md).
 import { spawn, spawnSync } from "node:child_process";
 import { openSync, readFileSync, statSync, writeFileSync, renameSync, unlinkSync, mkdirSync } from "node:fs";
@@ -22,7 +23,7 @@ import { LOOP_LIMIT, party, pollParty, sendCount } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { partyMessages } from "./party/i18n.ts";
 
-export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}$/;
 const DURATION_RE = /^(\d{1,4})(m|h|d)$/;
 const UNIT = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
@@ -54,7 +55,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
-    start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
     party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
@@ -70,6 +71,17 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   });
 
   switch (sub) {
+    case "migrate": {
+      if (rest.length) throw Error(L.usage);
+      const plan = larkAutostartPlan(env);
+      if (plan?.kind !== "file") throw Error(L.autostartUnsupported);
+      const result = await migrate({
+        env, read: () => readPoller(env), current: codeStamp, legacyContent,
+        login: () => plan, start: (seconds) => ensureUnderLock(seconds, env),
+      }, parsed.flags.has("dry-run"));
+      console.log(JSON.stringify(result));
+      return;
+    }
     case "list": return listWatches(parsed.flags.has("json"), L, env);
     case "status": return status(parsed.flags.has("json"), L, partyMessages(lang), env);
     case "autostart": {
@@ -433,6 +445,13 @@ async function ensurePollerSerial(interval: number, env: NodeJS.ProcessEnv, give
     return readPoller(env)?.pid ?? null;
   }
   try {
+    return await ensureUnderLock(interval, env, given);
+  } finally {
+    unlock();
+  }
+}
+
+async function ensureUnderLock(interval: number, env: NodeJS.ProcessEnv, given?: PollerService | null): Promise<number | null> {
     let service: PollerService | null = given ?? null;
     let plan: { path: string } | null = null;
     if (given === undefined) {
@@ -449,9 +468,6 @@ async function ensurePollerSerial(interval: number, env: NodeJS.ProcessEnv, give
       return ok;
     };
     return await ensurePollerLocked(interval, env, service, reload, start);
-  } finally {
-    unlock();
-  }
 }
 
 async function waitForNewPoller(env: NodeJS.ProcessEnv, old: number | null, ms: number): Promise<number | null> {
@@ -622,9 +638,12 @@ async function serve(interval: number, once: boolean, lang: Lang, env: NodeJS.Pr
         stamp("round failed: " + record.lastError);
       }
       writePoller(record, env);
-      if (once) break;
+      if (once || stopping) break;
       if (Date.now() - lastActive > IDLE_EXIT_MS) { stamp("no watched messages or party members for 30 min; exiting (shikigami lark send/watch/party join starts it again)"); break; }
-      await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, interval * 1000); });
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, interval * 1000);
+        wake = () => { clearTimeout(timer); resolve(); };
+      });
       wake = null;
     }
   } finally {

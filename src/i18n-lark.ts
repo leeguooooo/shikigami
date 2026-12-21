@@ -2,7 +2,7 @@ import type { Lang } from "./i18n.ts";
 const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
     "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
-    "       shikigami lark start|serve [--interval <seconds>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
+    "       shikigami lark migrate [--dry-run] | start|serve [--interval <seconds>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
     "       shikigami lark party new <title> [--with <name|mail|ou_id>,…] [--keep] [--all] [--reaction <emoji_type>] | join <oc_chat> [--to <address>] [--keep] [--mention-only | --all] [--reaction <emoji_type>] | invite <oc_chat> --with <names> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <text>|- | read <oc_chat> [--limit <n>] | resume <oc_chat> | leave <oc_chat> | list [--json]",
   windows: "shikigami lark is not supported on Windows yet (lark-cli is a .cmd shim there and would re-parse message text)",
   badReaction: (v: string, like: string | null) => "not a Lark reaction emoji_type (case matters): " + v + (like !== null ? " (did you mean " + like + "?)" : "") + ". The list: https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce",
@@ -67,7 +67,7 @@ const en = {
 const zh: typeof en = {
   usage: "用法: shikigami lark send|reply [--to <地址>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply 的参数>\n" +
     "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
-    "      shikigami lark start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
+    "      shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
     "      shikigami lark party new <标题> [--with <名字|邮箱|ou_id>,…] [--keep] [--all] [--reaction <emoji_type>] | join <oc_chat> [--to <地址>] [--keep] [--mention-only | --all] [--reaction <emoji_type>] | invite <oc_chat> --with <名字> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <正文>|- | read <oc_chat> [--limit <条数>] | resume <oc_chat> | leave <oc_chat> | list [--json]",
   windows: "shikigami lark 暂不支持 Windows（那里的 lark-cli 是 .cmd 包装，会重新解析消息正文）",
   badReaction: (v, like) => "飞书没有这个表情 emoji_type（区分大小写）：" + v + (like !== null ? "（是不是 " + like + "？）" : "") + "。完整列表：https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce",
