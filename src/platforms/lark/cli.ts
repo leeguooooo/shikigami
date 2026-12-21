@@ -1,3 +1,4 @@
+import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
 import { readFileSync } from "node:fs";
@@ -23,7 +24,7 @@ import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -76,12 +77,13 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const rest = parsed.positional.slice(1);
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
-    send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
+    cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
     party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
+  if (sub === "cover" && rest.length === 1) return cover(rest[0]!, flag("for"), flag("reply-to"), flag("external"));
   if (sub === "hook") return hook(rest, L, env);
   if (sub === "config") return config(rest, L, partyMessages(lang), env);
   if (process.platform === "win32" && !["list", "status", "unwatch"].includes(sub)) throw new Error(L.windows);

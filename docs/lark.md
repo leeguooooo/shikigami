@@ -136,3 +136,17 @@ watched messages are told once an hour, and polling resumes by itself after `lar
 `$OCS_HOME/lark/state.json` (watches, cursors, handled ids), `state.lock`, `poller.json` (pid,
 interval, last error), `poller.log`. `OCS_LARK_CLI` overrides the lark-cli path; otherwise PATH,
 `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` are searched.
+
+## Cover a direct conversation
+
+From a trusted Git project on the machine where you use Lark, run:
+
+```sh
+shikigami lark cover ou_example --for 30m
+```
+
+This foreground command **sends replies as your signed-in user**. It covers one existing direct conversation, starting after its latest message. Use a test contact first. Press Ctrl+C to end coverage. Sending a message yourself ends coverage on the next conversation check. An in-flight send cannot be recalled. The default duration is 15 minutes.
+
+The command uses OCS and Codex in your current project and home directory. It does not need the isolated task worker. Incoming text goes to your model for drafting. Use only with trusted contacts. Chinese drafts require stop-slop 1.12 or later. The model can return silence, and uncertain delivery stops the command without resending. To deliberately include a specific unanswered message at startup, add `--reply-to om_example`. It must still be the most recent message from that contact, with a prior message available as a cursor.
+
+For a trusted external contact, opt in with `--external "Exact display name"`. This requires lark-cli-ext and Chrome signed into the same account. Only an explicit external-chat refusal permits the fallback. The name must match the incoming sender and a single external search result. Verify the account and contact first. An external send is checked against the conversation before the next turn.

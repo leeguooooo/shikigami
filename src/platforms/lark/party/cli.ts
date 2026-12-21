@@ -320,12 +320,38 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
 /** How to take part: the group announcement (one text block per line; the page block id is the chat id).
  * Without the announcement scopes, a pinned message instead. A CJK title gets the Chinese steps. */
 async function writeGuide(run: LarkRun, chat: string, title: string, L: Text, env: NodeJS.ProcessEnv): Promise<void> {
-  const guideText = partyMessages("zh").partyGuide(title, chat);
+  const guideText = partyMessages(/\p{Script=Han}/u.test(title) ? "zh" : "en").partyGuide(title, chat);
   const existing = parseLarkJson(await run(["api", "GET", "/open-apis/docx/v1/chats/" + chat + "/announcement/blocks", "--as", "user"]));
   const firstLine = guideText.split("\n")[0]!.replace(/^## /, "");
-  type Run = { elements?: Array<{ text_run?: { content?: string } }> };
-  if (existing.ok && ((existing.data.items as Array<{ text?: Run; heading2?: Run }> | undefined) ?? [])
-    .some((b) => (b.heading2 ?? b.text)?.elements?.[0]?.text_run?.content === firstLine)) { console.error(L.partyAnnounced); return; }
+  if (existing.ok && Array.isArray(existing.data.items)) {
+    const rows = existing.data.items.filter(b => b.block_type !== 1);
+    const lines = rows.map(b => (b.heading2 ?? b.text ?? b.ordered ?? b.bullet)?.elements?.[0]?.text_run?.content);
+    const start = lines.findIndex(line => line === firstLine || line === partyMessages("zh").partyGuide(title, chat).split("\n")[0]!.slice(3));
+    if (start >= 0) {
+      // Update legacy command lines only. Never repost a notice or replace custom paragraphs.
+      const desired = partyMessages(lines[start].startsWith("这是") ? "zh" : "en")
+        .partyGuide(title, chat).split("\n").map(line => line.replace(/^(## |· |\d+\. )/, ""));
+      const changes = rows.slice(start, start + desired.length).flatMap((row, i) => {
+        const old = lines[start + i];
+        if (!old || (row.ordered ?? row.bullet ?? row.text)?.elements?.length !== 1) return [];
+        const key = /^(安装 ocs：|Install ocs:)/.test(old) ? "shikigami/main/install.sh"
+          : old.startsWith("建议装上 stop-slop") ? "stop-slop-zh/main/install.sh"
+          : old.startsWith("有人 @你 或回复你的消息，ocs ") ? "shikigami lark config reaction"
+          : old.includes("ocs lark party join " + chat) ? "shikigami lark party join "
+          : old.includes("ocs lark party leave " + chat) ? "shikigami lark party leave " : null;
+        const value = key && desired.find(line => line.includes(key));
+        if (!value || value === old) return [];
+        return [{block_id: row.block_id, update_text_elements: {elements: [{text_run: {content: value}}]}}];
+      });
+      if (changes.length) {
+        const updated = parseLarkJson(await run(["api", "PATCH", "/open-apis/docx/v1/chats/" + chat + "/announcement/blocks/batch_update",
+          "--as", "user", "--data", JSON.stringify({requests: changes})]));
+        if (!updated.ok) throw Error("Could not update the existing group announcement");
+      }
+      console.error(L.partyAnnounced);
+      return;
+    }
+  }
   // "## " lines become headings, "· " bullets, "1. " numbered steps; plain text blocks if the rich ones are refused.
   const block = (line: string, rich: boolean) => {
     const el = (content: string) => ({ elements: [{ text_run: { content: content === "" ? " " : content } }] });

@@ -144,3 +144,7 @@ session. This is read-only: status never switches sessions or sends anything.
 Before drafting, read stop-slop-zh and your private chat-style.md if configured. Before delivery, the CLI checks that the optional profile is readable and nonempty. It never passes the profile to the detector. The host must verify that the authoring agent read it. The CLI looks at the latest 50 group messages, keeps up to ten of your own text or post messages, and refuses an identical reply to the same parent. This is a snapshot, not a lock across concurrent writers.
 
 Chinese drafts require stop-slop 1.12.0 or newer on PATH. The CLI passes prior text via stdin to `detect --chat --history -` and removes its private draft file after checking. A failed lookup or missing compatible checker stops delivery. The same checks apply before the external fallback. Use `--ask` for a decision, not to skip writing checks.
+
+### After an approval
+
+A thumbs-up to `--ask` covers the action described in that question. For an actual change, record the requester, owner, original message link and approved scope in the team's existing tracker. Use a Lark task if that is where the team tracks work. Link the result (PR, deployment or configuration version) and note what was verified. Reuse an existing record for the same request. Keep the record within the original audience and permissions. Ordinary questions need no extra record. A thumbs-down stops the proposed action. This is guidance in the wake message. Shikigami does not create a task automatically.
