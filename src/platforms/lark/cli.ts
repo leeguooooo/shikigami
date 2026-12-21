@@ -2,6 +2,7 @@
 // agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
+import { migrate } from "./migrate.ts";
 import type { Lang } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
@@ -22,7 +23,7 @@ import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -76,7 +77,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
-    start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
     party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
@@ -92,6 +93,17 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   });
 
   switch (sub) {
+    case "migrate": {
+      if (rest.length) throw Error(L.usage);
+      const plan = larkAutostartPlan(env);
+      if (plan?.kind !== "file") throw Error(L.autostartUnsupported);
+      const result = await migrate({
+        env, read: () => W.readPoller(env), current: codeStamp, legacyContent,
+        login: () => plan, start: (seconds) => W.ensureUnderLock(seconds, env),
+      }, parsed.flags.has("dry-run"));
+      console.log(JSON.stringify(result));
+      return;
+    }
     case "list": return W.listWatches(parsed.flags.has("json"), L, env);
     case "status": return W.status(parsed.flags.has("json"), L, env);
     case "autostart":

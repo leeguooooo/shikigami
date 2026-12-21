@@ -375,6 +375,14 @@ async function ensurePollerSerial(interval: number, env: NodeJS.ProcessEnv, give
     return readPoller(env)?.pid ?? null;
   }
   try {
+    return await ensureUnderLock(interval, env, given);
+  } finally {
+    unlock();
+  }
+}
+
+/** ensurePoller's work, for a caller that already holds the ".ensure" lock (lark migrate). */
+async function ensureUnderLock(interval: number, env: NodeJS.ProcessEnv, given?: PollerService | null): Promise<number | null> {
     let service: PollerService | null = given ?? null;
     let plan: { path: string } | null = null;
     if (given === undefined) {
@@ -391,9 +399,6 @@ async function ensurePollerSerial(interval: number, env: NodeJS.ProcessEnv, give
       return ok;
     };
     return await ensurePollerLocked(interval, env, service, reload, start);
-  } finally {
-    unlock();
-  }
 }
 
 async function waitForNewPoller(env: NodeJS.ProcessEnv, old: number | null, ms: number): Promise<number | null> {
@@ -543,9 +548,12 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
           stamp("round failed: " + record.lastError);
         }
         writePoller(record, env);
-        if (once) break;
+        if (once || stopping) break;
         if (Date.now() - lastActive > IDLE_EXIT_MS) { stamp("nothing to watch for 30 min; exiting (shikigami " + P.id + " send/watch starts it again)"); break; }
-        await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, interval * 1000); });
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, interval * 1000);
+          wake = () => { clearTimeout(timer); resolve(); };
+        });
         wake = null;
       }
     } finally {
@@ -580,7 +588,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
     } else console.log(L.autostartOff(disableAutostart(plan)));
   }
 
-  return { resolveOwner, listWatches, watchLine, readPoller, status, stop, reportPoller, ensurePoller, runDm, serve, unwatch, watch, autostart, larkAutostartPlan };
+  return { resolveOwner, listWatches, watchLine, readPoller, status, stop, reportPoller, ensurePoller, ensureUnderLock, runDm, serve, unwatch, watch, autostart, larkAutostartPlan };
 }
 
 
