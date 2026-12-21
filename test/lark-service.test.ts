@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { BOOTSTRAP_TRIES, plistArguments, pollerService, type ServiceExec } from "../src/lark-service.ts";
 import { autostartPlan } from "../src/lan-autostart.ts";
 import { codeStamp, ensurePoller, legacyContent } from "../src/lark-cli.ts";
-import { larkDir, pollerPath } from "../src/lark.ts";
+import { pollerPath } from "../src/wake.ts";
+import { larkDir } from "../src/platforms/lark/chat.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 
 autoCleanupTempDirs();

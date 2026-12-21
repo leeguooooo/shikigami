@@ -8,11 +8,8 @@ import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../i18n.ts";
 import { larkMessages } from "../i18n-lark.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../lan-autostart.ts";
-import {
-  CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, pollerLogPath, readState, updateState,
-  isExternalChatError, larkExtRunner,
-  type LarkMessage, type LarkRun,
-} from "../lark.ts";
+import { pollerLogPath, readState, updateState } from "../wake.ts";
+import { CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../platforms/lark/chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
   ASK_PENDING, LOOP_LIMIT, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, resumeParty, sendCount, withMentions,

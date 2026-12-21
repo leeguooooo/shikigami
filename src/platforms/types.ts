@@ -164,13 +164,20 @@ export interface ChatSource {
   listThread(as: Identity, thread: string, chat: string): Promise<ChatResult<Message[]>>;
 }
 
-/** What the wake core needs to know about a platform besides its ChatSource. */
-export interface ChatPlatformInfo {
+/** Output of one run of a platform's CLI. code null = it timed out. */
+export interface CliResult { code: number | null; stdout: string; stderr: string }
+export type CliRun = (args: readonly string[]) => Promise<CliResult>;
+
+/** The message side of a platform, used by the wake core (src/wake.ts) and `shikigami <platform> …`. */
+export interface ChatPlatform {
   /** Also the state directory under OCS_HOME, the ocs sender name and the CLI subcommand. */
   id: string;
   /** Display name for notes and errors. */
   name: string;
   ids: { message: RegExp; chat: RegExp; thread: RegExp };
+  capabilities: Capabilities;
   /** How an agent answers a message, shown in the wake note. */
   replyCommand(message: Message, inThread: boolean): string;
+  /** Reads chats through the platform's CLI. */
+  source(run: CliRun): ChatSource;
 }

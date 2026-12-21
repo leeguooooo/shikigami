@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { dmWake, larkChildEnv, noteWake, pollOnce, readState, updateState, type LarkMessage, type LarkRun } from "../../src/lark.ts";
+import { dmWake, noteWake, pollOnce, readState, updateState } from "../../src/wake.ts";
+import { larkChildEnv, type LarkMessage, type LarkRun } from "../../src/platforms/lark/chat.ts";
 import {
   verdict, partyBatchNote, commitmentHits, selfNameHits, ASK_PENDING, partyNote, ALL_WINDOW_MS, ASK_TTL_MS, sendCount, PARTY_MARK, partyGroupName, partyTitle, LOOP_LIMIT, PARTY_IDLE_MS, beginSend, endSend, joinParty, leaveParty, party, pollParty, resumeParty, wakesUs, withMentions,
   type PartyMember, type PartyPollDeps,

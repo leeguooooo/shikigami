@@ -1,6 +1,7 @@
 // Platform registry: the only place core code learns which platforms exist (docs/platforms.md).
 import type { Config } from "../policy.ts";
-import type { TaskPlatform } from "./types.ts";
+import type { ChatPlatform, TaskPlatform } from "./types.ts";
+import { LARK_CHAT } from "./lark/chat.ts";
 import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
 
 export type PlatformId = "lark" | "dingtalk";
@@ -24,6 +25,24 @@ const chatIds: Record<string, RegExp> = { lark: LARK_CHAT_RE };
 /** Whether `id` is a chat id of `platform`, without signing in (the executor checks approved external sends with it). */
 export function isChatIdOf(platform: string, id: string): boolean {
   return chatIds[platform]?.test(id) === true;
+}
+
+const chatPlatforms: Record<string, ChatPlatform> = {};
+const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT });
+
+export function registerChatPlatform(platform: ChatPlatform) {
+  chatPlatforms[platform.id] = platform;
+}
+
+/** The message side of a platform, for `shikigami <platform> …` and its poller. */
+export function chatPlatform(id: string): ChatPlatform {
+  const platform = chatPlatforms[id] ?? builtIn()[id];
+  if (!platform) throw Error("Unknown chat platform: " + id);
+  return platform;
+}
+
+export function chatPlatformIds(): string[] {
+  return [...new Set([...Object.keys(builtIn()), ...Object.keys(chatPlatforms)])];
 }
 
 export function createTaskPlatform(cfg: Config): TaskPlatform {
