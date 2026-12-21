@@ -55,6 +55,24 @@ test("who wakes us: someone else's @-mention of us or reply to us; never our own
   expect(wakesUs(say("om_8", 1, KARL, "@所有人", { mentions: [{ id: "all", name: "所有人" }] }), m, LEO, mine)).toBeNull();
 });
 
+test("--bots and --from-app let bot messages wake, never our own app (#8)", () => {
+  const card = (id: string, app: string) => say(id, 1, KARL, "new feedback", { sender: { id: app, sender_type: "app", tenant_key: T1 } as LarkMessage["sender"] });
+  const none = new Set<string>();
+  expect(wakesUs(card("om_b1", "cli_feedback01"), member({ all: true }), LEO, none, "cli_shikigami1")).toBeNull();
+  expect(wakesUs(card("om_b2", "cli_feedback01"), member({ all: true, bots: "all" }), LEO, none, "cli_shikigami1")).toBe("message");
+  expect(wakesUs(card("om_b3", "cli_shikigami1"), member({ all: true, bots: "all" }), LEO, none, "cli_shikigami1")).toBeNull();
+  const only = member({ all: true, bots: ["cli_feedback01"] });
+  expect(wakesUs(card("om_b4", "cli_feedback01"), only, LEO, none, "cli_shikigami1")).toBe("message");
+  expect(wakesUs(card("om_b5", "cli_otherbot01"), only, LEO, none, "cli_shikigami1")).toBeNull();
+  // Without --all a bot still has to @-mention us, like a person.
+  expect(wakesUs(card("om_b6", "cli_feedback01"), member({ bots: "all" }), LEO, none)).toBeNull();
+  // Rejoining sets the flag anew.
+  const env = { OCS_HOME: tempDir("party-bots-") };
+  expect(joinParty({ chat: CHAT, owner: "claude-0a1b2c3d", cursor: 1, tenant: T1, bots: ["cli_feedback01"] }, env).member.bots).toEqual(["cli_feedback01"]);
+  expect(party(readState(env)).members[0]!.bots).toEqual(["cli_feedback01"]);
+  expect(joinParty({ chat: CHAT, owner: "claude-0a1b2c3d", cursor: 1, tenant: T1 }, env).member.bots).toBeUndefined();
+});
+
 test("@name becomes a real mention; exact names only, ambiguous refuses, agent-written <at> tags are inert", () => {
   const users = [{ id: KARL, name: "karl" }, { id: "ou_kw0000001", name: "Karl Wang" }, { id: "ou_amy000001", name: "amy" }, { id: "ou_amy000002", name: "Amy" }];
   const a = withMentions("@karl 看下 @Karl Wang 的改动，mail me@karl.dev", users);

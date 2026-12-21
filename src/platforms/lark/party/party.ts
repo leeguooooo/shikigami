@@ -45,6 +45,8 @@ export interface PartyMember {
   /** When the user marked the group trusted (`party trust <chat> on`, confirmed in their own terminal): no loop guard,
    * no commitment check, no "--ask and wait" in the wake. The stop-slop and own-name checks stay. */
   trusted?: number;
+  /** Messages from bots and apps that still wake (`--bots`: any; `--from-app`: these app ids). Unset: people only. */
+  bots?: "all" | string[];
 }
 
 export interface PartyState {
@@ -169,11 +171,16 @@ export type WakeKind = "mention" | "reply" | "message";
 
 /** Should this message wake our member? (Not ours, from a person of our tenant, and @-mentions us or replies to us;
  *  with --all any such message.) */
-export function wakesUs(message: LarkMessage, member: PartyMember, selfUser: string, mine: ReadonlySet<string>): WakeKind | null {
+export function wakesUs(message: LarkMessage, member: PartyMember, selfUser: string, mine: ReadonlySet<string>, selfBot?: string): WakeKind | null {
   if (message.deleted === true || typeof message.message_id !== "string") return null;
   if (message.msg_type === "system" || typeof message.sender?.id !== "string" || message.sender.id === "") return null;
   if (message.sender.id === selfUser) return null;
-  if (message.sender?.sender_type !== undefined && message.sender.sender_type !== "user") return null;
+  if (message.sender.sender_type !== undefined && message.sender.sender_type !== "user") {
+    // A bot or app: only when the member lets it in, and never our own app (its messages would wake us in a loop).
+    const bots = member.bots;
+    if (bots === undefined || message.sender.id === selfBot) return null;
+    if (bots !== "all" && !bots.includes(message.sender.id)) return null;
+  }
   const tenant = tenantOf(message);
   if (member.tenant !== null && tenant !== undefined && tenant !== member.tenant) return null;
   if (mentionsOf(message).some((x) => x.id === selfUser)) return "mention";
@@ -281,6 +288,8 @@ export interface PartyPollDeps {
   log: (line: string) => void;
   text: PartyNoteText;
   selfUser: string | undefined;
+  /** Our own app id (lark-cli's appId): its messages never wake, even with --bots. */
+  selfBot?: string;
   /** Best effort, after a message is handed over: the hand-off reaction on it, as the user (the group's own when set). */
   react?: (messageId: string, reaction: string | undefined) => Promise<void>;
   onError?: (error: LarkError) => Promise<void>;
@@ -338,7 +347,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       } else {
         const state = party(readState(env));
         const current = state.members.find((x) => x.chat === chat);
-        const kind = current === undefined ? null : wakesUs(m, current, self, new Set(state.mine));
+        const kind = current === undefined ? null : wakesUs(m, current, self, new Set(state.mine), deps.selfBot);
         if (current !== undefined && kind !== null) {
           if (batch.length === 0) beforeBatch = reached;
           batch.push({ message: m, kind });
@@ -469,7 +478,7 @@ function forgetChat(p: PartyState, chat: string): void {
   delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat];
 }
 
-export interface JoinInput { chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; reaction?: string }
+export interface JoinInput { chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; reaction?: string; bots?: "all" | string[] }
 
 /** Every hand-off reaction in use (global and per group): none of them is ever read as an answer on an ask. */
 export function handoffReactions(state: LarkState): Set<string> {
@@ -484,7 +493,7 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
     const member: PartyMember = { chat: input.chat, owner: input.owner, joined: old?.joined ?? now, active: now, tenant: input.tenant ?? old?.tenant ?? null,
       ...(input.title !== undefined ? { title: input.title } : old?.title !== undefined ? { title: old.title } : {}),
       ...(input.keep === true ? { keep: true } : {}), ...(input.mentionOnly === true ? { mentionOnly: true } : {}), ...(input.all === true ? { all: true } : {}),
-      ...(input.reaction !== undefined ? { reaction: input.reaction } : {}),
+      ...(input.reaction !== undefined ? { reaction: input.reaction } : {}), ...(input.bots !== undefined ? { bots: input.bots } : {}),
       // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     p.members = [...p.members.filter((m) => m !== old), member];
