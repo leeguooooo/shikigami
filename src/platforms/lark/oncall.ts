@@ -91,7 +91,9 @@ export class Desk {
       .get(Math.floor(now() / 60000) - 1440);
     const held = rooms.filter((r) => ["handoff", "review"].includes(r.status));
     return {
-      online: now() - beat < 60000,
+      online:
+        now() - beat < 60000 &&
+        now() - (this.get<number>("lastPoll") || 0) < 90000,
       health,
       held: held.map((r) => ({ name: r.target.name, state: r.status })),
       heartbeat: beat,
@@ -269,33 +271,49 @@ export class Desk {
     if (!m?.content) return;
     let text: string;
     try {
-      const before = this.rooms();
+      const before = this.rooms().sort((a, b) => b.at - a.at);
       const s = await this.command(m.content);
       text =
         "值班范围 " +
-        (s.scope === "all" ? "整个 IM" : s.scope.join("、") || "已交还") +
+        (typeof s.scope === "string"
+          ? "整个 IM"
+          : s.scope.join("、") || "已交还") +
         (s.drill ? "（仅测试会话）" : "") +
         "。本人在会话里发言后自动交还该会话。";
+      if (/^shikigami/i.test(m.content)) {
+        text =
+          "Coverage: " +
+          (typeof s.scope === "string"
+            ? "all Lark conversations"
+            : s.scope.join(", ") || "standby") +
+          (s.drill ? " (test chats only)" : "") +
+          ". Your next message takes that chat back.";
+      }
       if (s.held.length)
-        text += " 已暂停 " + s.held.map((h) => h.name).join("、");
+        text +=
+          (/^shikigami/i.test(m.content) ? " Paused: " : " 已暂停 ") +
+          s.held
+            .slice(0, 12)
+            .map((h) => h.name)
+            .join("、");
       if (intent(m.content).action === "stop" && before.length) {
-        const summary = before
-          .slice(0, 12)
-          .map(
-            (r) =>
-              r.target.name +
-              " " +
-              ((
-                {
-                  review: "需要确认",
-                  sending: "请核对送达",
-                  delivered: "已回复",
-                  drafting: "未发送",
-                  handoff: "本人已接手",
-                  silent: "无需回复",
-                } as Record<string, string>
-              )[r.status] || "待查看"),
-          );
+        const summary = before.slice(0, 12).map(
+          (r) =>
+            r.target.name +
+            " " +
+            (/^shikigami/i.test(m.content!)
+              ? r.status
+              : (
+                  {
+                    review: "需要确认",
+                    sending: "请核对送达",
+                    delivered: "已回复",
+                    drafting: "未发送",
+                    handoff: "本人已接手",
+                    silent: "无需回复",
+                  } as Record<string, string>
+                )[r.status] || "待查看"),
+        );
         text += "\n" + summary.join("\n");
       }
     } catch {
@@ -546,14 +564,16 @@ export class Desk {
     }
     if (p.epoch !== this.plan().epoch) return;
     const targets = new Map(Object.values(p.targets).map((t) => [t.chat, t]));
+    let failure = "";
     const search = this.get<number>("search") || p.allSince;
     if (p.allSince && now() - search > 8000) {
       const end = Math.min(now(), search + 300000);
-      const found = await this.api.discover(
-        Math.max(p.allSince, search - 60000),
-        end,
-        this.get("drill"),
-      );
+      const found = await this.api
+        .discover(Math.max(p.allSince, search - 60000), end, this.get("drill"))
+        .catch((error) => {
+          failure = report(error);
+          return [] as Target[];
+        });
       if (this.plan().epoch !== p.epoch) return;
       for (const t of found)
         if (!targets.has(t.chat) && this.available(p, t)) {
@@ -571,7 +591,7 @@ export class Desk {
           }
           targets.set(t.chat, r?.target || t);
         }
-      this.set("search", end);
+      if (!failure) this.set("search", end);
     }
     for (const r of this.rooms())
       if (
@@ -579,7 +599,6 @@ export class Desk {
         ["sending", "discovered", "queued", "changed"].includes(r.status)
       )
         targets.set(r.target.chat, r.target);
-    let failure = "";
     const queue = [...targets.values()];
     const work = async () => {
       while (queue.length && !this.stopping) {

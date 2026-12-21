@@ -21,12 +21,12 @@
 
 A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
 
-Our goal is **24/7 on-call coverage** without changing how teammates reach you. Tell Shikigami “Cover the login team chat tonight.” It should follow the conversation in your voice and leave you the findings and open decisions when you return. Handing off a person, a group, or your whole inbox in one sentence is on the roadmap.
+**On call from one Mac.** After [setting up the receiver](docs/oncall.md), send yourself `Shikigami cover Alex`, `Shikigami cover group Login QA`, or `Shikigami cover all` in Lark. A message from you hands that conversation back. Send yourself `Shikigami take back` to stop everywhere and see the handoff report.
 
 Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
 
 > [!NOTE]
-> **Developer preview.** Start in shadow mode with one test task. Automatic dispatch requires a configured worker. Shikigami does not take over your entire inbox.
+> **Developer preview.** Start in shadow mode with one test task. Task dispatch requires a configured worker. On-call chat coverage is separate and sends real messages when activated. Try a [two-account drill](docs/oncall.md#rehearse-with-a-second-account) first.
 
 If the client and backend teams need to debug together, [join an existing Lark group](docs/party.md) or create one. Running this command creates a private group and invites the people listed.
 

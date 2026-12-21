@@ -104,8 +104,12 @@ export async function oncall(args: string[]) {
       try {
         launch("bootout", domain + "/" + label);
       } catch {
-        launch("print", domain + "/" + label);
-        throw Error("Could not stop service");
+        const state = spawnSync(
+          "/bin/launchctl",
+          ["print", domain + "/" + label],
+          { stdio: "ignore" },
+        );
+        if (state.status === 0) throw Error("Could not stop service");
       }
       unlinkSync(plist);
       return;

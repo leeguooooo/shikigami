@@ -13,7 +13,7 @@ export function intent(input: string): Intent {
     .trim();
   if (/^(?:status|值班状态|接管状态)$/i.test(line)) return { action: "status" };
   if (
-    /^(?:我回来了|我来接手|我来接管|全部交还|停止值班|停止接管|take back|off)$/i.test(
+    /^(?:我回来了|全部接回|交还全部|我来接手|我来接管|全部交还|停止值班|停止接管|take back|off)$/i.test(
       line,
     )
   )
