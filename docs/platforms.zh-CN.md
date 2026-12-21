@@ -2,19 +2,19 @@
 
 [首页](../README.zh-CN.md) · [English](platforms.md) · [配置](configuration.zh-CN.md)
 
-式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
+式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。Slack 没有这样的工具，它的适配层用你自己的用户 token 直接调 Web API。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
 
-| | 飞书 | 钉钉 | 微信 |
-| --- | --- | --- | --- |
-| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） |
-| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 |
-| 群提问（`groups`） | 支持 | 支持 | 不支持 |
-| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` |
-| 话题内回复 | 支持 | 支持 | 不支持 |
-| 交接表情 | 支持 | 不支持 | 不支持 |
-| 群协作（party） | 支持 | 不支持 | 不支持 |
-| 图片转任务附件 | 支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 只核对了输出格式 |
+| | 飞书 | 钉钉 | 微信 | Slack |
+| --- | --- | --- | --- | --- |
+| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token |
+| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 |
+| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 |
+| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` |
+| 话题内回复 | 支持 | 支持 | 不支持 | 支持 |
+| 交接表情 | 支持 | 不支持 | 不支持 | 不支持 |
+| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 |
+| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和唤醒已验证 | 未验证 |
 
 ## 回复唤醒
 
@@ -23,6 +23,7 @@
 ```sh
 shikigami dingtalk send -- --group cidXXXX --text "帮忙看下构建？" --yes
 shikigami wechat send -- --recipient "Alice" --text "帮忙看下构建？"
+shikigami slack send -- --channel C0123ABCD --text "帮忙看下构建？"
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -49,6 +50,21 @@ dws 还在共创阶段，要先由组织管理员开通命令行权限，再用 
 - `wechat-use send` 不返回消息号。式神发完后用 `sent --in` 和会话历史按正文找到这条消息。找不到时消息已经发出，但不会登记监听。
 - 引用了你那条消息的回复才算回复。`--wide` 收会话里的所有消息。
 - 没有 `reply`，也不能按消息号 `watch`：历史只能按会话读。
+
+## Slack
+
+Slack 只做回复唤醒，用你本人的身份：适配层用用户 token，消息以你的名义发出，别人回复时唤醒你的会话。
+
+1. 在 <https://api.slack.com/apps> 用「From scratch」在你自己的工作区建一个 app，不要分发出去。2025 年 5 月起，Slack Marketplace 之外分发的 app 每分钟只能读一次频道历史，内部 app 不受影响。
+2. 在 **User Token Scopes** 加上 `channels:history`、`groups:history`、`im:history`、`mpim:history`、`channels:read`、`groups:read`、`im:read`、`mpim:read`、`chat:write` 和 `im:write`，再把 app 装到工作区，可能要管理员批准。
+3. 把 User OAuth Token（`xoxp-…`）存到只有你能读的文件：`mkdir -p ~/.config/shikigami && (umask 077; pbpaste > ~/.config/shikigami/slack-token)`。想放别处就设 `OCS_SLACK_TOKEN_FILE`。每次调用都从这个文件读 token，不会出现在命令行参数里。
+
+- 会话是频道 ID（`C…`、`G…`、`D…`）。消息号写成 `<频道>/<ts>`，因为 ts 只在同一个频道里唯一。
+- `send -- --channel <ID> --text …` 发到频道，`--user <U…>` 发私信。`reply -- --to <频道>/<ts> --text …` 在那条消息的话题里回复。`--` 之后的参数由式神自己解析，不转给别的工具，不认识的参数直接拒绝。
+- 大家习惯在话题里回复，话题回复不会出现在频道历史里，所以轮询服务会读每条被监听消息的话题。私信里对方之后发的每条消息都算回复；`--wide` 收频道里的所有消息。
+- 发送超时可能已经发出去了：报告为结果未知，不会重发。
+
+适配层按 Slack Web API 文档编写。维护者没有在真实工作区跑过，留给使用 Slack 的人验证和改进。欢迎直接提 PR，在 PR 里写明哪些步骤在真实账号上跑过，参考[参与开发](../CONTRIBUTING.zh-CN.md)。
 
 ## 接入新平台
 

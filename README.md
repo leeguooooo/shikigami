@@ -59,7 +59,7 @@ Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continu
 
 **Two paths share one signed-in identity.** The task controller schedules new work and checks the result. The reply poller wakes an existing session with `ocs dm`. It keeps its own cursors under `$OCS_HOME/<platform>`, separate from the task database.
 
-- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk and wechat-use for WeChat. The default Lark setup requires no new app.
+- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk, wechat-use for WeChat, and Slack's Web API with your own user token. The default Lark setup requires no new app.
 - **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
 - **OCS manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
 
@@ -80,7 +80,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | Goal | Guide |
 | --- | --- |
 | Poll one task without sending replies | [Shadow mode](docs/configuration.md#shadow-mode) |
-| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk and WeChat](docs/platforms.md#message-wake) |
+| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat and Slack](docs/platforms.md#message-wake) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |
 | Follow mentions and replies in a support group | [Group collaboration](docs/party.md) |

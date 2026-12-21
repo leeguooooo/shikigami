@@ -27,7 +27,7 @@ async function main() {
   maybeNotice(version, cmd, selfCommand());
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat …",
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack …",
     );
     return;
   }
