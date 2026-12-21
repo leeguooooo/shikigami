@@ -1,3 +1,4 @@
+import {piHook} from "./pi-lark.ts";
 // `shikigami lark …`: command layer over src/lark.ts (docs/lark.md).
 import { spawn, spawnSync } from "node:child_process";
 import { openSync, readFileSync, statSync, writeFileSync, renameSync, unlinkSync, mkdirSync } from "node:fs";
@@ -162,6 +163,10 @@ function hook(rest: string[], L: ReturnType<typeof larkMessages>, env: NodeJS.Pr
     return;
   }
   const action = rest[0];
+  if(rest.length===2 && rest[1]==="pi" && (action==="install"||action==="uninstall")){
+    console.log(piHook(action,env));
+    return;
+  }
   if (rest.length !== 1 || (action !== "install" && action !== "uninstall")) throw new Error(L.usage);
   const targets = larkHookTargets(env);
   if (targets.length === 0) { console.log(L.hookNoHost); return; }

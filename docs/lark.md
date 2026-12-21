@@ -44,14 +44,14 @@ Where the reminder comes from, per host:
 |---|---|---|
 | Claude Code | PostToolUse hook, `additionalContext` | `shikigami lark hook install` |
 | Codex | same hook in `$CODEX_HOME/hooks.json` | `shikigami lark hook install`, then trust it once in `/hooks` |
-| Pi | the ocs Pi extension appends it to the bash tool result | `ocs skill install` |
-| OpenCode, Grok, Hermes, agy | no post-command hook used yet; the ocs skill tells the agent | `ocs skill install` |
+| Pi | the Shikigami Pi extension appends it to the bash result | `shikigami lark hook install pi` |
+| OpenCode, Grok, Hermes, agy | no post-command hook used yet; follow the manual watch procedure above | `shikigami lark watch` |
 | Cursor | open Cursor chats cannot be woken at all (docs/cursor.md) | — |
 
 `shikigami lark hook install` only changes the files of hosts that exist (`~/.claude/settings.json`,
 `$CODEX_HOME/hooks.json`), adds one `PostToolUse` entry with matcher `Bash`, keeps everything else,
 backs the file up first and refuses a file that is not a JSON object. `shikigami lark hook uninstall`
-removes only that entry. The hook prints nothing for any other command and never fails the tool call.
+removes only that entry. The optional Pi extension lives in its own `shikigami.ts` file. Run `shikigami lark hook uninstall pi` to remove it. The hook prints nothing for any other command and never fails the tool call.
 
 ## Agent party
 
