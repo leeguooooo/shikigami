@@ -8,8 +8,8 @@
 // (from your account, not sent by your agent) or `party resume` resets it. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
-import { readState, updateState } from "../wake.ts";
-import { CHAT_ID_RE, LARK_EMOJI_TYPES, handoffReaction, larkEmojiTypeLike, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../platforms/lark/chat.ts";
+import { readState, updateState } from "../../../wake.ts";
+import { CHAT_ID_RE, LARK_EMOJI_TYPES, handoffReaction, larkEmojiTypeLike, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
 /** Every party group's name starts with this, so people see what the group is. */

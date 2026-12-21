@@ -1,21 +1,21 @@
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
 import { readFileSync } from "node:fs";
-import { piHook } from "./pi-lark.ts";
-import type { Lang } from "./i18n.ts";
-import { larkMessages } from "./i18n-lark.ts";
-import { isAuthError, pollerLogPath, readState, updateState } from "./wake.ts";
+import { piHook } from "./pi.ts";
+import type { Lang } from "../../i18n.ts";
+import { larkMessages } from "./i18n.ts";
+import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
   CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner, DEFAULT_HANDOFF_REACTION, handoffReaction,
   larkHookContext, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
-} from "./platforms/lark/chat.ts";
-import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./lark-hooks.ts";
-import type { AutostartPlan } from "./lan-autostart.ts";
-import type { PollerService } from "./lark-service.ts";
+} from "./chat.ts";
+import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
+import type { AutostartPlan } from "../../lan-autostart.ts";
+import type { PollerService } from "../../poller-service.ts";
 import {
   cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
-} from "./wake-cli.ts";
-// Agent party (src/party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
+} from "../../wake-cli.ts";
+// Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
 import { LOOP_LIMIT, party, pollParty, sendCount } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { partyMessages } from "./party/i18n.ts";

@@ -1,5 +1,6 @@
 // Platform registry: the only place core code learns which platforms exist (docs/platforms.md).
 import type { Config } from "../policy.ts";
+import type { Lang } from "../i18n.ts";
 import type { ChatPlatform, TaskPlatform } from "./types.ts";
 import { LARK_CHAT } from "./lark/chat.ts";
 import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
@@ -43,6 +44,23 @@ export function chatPlatform(id: string): ChatPlatform {
 
 export function chatPlatformIds(): string[] {
   return [...new Set([...Object.keys(builtIn()), ...Object.keys(chatPlatforms)])];
+}
+
+/** A platform's `shikigami <id> …` command: its flags and entry point. Loaded on demand. */
+export interface PlatformCommand {
+  spec: { value: readonly string[]; bool: readonly string[] };
+  run(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang): Promise<void>;
+}
+
+const commands: Record<string, () => Promise<PlatformCommand>> = {
+  lark: async () => {
+    const m = await import("./lark/cli.ts");
+    return { spec: m.LARK_SPEC, run: m.cmdLark };
+  },
+};
+
+export function platformCommand(id: string): (() => Promise<PlatformCommand>) | undefined {
+  return Object.hasOwn(commands, id) ? commands[id] : undefined;
 }
 
 export function createTaskPlatform(cfg: Config): TaskPlatform {

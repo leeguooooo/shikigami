@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { detectLang } from "./i18n.ts";
 import { invoke } from "./invoke.ts";
+import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
@@ -17,15 +18,16 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark …",
+      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat …",
     );
     return;
   }
-  if (cmd === "lark") {
-    const { cmdLark, LARK_SPEC } = await import("./lark-cli.ts");
+  const command = platformCommand(cmd);
+  if (command) {
+    const { spec, run } = await command();
     const options: Record<string, { type: "boolean" | "string" }> = {};
-    for (const k of LARK_SPEC.value) options[k] = { type: "string" };
-    for (const k of LARK_SPEC.bool) options[k] = { type: "boolean" };
+    for (const k of spec.value) options[k] = { type: "string" };
+    for (const k of spec.bool) options[k] = { type: "boolean" };
     const { positionals, values } = parseArgs({
       args,
       options,
@@ -37,7 +39,7 @@ async function main() {
       )
     )
       throw Error("User identity only");
-    await cmdLark(
+    await run(
       {
         positional: positionals,
         flags: new Map(Object.entries(values)) as Map<string, string | true>,

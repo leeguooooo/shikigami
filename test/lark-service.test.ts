@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOOTSTRAP_TRIES, plistArguments, pollerService, type ServiceExec } from "../src/lark-service.ts";
+import { BOOTSTRAP_TRIES, plistArguments, pollerService, type ServiceExec } from "../src/poller-service.ts";
 import { autostartPlan } from "../src/lan-autostart.ts";
-import { codeStamp, ensurePoller, legacyContent } from "../src/lark-cli.ts";
+import { codeStamp, ensurePoller, legacyContent } from "../src/platforms/lark/cli.ts";
 import { pollerPath } from "../src/wake.ts";
 import { larkDir } from "../src/platforms/lark/chat.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
@@ -189,7 +189,7 @@ test("no login item, or a custom interval: a running poller of the same code is 
 });
 
 test("launchd PATH reaches ocs while keeping poller identity separate from the caller", async () => {
-  const { larkEnvironment } = await import("../src/lark-cli.ts");
+  const { larkEnvironment } = await import("../src/platforms/lark/cli.ts");
   const { homedir } = await import("node:os");
   const { delimiter, join } = await import("node:path");
   const env = larkEnvironment({ PATH: "/usr/bin:/bin", CODEX_THREAD_ID: "caller", OCS_HOME: "/state" });

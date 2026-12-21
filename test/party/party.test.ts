@@ -4,7 +4,7 @@ import { larkChildEnv, type LarkMessage, type LarkRun } from "../../src/platform
 import {
   verdict, partyBatchNote, commitmentHits, selfNameHits, ASK_PENDING, partyNote, ALL_WINDOW_MS, ASK_TTL_MS, sendCount, PARTY_MARK, partyGroupName, partyTitle, LOOP_LIMIT, PARTY_IDLE_MS, beginSend, endSend, joinParty, leaveParty, party, pollParty, resumeParty, wakesUs, withMentions,
   type PartyMember, type PartyPollDeps,
-} from "../../src/party/party.ts";
+} from "../../src/platforms/lark/party/party.ts";
 import { chmodSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tempDir, autoCleanupTempDirs } from "../tmp";
@@ -276,7 +276,7 @@ test("group names carry the Agent Party mark once; titles drop it", () => {
 });
 
 test("chat checker receives ordered history on stdin and requires IM3 support", async () => {
-  const { slopHits, recentOwn } = await import("../../src/party/check.ts");
+  const { slopHits, recentOwn } = await import("../../src/platforms/lark/party/check.ts");
   const dir = tempDir("ocs-slop-");
   const bin = dir + "/stop-slop";
   const report = { meta: {mode:"chat"}, items: [
@@ -422,7 +422,7 @@ test("a wake parked for lack of a live session is recorded for status; a real wa
 });
 
 test("lark poller login item: its own label and unit running `shikigami lark serve`; none on Windows; the LAN one is unchanged", async () => {
-  const { larkAutostartPlan } = await import("../../src/lark-cli.ts");
+  const { larkAutostartPlan } = await import("../../src/platforms/lark/cli.ts");
   const { autostartPlan } = await import("../../src/lan-autostart.ts");
   const mac = larkAutostartPlan({ OCS_HOME: "/tmp/h" }, "darwin", "/Users/x")!;
   expect(mac).toMatchObject({ kind: "file", path: join("/Users/x", "Library", "LaunchAgents", "com.leeguooooo.shikigami.lark.plist") });
@@ -479,7 +479,7 @@ test("party ask: the waiting marker alone is no answer", () => {
 });
 
 test("party wake notes tell the agent to speak as the user and to --ask, and stay under 4096 bytes", async () => {
-  const { partyNoteText } = await import("../../src/party/cli.ts");
+  const { partyNoteText } = await import("../../src/platforms/lark/party/cli.ts");
   const big = (n: number) => "测".repeat(n);
   for (const lang of ["zh", "en"] as const) {
     const T = partyNoteText(lang);
@@ -542,8 +542,8 @@ test("party ask: an ask dropped after 3 days loses its marker too", async () => 
 });
 
 test("party send refusals: every reason at once; --ask and an approved reply may commit, never name the user", async () => {
-  const { sendRefusals } = await import("../../src/party/cli.ts");
-  const { partyMessages } = await import("../../src/party/i18n.ts");
+  const { sendRefusals } = await import("../../src/platforms/lark/party/cli.ts");
+  const { partyMessages } = await import("../../src/platforms/lark/party/i18n.ts");
   const L = partyMessages("en");
   const body = "行 服务端来改，今天给你，leo 确认后开工";
   const plain = sendRefusals(body, { ask: false, approved: false, slop: ["· x"], names: ["leo"] }, L);

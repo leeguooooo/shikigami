@@ -1,4 +1,4 @@
-import type { Lang } from "./i18n.ts";
+import type { Lang } from "../../i18n.ts";
 const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
     "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +

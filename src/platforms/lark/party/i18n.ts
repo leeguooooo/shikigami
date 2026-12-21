@@ -1,5 +1,5 @@
-// Agent party strings (docs/party.md). Kept apart from the core shikigami lark strings in ../i18n-lark.ts.
-import type { Lang } from "../i18n.ts";
+// Agent party strings (docs/party.md). Kept apart from the core shikigami lark strings in ../i18n.ts.
+import type { Lang } from "../../../i18n.ts";
 const en = {
   partyMentioned: (speaker: string, group: string) => "[lark party] " + speaker + " @-mentioned you in Lark group " + group + ":",
   partyReplied: (speaker: string, group: string) => "[lark party] " + speaker + " replied to your message in Lark group " + group + ":",

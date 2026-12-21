@@ -13,7 +13,7 @@ import {
 } from "./wake.ts";
 import { acquireLock } from "./store.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
-import { pollerService, type PollerService } from "./lark-service.ts";
+import { pollerService, type PollerService } from "./poller-service.ts";
 import { claudeContextTokens } from "./claude-context.ts";
 import type { ChatError, ChatPlatform, CliRun, Identity, Message } from "./platforms/types.ts";
 
@@ -48,7 +48,7 @@ export function cleanEnvironment(env: NodeJS.ProcessEnv, sender: string): NodeJS
 }
 
 
-/** Text the shared commands print. Each platform has its own (src/i18n-lark.ts, src/i18n-wake.ts). */
+/** Text the shared commands print. Lark has its own (src/platforms/lark/i18n.ts); others use src/i18n-wake.ts. */
 export interface WakeText extends NoteText {
   usage: string;
   windows: string;

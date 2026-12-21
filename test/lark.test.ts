@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readState, registerWatch, routeChatMessage, pollOnce, settleInflight, updateState, isAuthError, type PollDeps } from "../src/wake.ts";
 import { parseLarkJson, larkNote, larkTime, larkHookContext, isExternalChatError, EXTERNAL_CHAT_CODES, type LarkMessage, type LarkRun, type LarkWatch } from "../src/platforms/lark/chat.ts";
-import { installLarkHook, uninstallLarkHook } from "../src/lark-hooks.ts";
+import { installLarkHook, uninstallLarkHook } from "../src/platforms/lark/hooks.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir, autoCleanupTempDirs } from "./tmp";

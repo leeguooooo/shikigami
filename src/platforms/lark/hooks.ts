@@ -7,8 +7,8 @@
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { claudeSettingsPath } from "./claude-settings.ts";
-import { selfCommand } from "./idle.ts";
+import { claudeSettingsPath } from "../../claude-settings.ts";
+import { selfCommand } from "../../idle.ts";
 
 export interface HookTarget { host: "claude" | "codex"; path: string }
 export type HookChange =
