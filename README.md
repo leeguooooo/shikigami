@@ -1,0 +1,75 @@
+# 式神 Shikigami
+
+式神用当前登录的 Lark 用户收任务、写评论和跟进群消息。已有的「Claude Code Agent」只用来辨认任务指派。无需创建应用或提供机器人密钥。
+
+## 安装
+
+发布后可通过 GitHub Release 安装。私有仓库需要已登录的 gh。
+
+```sh
+gh repo clone leeguooooo/shikigami
+cd shikigami
+sh install.sh
+```
+
+安装器核对 SHA-256，保留 PATH 上已有的 shiki。开发时运行 `bun src/cli.ts help`。
+派发需要带托管轮次功能的 OCS。先核对 `ocs capabilities`。原有 OCS 0.9.42 不包括这项能力。
+
+## 使用
+
+建任务，指派给已有的 Claude Code Agent。控制器只看当前用户有权读取的任务。
+本人核对任务后按评论提示回复 `/启动 <摘要> query`。支持 query、code、pr、deploy-test、device。
+修改正文会撤销原确认。其他人的指令只记入事件并提醒本人。
+
+- `/继续 <摘要> query 补充问题` 在当前轮结束后处理。能核实上一轮的会话就续跑，否则将历史作为数据交给新一轮。
+- `/值守` 打开 Rex 控制台，`/后台` 让同一进程继续。也可用 `shikigami attend <run-id>` 和 `shikigami background <run-id>`。控制台显示进度，支持暂停、恢复和取消。原生交互式开发可直接使用 `ocs spawn <目录> --via rex -- <任务>`。
+- `/停止` 撤销排队和未使用审批，发出取消并核对进程组。
+- `/批准 <申请号>` 只授权一份具体操作，10 分钟内有效一次。未确认结果禁止自动重放。
+- `shikigami status`、`runs`、`pause`、`resume`、`cancel <run-id>` 和 `stop-all` 都在控制器运行。stop-all 返回未核实的轮次，非空时退出 2。
+
+[消息跟进](docs/lark.md) 和 [群协作](docs/party.md) 沿用原来的 OCS_HOME/lark 状态。迁移自 open-cross-session，保留 MIT 许可证。兼容命令仍是手动工具，自动派发单独通过审批表和发件箱。
+
+## 配置
+
+将配置写入权限为 0700 的 ~/.shikigami 目录下的 config.json，文件权限设为 0600。
+owner 取自 `lark-cli auth status --json` 的 identities.user.openId。
+lark 指向官方 CLI，避免自动外发的包装器。agentId 填已有负责人的 app ID，只用作成员过滤条件。未填时只识别本人负责、标题以 [式神] 开头的任务。
+
+```json
+{
+  "owner": "ou_replace",
+  "lark": "/opt/homebrew/bin/lark-cli",
+  "agentId": "cli_existing_assignee",
+  "rules": [
+    {
+      "match": "验收",
+      "project": "/absolute/test-project"
+    }
+  ],
+  "limit": 3,
+  "shadow": true,
+  "testTasks": [],
+  "groups": []
+}
+```
+
+也可用 projectRules 指向现有 project-rules.json。规则按顺序匹配。groups 逐条配置 id、external 和 since（ISO 时间）。只接收以 [式神] 开头的需求。直接授权须在 grants 中按发送人 open_id、项目绝对路径和操作数组登记。默认仅本人。外部群消息只创建本人任务，外发必须审批。
+
+先运行 `shikigami doctor` 再用 `shikigami once`。持续轮询用 `shikigami serve`。默认影子模式只处理 testTasks 中的任务，屏蔽发送，执行限查询。省略 worker 即完全不派发。影子数据库和正式数据库分别使用不同的 SHIKIGAMI_HOME。
+
+## 执行边界
+
+- macOS 使用同一登录账号。`scripts/worker.ts` 用独立本地克隆，移除 origin，OCS 调用 `scripts/isolated.ts`，通过 sandbox-exec 对模型进程及子进程限制文件读写、网络和环境。宿主二进制须用绝对路径。不要在仓库中提交密钥。开发会话不能读取控制器数据库或继承个人登录配置。
+- ~/.shikigami-worker.json 只允许本人读写。配置 ocs、git、path、hosts（宿主名到二进制路径）、projects（允许克隆的绝对路径）和 via（auto、rex、headless）。仅探测时设置控制器 probeWorker。执行时才设置 worker。默认不允许网络。proxyPort 只允许连接指定本机代理。代理应只允许模型服务，须另行验证隔离模型登录，确认可用后才设置 modelReady。doctor 的文件拒读探测不能证明代理权限。
+- evidence 指向 scripts/evidence.ts，按 ~/.shikigami-evidence.json 的项目配置核对 git、GitHub checks、PR、测试部署或设备证据。Jenkins 适配器要返回 result、environment、revision、deployed 和 verified。检查不到即待确认。
+- executor 默认空。scripts/executor.ts 只接受 ~/.shikigami-executor.json 中登记的精确申请 SHA-256、项目、操作、绝对路径和固定 argv。目录项字段为 digest、project、action、bin、args。支持 deploy、agent-config、bingo、game-center 和 external。执行前再次核对 SQLite 并原子认领。外发只能针对审批中的 chat 和 text。没有配置的操作交由本人处理。
+- 当前登录用户没有应用内加急权限。提醒和日本时间 18 点的变更汇总走普通消息。评论里的图片若没有可读的消息资源 ID，需本人补充任务附件。真实模型、生产执行器和共享资源在上线前分别验收。
+
+## 验收和回滚
+
+`bun test` 覆盖任务、调度、审批、服务、跟进和 party。用 `sh test/integration.sh /绝对路径/ocs /绝对路径/shikigami` 验证编译产物转发和去重。脚本使用临时模拟宿主。
+scripts/shadow-window.sh 每五分钟检查一次，72 小时后结束，连续三次异常提前停止。scripts/shadow-install.sh 只登记本次登录会话，不设 KeepAlive。
+
+1. 切换任务处理前检查 aamp 在跑任务、导出待确认记录和工作树，确认旧消费者停止后再启用式神。回滚先 stop-all，核对残留并停止轮询，再将待办交回原服务。
+2. 单独切换消息跟进。先停止旧登录项，保留 OCS_HOME/lark，再启用 shikigami lark autostart。回滚先停止新登录项，恢复旧版 OCS。两个登录项不得同时消费。
+3. 多日影子和人工验收完成前，不开放生产目录，不删除旧服务或状态。

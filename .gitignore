@@ -1,0 +1,7 @@
+.env*
+node_modules/
+dist/
+*.sqlite*
+*.jsonl
+.DS_Store
+docs/shikigami-plan.html

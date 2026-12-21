@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+repo=leeguooooo/shikigami
+dest=${SHIKIGAMI_INSTALL_DIR:-"$HOME/.local/bin"}
+version=${SHIKIGAMI_VERSION:-latest}
+case "$(uname -s)" in
+  Darwin) os=darwin ;;
+  Linux) os=linux ;;
+  *) echo 'Unsupported system' >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  arm64|aarch64) arch=arm64 ;;
+  x86_64|amd64) arch=x64 ;;
+  *) echo 'Unsupported architecture' >&2; exit 1 ;;
+esac
+file="shikigami-$os-$arch.tar.gz"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+case "$version" in
+  latest) set -- ;;
+  v[0-9]*) set -- "$version" ;;
+  *) echo 'Invalid version' >&2; exit 1 ;;
+esac
+if command -v gh >/dev/null 2>&1; then
+  gh release download "$@" -R "$repo" -p "$file" -p "$file.sha256"
+else
+  path=latest/download
+  if [ "$version" != latest ]; then path=download/$version; fi
+  for asset in "$file" "$file.sha256"; do
+    curl -fsSL "https://github.com/$repo/releases/$path/$asset" -o "$asset"
+  done
+fi
+expected=$(awk 'NR==1{print $1}' "$file.sha256")
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$(sha256sum "$file")
+else
+  actual=$(shasum -a 256 "$file")
+fi
+[ "$expected" = "${actual%% *}" ] || { echo 'Checksum mismatch' >&2; exit 1; }
+tar xzf "$file" shikigami
+[ -f shikigami ] && [ ! -L shikigami ] || exit 1
+if [ "$os" = darwin ]; then codesign --verify shikigami; fi
+mkdir -p "$dest"
+stage=$(mktemp "$dest/.shikigami.XXXXXXXX")
+trap 'rm -rf "$tmp"; rm -f "$stage"' EXIT
+install -m 755 shikigami "$stage"
+mv -f "$stage" "$dest/shikigami"
+if command -v shiki >/dev/null 2>&1 || [ -e "$dest/shiki" ] || [ -L "$dest/shiki" ]; then
+  echo 'shiki already exists. Run shikigami.'
+else
+  ln -s shikigami "$dest/shiki"
+fi
+echo "Installed $dest/shikigami"

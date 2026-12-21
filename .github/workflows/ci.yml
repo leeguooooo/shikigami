@@ -1,0 +1,16 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bunx tsc --noEmit
+      - run: bun test
+      - run: bun build --compile src/cli.ts --outfile shikigami
+      - run: codesign --force -s - shikigami
+      - run: sh test/install.sh "$PWD/shikigami"

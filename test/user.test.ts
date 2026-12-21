@@ -1,0 +1,167 @@
+import { test, expect } from "bun:test";
+import { Service } from "../src/service.ts";
+import { User } from "../src/lark-user.ts";
+import { snapshot } from "../src/policy.ts";
+import { sourceText, reference, images } from "../src/source.ts";
+const cfg = {
+  owner: "owner",
+  rules: [{ match: "repo", project: "/repo" }],
+  lark: "/bin/sh",
+  host: "pi",
+  worker: "/isolated",
+  shadow: false,
+};
+const task = {
+  guid: "task",
+  summary: "[式神] repo",
+  description: "data",
+  members: [{ role: "assignee", type: "user", id: "owner" }],
+  status: "todo",
+  creator: { id: "owner" },
+};
+class Fixture extends User {
+  sent: string[][] = [];
+  comments: any[] = [];
+  current = { ...task };
+  fail = false;
+  override call(...a: string[]) {
+    if (a[0] === "api") return { items: this.comments };
+    if (a[2] === "list") return { items: [this.current] };
+    if (a[2] === "get") return { task: this.current };
+    if (this.fail) throw Error("offline");
+    this.sent.push(a);
+    return { ok: true };
+  }
+}
+function harness() {
+  const api = new Fixture(cfg),
+    s = new Service(":memory:", cfg, api);
+  const launches: string[] = [];
+  s.worker = (cmd, ...args) => {
+    if (cmd === "spawn") {
+      launches.push(args[4]!);
+      return { id: args[4] };
+    }
+    return {
+      id: args[0],
+      state: cmd === "cancel" ? "cancelled" : "ended",
+      residual: false,
+      reply: JSON.stringify({
+        status: "done",
+        kind: "query",
+        summary: "fixed",
+        evidence: { cause: "a", conclusion: "b", source: "link" },
+      }),
+    };
+  };
+  const start = {
+    id: "comment",
+    creator: { id: cfg.owner, type: "user" },
+    content: "/启动 " + snapshot(task).slice(0, 16) + " query",
+  };
+  return { s, api, launches, start };
+}
+test("user task to proof and report, duplicate controls and own writebacks ignored", () => {
+  const { s, api, launches, start } = harness();
+  api.comments = [start, start];
+  s.tick();
+  expect(launches.length).toBe(1);
+  s.tick();
+  expect(s.task("task")!.state).toBe("done");
+  expect(api.sent.filter((a) => a.includes("+complete"))).toHaveLength(1);
+  expect(api.sent.some((a) => a.at(-1)?.endsWith("fixed"))).toBeTrue();
+  expect(launches.length).toBe(1);
+});
+test("pause keeps events, offline notifications persist, task edits invalidate queued work", () => {
+  const { s, api, launches, start } = harness();
+  api.fail = true;
+  api.comments = [start];
+  s.set("paused", "1");
+  s.tick();
+  expect(s.all("select * from queue")).toHaveLength(1);
+  expect(s.one("select max(retry) n from outbox")!.n).toBe(1);
+  api.current.description = "different";
+  s.set("paused", "0");
+  s.tick();
+  expect(launches).toHaveLength(0);
+});
+test("shadow is pinned, never emits messages, unrelated contacts cannot launch", () => {
+  const { s, api, launches, start } = harness();
+  s.cfg = { ...cfg, shadow: true, testTasks: [task.guid] };
+  api.comments = [{ ...start, creator: { id: "other", type: "user" } }];
+  s.tick();
+  expect(api.sent).toHaveLength(0);
+  expect(launches).toHaveLength(0);
+});
+test("polling backs off after 3 days and stops after 30 days", () => {
+  const { s, api } = harness();
+  s.observe(task);
+  for (const days of [4, 31]) {
+    s.exec("update tasks set updated=?,poll=0", Date.now() - days * 86400000);
+    s.poll();
+    const poll = s.task(task.guid)!.poll;
+    if (days === 4) expect(poll - Date.now()).toBeGreaterThan(800000);
+    else expect(poll).toBe(0);
+  }
+});
+test("source text, images and exact same-chat reference", () => {
+  expect(
+    sourceText({ card: { title: "Header", content: "<b>Title</b>" } }),
+  ).toContain("Title");
+  expect(images("img_abcdef img_abcdef")).toEqual(["img_abcdef"]);
+  const { api } = harness();
+  const ref = {
+    message_id: "om_test",
+    chat_id: "oc_a",
+    sender: { id: "ou_a" },
+  };
+  const raw = api as User;
+  raw.call = () => ({ messages: [ref] });
+  expect(
+    reference(raw, { reply_to: ref.message_id, chat_id: ref.chat_id }),
+  ).toEqual(ref);
+  expect(
+    reference(raw, { reply_to: ref.message_id, chat_id: "oc_b" }),
+  ).toBeUndefined();
+});
+
+test("follow-up after completion reuses the verified session and worktree", () => {
+  const { s, api, start } = harness();
+  api.comments = [start];
+  let first = "",
+    parent = "";
+  s.worker = (cmd, ...args) => {
+    if (cmd === "spawn") {
+      first = args[4]!;
+      return { id: first };
+    }
+    if (cmd === "resume") {
+      parent = args[0]!;
+      return { id: args[3] };
+    }
+    return {
+      id: first,
+      host: "pi",
+      state: "ended",
+      session: "owned",
+      cwd: "/work",
+      residual: false,
+      reply: JSON.stringify({
+        status: "done",
+        kind: "query",
+        summary: "ok",
+        evidence: { source: "log", cause: "c", conclusion: "b" },
+      }),
+    };
+  };
+  s.tick();
+  s.tick();
+  s.comment(task.guid, {
+    ...start,
+    id: "next",
+    content: start.content.replace("/启动", "/继续"),
+  });
+  s.dispatch();
+  expect(parent).toBe(first);
+  expect(first).not.toBe("");
+});

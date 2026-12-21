@@ -1,0 +1,370 @@
+import { reference, sourceText, images, transfer } from "./source.ts";
+import { Engine } from "./engine.ts";
+import {
+  allowed,
+  day,
+  eligible,
+  snapshot,
+  hash,
+  actionValid,
+} from "./policy.ts";
+import { invoke } from "./lark-user.ts";
+
+export class Service extends Engine {
+  poll() {
+    const now = Date.now(),
+      shadow = this.cfg.shadow !== false;
+    const list = shadow
+      ? (this.cfg.testTasks ?? []).map((id) => this.api.task(id))
+      : this.api.list("items", "task", "tasks", "list", "--page-size", "100");
+    const seen = new Set<string>();
+    for (const t of list) {
+      if (!eligible(t, this.cfg) && !this.task(t.guid)) continue;
+      if (this.task(t.guid)?.state === "done" && t.status === "done") continue;
+      seen.add(t.guid);
+      this.observe(shadow ? t : this.api.task(t.guid));
+    }
+    for (const t of this.all(
+      "select * from tasks where state!='cancelled' and poll<=?",
+      now,
+    )) {
+      if (shadow && !this.cfg.testTasks?.includes(t.id)) continue;
+      if (!seen.has(t.id) && t.state !== "done")
+        this.observe(this.api.task(t.id));
+      if (this.task(t.id)?.state === "cancelled" || now - t.updated > 30 * day)
+        continue;
+      for (const c of this.api.list(
+        "items",
+        "task",
+        "comments",
+        "list",
+        "--resource-id",
+        t.id,
+        "--direction",
+        "asc",
+      ))
+        this.comment(t.id, c);
+      this.exec(
+        "update tasks set poll=? where id=?",
+        now + (now - t.updated > 3 * day ? 900000 : 20000),
+        t.id,
+      );
+    }
+    for (const g of this.cfg.groups ?? []) {
+      const key = "cursor:" + g.id;
+      const start = this.get(key) ?? new Date(g.since).toISOString();
+      for (const m of this.api.list(
+        "messages",
+        "im",
+        "+chat-messages-list",
+        "--chat-id",
+        g.id,
+        "--start",
+        start,
+        "--order",
+        "asc",
+        "--no-reactions",
+      )) {
+        if (
+          m.deleted ||
+          !m.message_id ||
+          m.chat_id !== g.id ||
+          !m.sender?.id ||
+          m.sender.id === this.cfg.owner ||
+          !m.content?.startsWith("[式神]")
+        )
+          continue;
+        this.event("im:" + m.message_id, m, () => {
+          if (!shadow)
+            this.notify(
+              m.message_id,
+              JSON.stringify(m),
+              "create",
+              "create:" + m.message_id,
+            );
+        });
+      }
+      this.set(key, new Date(now - 60000).toISOString());
+    }
+    this.set("lastPoll", String(now));
+  }
+  approvals() {
+    if (this.cfg.shadow !== false || this.get("paused") === "1") return;
+    for (const a of this.all("select * from approvals where used=0")) {
+      if (!a.approved) {
+        if (Date.now() - a.created > 7200000)
+          this.notify(
+            a.task,
+            "仍有操作待确认 " + a.id,
+            "private",
+            "reminder:" + a.id,
+          );
+        continue;
+      }
+      const p = JSON.parse(a.body);
+      if (!this.cfg.executor || !actionValid(p.action)) continue;
+      const current = this.api.task(a.task);
+      if (
+        !eligible(current, this.cfg) ||
+        snapshot(current) !== p.digest ||
+        !this.consume(a.id, a.body)
+      )
+        continue;
+      let ok = false;
+      try {
+        ok = invoke(this.cfg.executor, [p.action.action], a.body).ok === true;
+      } catch {}
+      this.atomic(() => {
+        this.audit(a.task, "executed", JSON.stringify({ id: a.id, ok }));
+        if (p.action.action === "external")
+          this.notify(
+            a.task,
+            ok ? "外发已确认" : "外发结果未知，请人工核对，禁止重试。",
+          );
+        else
+          this.state(
+            a.task,
+            ok ? "done" : "blocked",
+            ok ? "批准的操作已完成" : "结果未知，请人工核对，禁止重试。",
+          );
+      });
+    }
+  }
+  flush() {
+    for (const x of this.all(
+      "select * from outbox where state='pending' and next<=? order by rowid limit 30",
+      Date.now(),
+    )) {
+      if (this.cfg.shadow !== false) break;
+      const task = this.task(x.task);
+      if (
+        x.kind === "complete" &&
+        (!task ||
+          task.state !== "done" ||
+          snapshot(this.api.task(x.task)) !== task.digest)
+      )
+        continue;
+      if (
+        !this.exec(
+          "update outbox set state='sending' where id=? and state='pending'",
+          x.id,
+        ).changes
+      )
+        continue;
+      try {
+        switch (x.kind) {
+          case "attend":
+          case "background": {
+            if (
+              this.one(
+                "select id from runs where id=? and task=? and ended is null",
+                x.body,
+                x.task,
+              )
+            )
+              this.worker(x.kind, x.body);
+            break;
+          }
+          case "comment": {
+            const tag = "[式神·" + hash(x.id).slice(0, 16) + "]";
+            if (
+              !x.retry ||
+              ![
+                ...this.api.list(
+                  "items",
+                  "task",
+                  "comments",
+                  "list",
+                  "--resource-id",
+                  x.task,
+                ),
+              ].some(
+                (c) =>
+                  c.creator?.id === this.cfg.owner &&
+                  c.content?.startsWith(tag),
+              )
+            )
+              this.api.comment(x.task, tag + " " + x.body);
+            break;
+          }
+          case "complete":
+            this.api.call("task", "+complete", "--task-id", x.task);
+            break;
+          case "create": {
+            const m = JSON.parse(x.body);
+            const group = this.cfg.groups?.find((g) => g.id === m.chat_id);
+            if (!group) throw Error("Conversation removed");
+            const ref = reference(this.api, m);
+            const description = JSON.stringify({
+              source: m.message_app_link,
+              message: sourceText(m.content),
+              author: m.sender.id,
+              quoted: sourceText(ref?.content),
+            });
+            const created = this.api.call(
+              "task",
+              "+create",
+              "--summary",
+              m.content.slice(0, 200),
+              "--description",
+              description,
+              "--assignee",
+              this.cfg.agentId ?? this.cfg.owner,
+              ...(this.cfg.agentId ? ["--follower", this.cfg.owner] : []),
+              "--idempotency-key",
+              hash(x.id).slice(0, 32),
+            );
+            if (!group.external) {
+              const followers = [
+                ...new Set(
+                  [m.sender.id, ref?.sender?.id].filter(
+                    (v) => /^ou_[a-zA-Z0-9]+$/.test(v) && v !== this.cfg.owner,
+                  ),
+                ),
+              ];
+              if (followers.length)
+                this.api.call(
+                  "task",
+                  "+followers",
+                  "--add",
+                  followers.join(","),
+                  "--task-id",
+                  created.guid,
+                  "--idempotency-key",
+                  hash(x.id + "members").slice(0, 32),
+                );
+            }
+            const t = this.api.task(created.guid);
+            this.observe(t, m.chat_id);
+            const row = this.task(t.guid);
+            if (row) {
+              for (const message of [m, ref].filter(Boolean))
+                for (const key of images(message.content)) {
+                  this.notify(
+                    t.guid,
+                    JSON.stringify({ key, msg: message.message_id }),
+                    "attachment",
+                    hash(t.guid + key),
+                  );
+                }
+              this.event("link:" + m.message_id, { task: t.guid }, () => {
+                this.exec(
+                  "update tasks set chat=?,actor=? where id=?",
+                  m.chat_id,
+                  m.sender.id,
+                  t.guid,
+                );
+                row.chat = m.chat_id;
+                const op =
+                  /^\[式神\] (query|code|pr|deploy-test|device)\s/.exec(
+                    m.content,
+                  )?.[1];
+                if (
+                  !group.external &&
+                  row.state === "pending_auth" &&
+                  op &&
+                  t.description === description &&
+                  t.summary === m.content.slice(0, 200) &&
+                  m.sender.sender_type === "user" &&
+                  allowed(this.cfg, m.sender.id, row.project, op)
+                ) {
+                  this.audit(
+                    row.id,
+                    "authorized",
+                    JSON.stringify([m.sender.id, row.digest, op]),
+                  );
+                  this.enqueue(row, op, "");
+                }
+                this.reply(row, "已建任务 " + t.url);
+              });
+            }
+            break;
+          }
+          case "attachment": {
+            const { msg, key } = JSON.parse(x.body);
+            transfer(this.api, x.task, msg, key);
+            break;
+          }
+          case "private":
+          case "chat": {
+            if (
+              x.kind === "chat" &&
+              !this.cfg.groups?.some(
+                (g) => g.id === task?.chat && g.external === false,
+              )
+            )
+              throw Error("group unavailable");
+            this.api.call(
+              "im",
+              "+messages-send",
+              ...(x.kind === "private"
+                ? ["--user-id", this.cfg.owner]
+                : ["--chat-id", task!.chat]),
+              "--text",
+              x.body,
+              "--idempotency-key",
+              hash(x.id).slice(0, 32),
+            );
+            break;
+          }
+          default:
+            throw Error("unknown effect");
+        }
+        this.exec("update outbox set state='sent' where id=?", x.id);
+      } catch {
+        this.exec(
+          "update outbox set state=?,retry=retry+1,next=? where id=?",
+          ["attend", "attachment"].includes(x.kind) || x.retry >= 5
+            ? "blocked"
+            : "pending",
+          Date.now() + 30000 * 2 ** x.retry,
+          x.id,
+        );
+      }
+    }
+  }
+  tick() {
+    this.reconcile();
+    this.poll();
+    this.flush();
+    if (this.get("paused") === "1") return;
+    this.approvals();
+    for (const t of this.all("select * from tasks where state='waiting_ci'")) {
+      const result = this.one(
+        "select result,op from runs where task=? order by started desc limit 1",
+        t.id,
+      )!;
+      const evidence = JSON.parse(JSON.parse(result.result).reply).evidence;
+      if (this.verify(t, result.op, evidence)) {
+        this.atomic(() => {
+          this.state(t.id, "done", "CI 和提交已核对。");
+          if (t.chat) this.reply(t, "CI 已通过 " + JSON.parse(t.body).url);
+          this.notify(t.id, "", "complete");
+        });
+      } else if (Date.now() - t.updated > day)
+        this.state(t.id, "blocked", "CI 超过一天未核实，请确认。");
+    }
+    const date = new Date(Date.now() + 9 * 3600000).toISOString();
+    if (date.slice(11, 13) >= "18") {
+      const start = Date.parse(date.slice(0, 10) + "T00:00:00+09:00");
+      const summary = this.all(
+        "select state,count(*) n from tasks where updated>=? group by state",
+        start,
+      );
+      if (summary.length)
+        this.notify(
+          "",
+          "今日任务 " + JSON.stringify(summary),
+          "private",
+          "daily:" + date.slice(0, 10),
+        );
+    }
+    for (const row of this.all("select * from tasks where state='queued'")) {
+      const current = this.api.task(row.id);
+      if (!eligible(current, this.cfg) || snapshot(current) !== row.digest)
+        this.observe(current);
+    }
+    for (let n = 0; n < (this.cfg.limit ?? 3); n++) this.dispatch();
+    this.flush();
+  }
+}
