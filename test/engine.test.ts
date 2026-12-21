@@ -246,3 +246,19 @@ test("only owner can change attendance on the same run", () => {
   ).toEqual([{ kind: "attend" }, { kind: "background" }]);
   expect(s.all("select * from runs")).toHaveLength(1);
 });
+test("shadow and user states are isolated, self-test is an explicit exception only in shadow", () => {
+  const file = tempDir("shiki-scope-") + "/db";
+  const shadow = {
+    ...cfg,
+    shadow: true,
+    agentId: "cli_test",
+    testTasks: ["T"],
+  };
+  const s = new Service(file, shadow);
+  s.observe(t);
+  s.db.close();
+  expect(eligible(t, shadow)).toBeTrue();
+  expect(eligible(t, { ...shadow, shadow: false })).toBeFalse();
+  expect(() => new Service(file, cfg)).toThrow();
+  expect(() => new Service(file, { ...shadow, owner: "other" })).toThrow();
+});

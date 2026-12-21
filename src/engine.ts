@@ -35,6 +35,14 @@ export class Engine {
   CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,task TEXT,digest TEXT,body TEXT,created INTEGER,approved INTEGER,actor TEXT,used INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,task TEXT,kind TEXT,body TEXT,state TEXT DEFAULT 'pending',retry INTEGER DEFAULT 0,next INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS audit_logs(at INTEGER,task TEXT,action TEXT,detail TEXT);`);
+    const mode = cfg.shadow === false ? "live" : "shadow";
+    this.exec("insert or ignore into control(k,v) values('mode',?)", mode);
+    this.exec(
+      "insert or ignore into control(k,v) values('owner',?)",
+      cfg.owner,
+    );
+    if (this.get("mode") !== mode || this.get("owner") !== cfg.owner)
+      throw Error("Use a separate SHIKIGAMI_HOME for each account and mode");
   }
   one(sql: string, ...args: any[]) {
     return this.db.query(sql).get(...args) as Row | null;

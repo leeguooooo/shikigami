@@ -41,6 +41,7 @@ async function main() {
     );
     return;
   }
+  process.umask(0o077);
   const home = process.env.SHIKIGAMI_HOME ?? join(homedir(), ".shikigami");
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
@@ -58,7 +59,7 @@ async function main() {
   switch (cmd) {
     case "doctor": {
       const user = s.api.check();
-      const listed = s.api.call("task", "tasks", "list", "--page-size", "1");
+      const listed = s.api.call("task", "tasks", "list", "--page-size", "100");
       let worker;
       try {
         worker = cfg.probeWorker
@@ -73,6 +74,16 @@ async function main() {
         executionEnabled:
           !!cfg.worker && worker?.isolated === true && worker?.ready === true,
         taskRead: Array.isArray(listed.items),
+        assignedInSample: cfg.agentId
+          ? listed.items?.filter((t: any) =>
+              t.members?.some(
+                (m: any) =>
+                  m.type === "app" &&
+                  m.role === "assignee" &&
+                  m.id === cfg.agentId,
+              ),
+            ).length
+          : undefined,
         worker: worker ?? null,
         shadow: cfg.shadow !== false,
         executor: !!cfg.executor,

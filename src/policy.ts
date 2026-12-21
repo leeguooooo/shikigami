@@ -33,8 +33,13 @@ export function allowed(c: Config, actor: string, project: string, op: string) {
   );
 }
 export function eligible(t: any, c: Config) {
+  const selfTest =
+    c.shadow !== false &&
+    c.testTasks?.includes(t.guid) &&
+    t.summary?.startsWith("[式神]");
+  const byAgent = !!c.agentId && !selfTest;
   return (
-    (c.agentId || t.summary?.startsWith("[式神]")) &&
+    (byAgent || t.summary?.startsWith("[式神]")) &&
     !!t.guid &&
     !t.parent_task_guid &&
     !t.repeat_rule &&
@@ -44,7 +49,7 @@ export function eligible(t: any, c: Config) {
     t.members?.some(
       (m: any) =>
         m.role === "assignee" &&
-        (c.agentId
+        (byAgent
           ? m.type === "app" && m.id === c.agentId
           : m.type === "user" && m.id === c.owner),
     )
