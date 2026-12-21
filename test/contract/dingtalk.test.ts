@@ -77,6 +77,15 @@ test("dingtalk · create reuses an open todo with the same title (dws has no ide
   expect(writes.map((w) => w.slice(0, 3).join(" "))).toEqual(["todo task create", "todo comment add"]);
 });
 
+test("dingtalk · a permission error is not a deleted task", () => {
+  const api = new DingTalkTasks({ owner: OWNER, rules: [], lark: "/bin/sh", platform: "dingtalk" }, {});
+  api.run = () => ({ code: 1, stdout: JSON.stringify({ category: "api", reason: "NO_PERMISSION", message: "无权限访问该待办" }), stderr: "" });
+  let error: unknown;
+  try { api.getTask("todo001"); } catch (e) { error = e; }
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).not.toContain("Task unavailable");
+});
+
 test("dingtalk · times: naive text is UTC+8, seconds become milliseconds", () => {
   expect(toMs("2026-12-01 10:00:00")).toBe(Date.parse("2026-12-01T02:00:00Z"));
   expect(toMs(1764554400)).toBe(1764554400000);

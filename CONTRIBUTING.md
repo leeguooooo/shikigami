@@ -6,7 +6,7 @@
 
 Include the platform, Bun and OCS versions, steps to reproduce, expected result and actual result. Use fictional messages and IDs. For handoff bugs, tell us whether the run was in the background, attached to Rex or switching between the two.
 
-**Protect private data.** Keep real chat messages, tokens, account IDs, SQLite files and migration exports out of issues, patches and test fixtures. Report sensitive issues privately to the maintainer before publishing details.
+**Protect private data.** Keep real chat messages, tokens, account IDs, SQLite files and migration exports out of issues, patches and test fixtures. The one database in `test/fixtures/legacy/` is synthetic, written by an older build against test doubles. Report sensitive issues privately to the maintainer before publishing details.
 
 ## Development
 

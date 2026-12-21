@@ -47,8 +47,8 @@ async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promis
     console.error("could not tell which message dws sent (no openMessageId/openConversationId yet); watch it later with shikigami dingtalk watch <id>");
     return null;
   }
-  // DingTalk orders by send time; a little slack keeps a reply sent in the same second.
-  return { id, chat, as: "user", position: Date.now() - 5_000, thread: null };
+  // Position null: the poller reads the message's own createTime from +messages-mget (local clocks drift).
+  return { id, chat, as: "user", position: null, thread: null };
 }
 
 export function dingtalkWake(lang: Lang): WakeCli {

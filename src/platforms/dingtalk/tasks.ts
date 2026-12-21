@@ -12,7 +12,8 @@ import { deepFind, dwsPath, dwsSync, listOf, parseDws } from "./dws.ts";
 import { toComment, toMessage, toTask } from "./normalize.ts";
 import type { CliResult } from "../types.ts";
 
-const NOT_FOUND = /not.?found|不存在|已删除|已被删除|deleted|no.?permission|无权限/i;
+// Only "gone". A permission error may be a revoked CLI grant and must not obsolete the task's outbox.
+const NOT_FOUND = /not.?found|不存在|已删除|已被删除|deleted/i;
 
 export class DingTalkTasks implements TaskPlatform {
   readonly id = "dingtalk";

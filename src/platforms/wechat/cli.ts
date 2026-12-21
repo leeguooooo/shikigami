@@ -33,9 +33,16 @@ async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promis
   if (result.stderr !== "") process.stderr.write(result.stderr);
   if (result.code !== 0) { console.error("wechat-use failed; nothing was registered"); process.exitCode = result.code ?? 1; return null; }
   if (args.includes("--dry-run") || t === null) return null;
+  let resolved: string | null = null;
+  try {
+    const out = JSON.parse(result.stdout) as Record<string, unknown>;
+    const v = out.resolved_wxid ?? out.wxid ?? out.chat_id;
+    if (typeof v === "string" && WECHAT_CHAT_RE.test(v)) resolved = v;
+  } catch { /* fall back to sent --in */ }
   for (let attempt = 0; attempt < 6; attempt++) {
     await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-    const chat = WECHAT_CHAT_RE.test(t.recipient) ? t.recipient : await chatOf(run, t.recipient, t.text);
+    // A nickname can look like an id ("backend"): only trust what wechat-use resolved.
+    const chat = resolved ?? (await chatOf(run, t.recipient, t.text));
     if (chat === null) continue;
     const h = await history(run, chat, started);
     if (!h.ok) continue;

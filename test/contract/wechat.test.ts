@@ -31,6 +31,30 @@ runChatContract("wechat", () => {
     reply: "2328172313153960900", self: WECHAT_SELF, logout: () => { out = true; } };
 });
 
+test("wechat · 19-digit ids keep every digit, also when the quote id is a JSON number", async () => {
+  const raw = '{"meta":{},"rows":[{"server_id":2328172313153960999,"server_id_str":"2328172313153960999","create_time":${T0},"display_text":"re","sender_is_self":false,"sender_wxid":"wxid_alice0001","refer":{"svr_id":2328172313153960812}}]}';
+  const run: CliRun = async () => ({ code: 0, stdout: raw.replace("${T0}", String(T0 + 9)), stderr: "" });
+  const r = await WECHAT_CHAT.source(run).listChat("user", CHAT, new Date(T0 * 1000).toISOString());
+  expect(r.ok && r.value.messages[0]!.reply_to).toBe("2328172313153960812");
+  expect(r.ok && r.value.messages[0]!.message_id).toBe("2328172313153960999");
+});
+
+test("wechat · a full page walks back with --until and keeps every message once", async () => {
+  const calls: string[][] = [];
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(String(2328172313153900000n + BigInt(from + i)), T0 + from + i)).reverse();
+  const run: CliRun = async (args) => {
+    calls.push([...args]);
+    const until = args.indexOf("--until") >= 0 ? Number(args[args.indexOf("--until") + 1]) : null;
+    const rows = until === null ? page(150, 200) : page(0, 160);
+    return { code: 0, stdout: JSON.stringify({ meta: {}, rows }), stderr: "" };
+  };
+  const r = await WECHAT_CHAT.source(run).listChat("user", CHAT, new Date(T0 * 1000).toISOString());
+  expect(calls.length).toBe(2);
+  expect(calls[1]).toContain("--until");
+  expect(r.ok && r.value.hasMore).toBe(false);
+  expect(r.ok && r.value.messages.length).toBe(350);
+});
+
 test("wechat · own rows are marked, quotes become reply_to, recalls are deleted", () => {
   const mine = toWechatMessage(rows[2]!, CHAT)!;
   expect(mine.sender?.id).toBe(WECHAT_SELF);

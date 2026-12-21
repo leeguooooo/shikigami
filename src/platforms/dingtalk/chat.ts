@@ -55,6 +55,6 @@ export const DINGTALK_CHAT: ChatPlatform = {
   capabilities: DINGTALK_CAPABILITIES,
   positionsMayTie: true,
   replyCommand: (m, inThread) => "shikigami dingtalk reply -- --message-id " + quote(String(m.message_id)) + (inThread ? " --reply-in-thread" : "") +
-    " --text '…' --yes   (dws asks for --yes on every send: add it once your user is fine with you answering)",
+    " --content '…' --yes   (dws asks for --yes on every send: add it once your user is fine with you answering)",
   source: dingtalkChatSource,
 };

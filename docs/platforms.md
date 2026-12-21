@@ -14,7 +14,7 @@ Shikigami reaches a chat or task service through an adapter in `src/platforms/<i
 | Hand-off reaction | yes | no | no |
 | Agent party | yes | no | no |
 | Images to task attachments | yes | no | no |
-| Checked on a real account | yes | no | reading only |
+| Checked on a real account | yes | no | output shape only |
 
 ## Message wake
 

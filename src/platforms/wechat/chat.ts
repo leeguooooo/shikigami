@@ -20,6 +20,7 @@ export const WECHAT_CAPABILITIES: Capabilities = {
 type Json = Record<string, unknown>;
 export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const LIMIT = 200;
+const MAX_PAGES = 10;
 
 export function wechatCliPath(env: NodeJS.ProcessEnv = process.env): string | null {
   const explicit = env.OCS_WECHAT_CLI;
@@ -39,17 +40,26 @@ function error(result: CliResult): ChatError {
 
 export function json(result: CliResult): ChatResult<unknown> {
   if (result.code !== 0) return { ok: false, error: error(result) };
-  try { return { ok: true, value: JSON.parse(result.stdout) as unknown }; } catch { return { ok: false, error: error({ ...result, code: result.code ?? 1 }) }; }
+  // Ids are 19-digit numbers: read them as text before JSON.parse rounds them (2328172313153960812 → …961000).
+  const text = result.stdout.replace(/"(server_id|svr_id|msg_svr_id)"\s*:\s*(\d{16,})/g, '"$1":"$2"');
+  try { return { ok: true, value: JSON.parse(text) as unknown }; } catch { return { ok: false, error: error({ ...result, code: result.code ?? 1 }) }; }
+}
+
+/** A message id as text; a number past 2^53 has already lost digits and is no id at all. */
+function idText(v: unknown): string | undefined {
+  if (typeof v === "string" && WECHAT_MESSAGE_RE.test(v)) return v;
+  if (typeof v === "number" && Number.isSafeInteger(v)) return String(v);
+  return undefined;
 }
 
 export function toWechatMessage(row: Json, chat: string): Message | null {
-  const id = typeof row.server_id_str === "string" ? row.server_id_str : typeof row.server_id === "number" ? String(row.server_id) : undefined;
+  const id = idText(row.server_id_str) ?? idText(row.server_id);
   if (id === undefined || !WECHAT_MESSAGE_RE.test(id)) return null;
   const seconds = typeof row.create_time === "number" ? row.create_time : Number(row.create_time);
   const time = Number.isFinite(seconds) ? seconds * 1000 : undefined;
   const kind = typeof row.message_kind === "string" ? row.message_kind : "text";
   const refer = isObject(row.refer) ? row.refer : undefined;
-  const quoted = refer && (typeof refer.svr_id === "string" || typeof refer.svr_id === "number") ? String(refer.svr_id) : null;
+  const quoted = refer ? idText(refer.svr_id_str) ?? idText(refer.svr_id) ?? null : null;
   return {
     message_id: id,
     chat_id: chat,
@@ -68,14 +78,29 @@ export function toWechatMessage(row: Json, chat: string): Message | null {
 }
 
 export async function history(run: CliRun, chat: string, sinceSeconds: number): Promise<ChatResult<{ messages: Message[]; hasMore: boolean }>> {
-  const r = json(await run(["history", chat, "--since", String(Math.floor(sinceSeconds)), "--json", "-n", String(LIMIT), "--no-images", "--no-transcribe"]));
-  if (!r.ok) return r;
-  const rows = isObject(r.value) && Array.isArray(r.value.rows) ? r.value.rows : Array.isArray(r.value) ? r.value : [];
-  const messages = rows.filter(isObject).map((x) => toWechatMessage(x, chat)).filter((m): m is Message => m !== null);
-  messages.sort((a, b) => Number(a.message_position ?? 0) - Number(b.message_position ?? 0));
-  // Newest first and capped: a full page may have left older messages unread.
-  return { ok: true, value: { messages, hasMore: rows.length >= LIMIT } };
+  // wechat-use returns the newest rows first, at most LIMIT: walk back with --until until the window is covered.
+  const byId = new Map<string, Message>();
+  let until: number | null = null;
+  let previous: number | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const r = json(await run(["history", chat, "--since", String(Math.floor(sinceSeconds)), ...(until !== null ? ["--until", String(until)] : []),
+      "--json", "-n", String(LIMIT), "--no-images", "--no-transcribe"]));
+    if (!r.ok) return r;
+    const rows = (isObject(r.value) && Array.isArray(r.value.rows) ? r.value.rows : Array.isArray(r.value) ? r.value : []).filter(isObject);
+    for (const m of rows.map((x) => toWechatMessage(x, chat))) if (m !== null) byId.set(String(m.message_id), m);
+    if (rows.length < LIMIT) return { ok: true, value: { messages: sorted(byId), hasMore: false } };
+    const oldest = Math.min(...rows.map((x) => Number(x.create_time)).filter(Number.isFinite));
+    // --until is exclusive: a page of one second only would never move on.
+    if (!Number.isFinite(oldest) || oldest === previous) break;
+    previous = oldest;
+    until = oldest + 1;
+  }
+  // Still more: report what was read as partial, the poller continues from the oldest unread later.
+  const messages = sorted(byId);
+  return { ok: true, value: { messages, hasMore: true } };
 }
+
+const sorted = (m: Map<string, Message>) => [...m.values()].sort((a, b) => Number(a.message_position ?? 0) - Number(b.message_position ?? 0));
 
 export function wechatChatSource(run: CliRun): ChatSource {
   return {
