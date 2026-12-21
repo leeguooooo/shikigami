@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { User } from "./lark-user.ts";
+import type { User } from "./tasks.ts";
 
 // No fuzzy matching across chats. Only follow an explicit same-chat reply.
 export function sourceText(value: unknown): string {

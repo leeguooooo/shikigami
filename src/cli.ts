@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { detectLang } from "./i18n.ts";
-import { invoke } from "./lark-user.ts";
+import { invoke } from "./invoke.ts";
+import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
@@ -17,15 +18,16 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark …",
+      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat …",
     );
     return;
   }
-  if (cmd === "lark") {
-    const { cmdLark, LARK_SPEC } = await import("./lark-cli.ts");
+  const command = platformCommand(cmd);
+  if (command) {
+    const { spec, run } = await command();
     const options: Record<string, { type: "boolean" | "string" }> = {};
-    for (const k of LARK_SPEC.value) options[k] = { type: "string" };
-    for (const k of LARK_SPEC.bool) options[k] = { type: "boolean" };
+    for (const k of spec.value) options[k] = { type: "string" };
+    for (const k of spec.bool) options[k] = { type: "boolean" };
     const { positionals, values } = parseArgs({
       args,
       options,
@@ -37,7 +39,7 @@ async function main() {
       )
     )
       throw Error("User identity only");
-    await cmdLark(
+    await run(
       {
         positional: positionals,
         flags: new Map(Object.entries(values)) as Map<string, string | true>,
@@ -72,7 +74,11 @@ async function main() {
     }
     case "doctor": {
       const user = s.api.check();
-      const listed = s.api.call("task", "tasks", "list", "--page-size", "100");
+      const sample: any[] = [];
+      for (const t of s.api.listTasks()) {
+        sample.push(t);
+        if (sample.length >= 100) break;
+      }
       let worker;
       try {
         worker = invoke(cfg.worker ?? cfg.probeWorker, [
@@ -83,13 +89,14 @@ async function main() {
       out({
         user: user.status,
         identity: "user",
+        platform: s.api.id,
         assignment: cfg.agentId ?? "marked task",
         polling: s.get("lastPoll") ?? null,
         executionEnabled:
           !!cfg.worker && worker?.isolated === true && worker?.ready === true,
-        taskRead: Array.isArray(listed.items),
+        taskRead: true,
         assignedInSample: cfg.agentId
-          ? listed.items?.filter((t: any) =>
+          ? sample.filter((t: any) =>
               t.members?.some(
                 (m: any) =>
                   m.type === "app" &&

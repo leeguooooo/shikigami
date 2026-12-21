@@ -1,0 +1,240 @@
+// `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
+// agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
+import { readFileSync } from "node:fs";
+import { piHook } from "./pi.ts";
+import { migrate } from "./migrate.ts";
+import type { Lang } from "../../i18n.ts";
+import { larkMessages } from "./i18n.ts";
+import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
+import {
+  CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner, DEFAULT_HANDOFF_REACTION, handoffReaction,
+  larkHookContext, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
+} from "./chat.ts";
+import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
+import type { AutostartPlan } from "../../lan-autostart.ts";
+import type { PollerService } from "../../poller-service.ts";
+import {
+  cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
+} from "../../wake-cli.ts";
+// Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
+import { LOOP_LIMIT, party, pollParty, sendCount } from "./party/party.ts";
+import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
+import { partyMessages } from "./party/i18n.ts";
+
+export { codeStamp, legacyContent };
+
+export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+
+export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return cleanEnvironment(env, LARK_SENDER);
+}
+
+export interface Parsed { positional: string[]; flags: Map<string, string | true> }
+
+/** Lark's part of the shared wake commands: lark-cli, the hand-off reaction, agent party rounds and status lines. */
+function larkWake(lang: Lang): WakeCli {
+  const P = partyMessages(lang);
+  return {
+    platform: LARK_CHAT,
+    L: larkMessages(lang),
+    binary: larkCliPath,
+    runner: larkCliRunner,
+    selfIds,
+    react: async (run, env, messageId, as, emoji) => {
+      const r = parseLarkJson(await run(["im", "reactions", "create", "--as", as, "--params", JSON.stringify({ message_id: messageId }),
+        "--data", JSON.stringify({ reaction_type: { emoji_type: emoji ?? handoffReaction(readState(env)) } }), "--format", "json"]));
+      if (!r.ok) stamp("reaction on " + messageId + " failed: " + (r.error.message || r.error.type));
+    },
+    round: async (c) => {
+      const report = await pollParty({
+        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], react: (id, emoji) => c.react(id, "user", emoji),
+        text: partyNoteText(lang),
+        deliver: c.deliver,
+        onError: async (error) => {
+          if (!isAuthError(error)) return;
+          await c.authFailed(party(readState(c.env)).members.map((m) => m.owner), error);
+        },
+      });
+      return { errors: report.errors, active: report.members > 0 };
+    },
+    status: () => {
+      const p = party(readState());
+      return {
+        owners: p.members.map((m) => m.owner),
+        json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT },
+        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P)),
+        needsAutostart: p.members.some((m) => m.keep === true),
+      };
+    },
+  };
+}
+
+export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const L = larkMessages(lang);
+  const W = wakeCommands(larkWake(lang));
+  const sub = parsed.positional[0];
+  const rest = parsed.positional.slice(1);
+  const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
+  const allowed: Record<string, string[]> = {
+    send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
+    party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
+  };
+  if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
+  for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
+  if (sub === "hook") return hook(rest, L, env);
+  if (sub === "config") return config(rest, L, partyMessages(lang), env);
+  if (process.platform === "win32" && !["list", "status", "unwatch"].includes(sub)) throw new Error(L.windows);
+  if (sub === "party") return partyCommand(rest, parsed, lang, env, {
+    resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
+    selfUser: async (run) => (await selfIds(run)).user,
+    reportPoller: () => W.reportPoller(L, env),
+    autostartPlan: () => larkAutostartPlan(env),
+  });
+
+  switch (sub) {
+    case "migrate": {
+      if (rest.length) throw Error(L.usage);
+      const plan = larkAutostartPlan(env);
+      if (plan?.kind !== "file") throw Error(L.autostartUnsupported);
+      const result = await migrate({
+        env, read: () => W.readPoller(env), current: codeStamp, legacyContent,
+        login: () => plan, start: (seconds) => W.ensureUnderLock(seconds, env),
+      }, parsed.flags.has("dry-run"));
+      console.log(JSON.stringify(result));
+      return;
+    }
+    case "list": return W.listWatches(parsed.flags.has("json"), L, env);
+    case "status": return W.status(parsed.flags.has("json"), L, env);
+    case "autostart":
+      if (rest.length !== 1) throw new Error(L.usage);
+      return W.autostart(rest[0], L, env);
+    case "stop": return W.stop(L, env);
+    case "unwatch":
+      if (rest.length !== 1) throw new Error(L.usage);
+      return W.unwatch(rest[0], L, env);
+    case "start": case "serve": {
+      if (rest.length !== 0) throw new Error(L.usage);
+      const interval = parseInterval(flag("interval"), L);
+      if (sub === "serve") return W.serve(interval, parsed.flags.has("once"), env);
+      const pid = await W.ensurePoller(interval, env);
+      if (pid === null) throw new Error(L.pollerFailed(pollerLogPath(env)));
+      console.log(L.pollerUp(pid));
+      return;
+    }
+  }
+
+  const bin = larkCliPath(env);
+  if (bin === null) throw new Error(L.noCli);
+  const run = larkCliRunner(bin, env);
+  const owner = W.resolveOwner(flag("to"), L, env);
+  const ttl = parseTtl(flag("for"), L);
+
+  if (sub === "watch") {
+    const id = rest[0];
+    if (rest.length !== 1 || id === undefined) throw new Error(L.usage);
+    if (!MESSAGE_ID_RE.test(id)) throw new Error(L.badMessageId(id));
+    const as = parseAs(flag("as"), L);
+    const result = parseLarkJson(await run(["im", "+messages-mget", "--as", as, "--message-ids", id, "--format", "json"]));
+    if (!result.ok) throw new Error(L.lookupFailed(id, result.error.message || result.error.type));
+    const message = ((result.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
+    if (message === undefined || typeof message.chat_id !== "string" || !CHAT_ID_RE.test(message.chat_id)) throw new Error(L.lookupFailed(id, "not found"));
+    await W.watch({ id, chat: message.chat_id, as, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once"),
+      thread: typeof message.thread_id === "string" && THREAD_ID_RE.test(message.thread_id) ? message.thread_id : null,
+      position: Number.isFinite(Number(message.message_position)) ? Number(message.message_position) : null }, L, env);
+    return;
+  }
+
+  // send / reply: pass the flags through to lark-cli, then register what it sent.
+  if (rest.some((a) => a === "--format" || a === "--json" || a === "-q" || a === "--jq" || a.startsWith("--format=") || a.startsWith("--jq="))) throw new Error(L.ownFormat);
+  const args = rest.includes("--as") ? [...rest] : ["--as", "user", ...rest];
+  const asIndex = args.indexOf("--as");
+  const as = parseAs(args[asIndex + 1], L);
+  const command = sub === "send" ? "+messages-send" : "+messages-reply";
+  const result = await run(["im", command, ...args, "--format", "json"]);
+  process.stdout.write(result.stdout);
+  if (result.stderr !== "") process.stderr.write(result.stderr);
+  const parsedResult = parseLarkJson(result);
+  if (!parsedResult.ok || result.code !== 0) {
+    process.exitCode = result.code === 0 || result.code === null ? 1 : result.code;
+    console.error(L.sendFailed);
+    return;
+  }
+  if (args.includes("--dry-run")) return;
+  const id = String(parsedResult.data.message_id ?? "");
+  const chat = String(parsedResult.data.chat_id ?? "");
+  if (!MESSAGE_ID_RE.test(id) || !CHAT_ID_RE.test(chat)) { console.error(L.lookupFailed(id, "lark-cli returned no message_id/chat_id")); process.exitCode = 1; return; }
+  // Chat-wide is opt-in: as the user, a direct chat is that person's whole conversation with them.
+  const sentAs = parsedResult.identity === "bot" || parsedResult.identity === "user" ? parsedResult.identity : as;
+  await W.watch({ id, chat, as: sentAs, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") }, L, env);
+}
+
+/** `shikigami lark hook` (PostToolUse, stdin JSON) or `hook install|uninstall`. The hook itself never fails the tool call. */
+function hook(rest: string[], L: ReturnType<typeof larkMessages>, env: NodeJS.ProcessEnv): void {
+  if (rest.length === 0) {
+    if (process.platform === "win32") return;
+    try {
+      const input = JSON.parse(readFileSync(0, "utf8")) as unknown;
+      const watched = new Set(readState(env).watches.map((w) => w.id));
+      const context = larkHookContext(input, watched, { reminder: L.reminder });
+      if (context !== null) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: context } }));
+    } catch { /* never break the host's tool call */ }
+    return;
+  }
+  const action = rest[0];
+  if (rest.length === 2 && rest[1] === "pi" && (action === "install" || action === "uninstall")) {
+    console.log(piHook(action, env));
+    return;
+  }
+  if (rest.length !== 1 || (action !== "install" && action !== "uninstall")) throw new Error(L.usage);
+  const targets = larkHookTargets(env);
+  if (targets.length === 0) { console.log(L.hookNoHost); return; }
+  let failed = false;
+  for (const target of targets) {
+    const result = action === "install" ? installLarkHook(target.path, larkHookCommand()) : uninstallLarkHook(target.path);
+    if (!result.ok) { failed = true; console.error(L.hookFailed(target.path, result.error)); continue; }
+    if (!result.changed) { console.log(action === "install" ? L.hookPresent(target.path) : L.hookAbsent(target.path)); continue; }
+    console.log(action === "install" ? L.hookInstalled(target.path) : L.hookRemoved(target.path));
+    if (result.backup !== null) console.log(L.hookBackup(result.backup));
+    if (action === "install" && target.host === "codex") console.log(L.codexTrust);
+  }
+  if (failed) process.exitCode = 1;
+}
+
+
+export function larkAutostartPlan(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, home?: string): AutostartPlan | null {
+  return home === undefined ? platformAutostartPlan("lark", env, platform) : platformAutostartPlan("lark", env, platform, home);
+}
+
+/** `shikigami lark config reaction [<emoji_type>|default]`: the reaction put on a message once its agent has it (#138). */
+function config(rest: string[], L: ReturnType<typeof larkMessages>, P: ReturnType<typeof partyMessages>, env: NodeJS.ProcessEnv): void {
+  if (rest[0] !== "reaction" || rest.length > 2) throw new Error(L.usage);
+  const value = rest[1];
+  if (value === undefined) {
+    const state = readState(env);
+    console.log(L.reactionShow(handoffReaction(state), state.reaction === undefined));
+    return;
+  }
+  if (value !== "default") checkReaction(value, { ...L, ...P });
+  updateState(env, (state) => { if (value === "default") delete state.reaction; else state.reaction = value; });
+  console.log(L.reactionSet(value === "default" ? DEFAULT_HANDOFF_REACTION : value));
+}
+
+
+/** Start the Lark poller unless one is running; returns its pid (null = not confirmed). */
+export function ensurePoller(interval: number, env: NodeJS.ProcessEnv, given?: PollerService | null): Promise<number | null> {
+  return wakeCommands(larkWake("en")).ensurePoller(interval, env, given);
+}
+
+/** Our own sender ids from lark-cli auth status: the user's open_id and the app id. */
+async function selfIds(run: LarkRun): Promise<Partial<Record<LarkIdentity, string>>> {
+  const result = await run(["auth", "status"]);
+  const ids: Partial<Record<LarkIdentity, string>> = {};
+  try {
+    const status = JSON.parse(result.stdout.slice(result.stdout.indexOf("{"))) as { appId?: string; identities?: { user?: { openId?: string } } };
+    if (typeof status.appId === "string") ids.bot = status.appId;
+    if (typeof status.identities?.user?.openId === "string") ids.user = status.identities.user.openId;
+  } catch { /* unknown: nothing is excluded by id, watch ids still are */ }
+  return ids;
+}
+

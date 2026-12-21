@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseLarkJson, type LarkMessage, type LarkRun } from "../lark.ts";
+import { parseLarkJson, type LarkMessage, type LarkRun } from "../chat.ts";
 
 export function checkProfile(env: NodeJS.ProcessEnv): void {
   const path = join(env.HOME || homedir(), ".config", "stop-slop-zh", "chat-style.md");

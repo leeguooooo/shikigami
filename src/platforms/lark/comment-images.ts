@@ -3,9 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { User } from "./lark-user.ts";
+import type { BrowserSettings } from "../types.ts";
+import type { User } from "./tasks.ts";
 
-export type BrowserSettings = { bin: string; profile: string; origin: string };
+export type { BrowserSettings };
 export const hasImage = (content: unknown) =>
   typeof content === "string" && /\[(?:Image|图片)\]/i.test(content);
 

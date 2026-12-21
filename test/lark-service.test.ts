@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOOTSTRAP_TRIES, plistArguments, pollerService, type ServiceExec } from "../src/lark-service.ts";
+import { BOOTSTRAP_TRIES, plistArguments, pollerService, type ServiceExec } from "../src/poller-service.ts";
 import { autostartPlan } from "../src/lan-autostart.ts";
-import { codeStamp, ensurePoller, legacyContent } from "../src/lark-cli.ts";
-import { larkDir, pollerPath } from "../src/lark.ts";
+import { codeStamp, ensurePoller, legacyContent } from "../src/platforms/lark/cli.ts";
+import { pollerPath } from "../src/wake.ts";
+import { larkDir } from "../src/platforms/lark/chat.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 
 autoCleanupTempDirs();
@@ -188,7 +189,7 @@ test("no login item, or a custom interval: a running poller of the same code is 
 });
 
 test("launchd PATH reaches ocs while keeping poller identity separate from the caller", async () => {
-  const { larkEnvironment } = await import("../src/lark-cli.ts");
+  const { larkEnvironment } = await import("../src/platforms/lark/cli.ts");
   const { homedir } = await import("node:os");
   const { delimiter, join } = await import("node:path");
   const env = larkEnvironment({ PATH: "/usr/bin:/bin", CODEX_THREAD_ID: "caller", OCS_HOME: "/state" });
@@ -196,4 +197,21 @@ test("launchd PATH reaches ocs while keeping poller identity separate from the c
   expect(env.CODEX_THREAD_ID).toBeUndefined();
   expect(env.OCS_NAME).toBe("lark");
   expect(env.OCS_HOME).toBe("/state");
+});
+
+test("launchd status and restarts are scoped to each platform's own label", async () => {
+  const { platformAutostartPlan } = await import("../src/wake-cli.ts");
+  for (const id of ["lark", "dingtalk", "wechat"]) {
+    const plan = platformAutostartPlan(id, {}, "darwin", "/Users/test");
+    if (plan?.kind !== "file") throw Error("Missing service");
+    const target = "gui/501/com.leeguooooo.shikigami." + id;
+    const commands: string[][] = [];
+    const svc = pollerService(plan, "darwin", 501, (_, args) => {
+      commands.push(args);
+      return { status: 0, stdout: printed(plistArguments(plan.content)) };
+    })!;
+    expect(svc.pid()).toBe(4242);
+    expect(await svc.start()).toBe(true);
+    expect(commands).toEqual([["print", target], ["print", target], ["kickstart", "-k", target]]);
+  }
 });

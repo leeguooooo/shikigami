@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { handoffReaction, readState, updateState, type LarkMessage, type LarkRun } from "../../src/lark.ts";
-import { extSupportsMentions, partyCommand } from "../../src/party/cli.ts";
-import { handoffReactions, joinParty, party, pollParty, reactionProblem, verdict, withMentions, type PartyPollDeps } from "../../src/party/party.ts";
+import { readState, updateState } from "../../src/wake.ts";
+import { handoffReaction, type LarkMessage, type LarkRun } from "../../src/platforms/lark/chat.ts";
+import { extSupportsMentions, partyCommand } from "../../src/platforms/lark/party/cli.ts";
+import { handoffReactions, joinParty, party, pollParty, reactionProblem, verdict, withMentions, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
 import { tempDir, autoCleanupTempDirs } from "../tmp";
 
 autoCleanupTempDirs();

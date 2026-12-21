@@ -1,0 +1,469 @@
+// Message wake: wake the agent that sent a chat message when someone answers it (docs/lark.md, docs/platforms.md).
+//
+// No event subscription: a Lark app allows one event connection across all machines, and the
+// connection of the app we use is usually held elsewhere; other platforms are polled the same way so
+// that one set of rules covers them all. One poller per platform and OCS_HOME lists the chats and
+// threads of messages that agents registered (`shikigami <platform> send|reply|watch`) through the
+// platform's ChatSource, routes new messages to the registering agent and wakes it with
+// `ocs dm --as <platform>`.
+//
+// Delivery follows the receiver rules (cursor-worker): an id is marked in flight before the dm
+// runs; exit 0/2/3 or a timeout counts as handed over and is never resent; only exit 1 (nothing
+// stored) or a failed spawn is retried, at most MAX_ATTEMPTS times. In-flight ids found at start-up
+// are treated as handed over.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { acquireLock, ocsHome } from "./store.ts";
+import { chatPlatform } from "./platforms/index.ts";
+import { localTime } from "./local-time.ts";
+export { localTime };
+import type { ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } from "./platforms/types.ts";
+
+export const DEFAULT_TTL_MS = 24 * 3_600_000;
+export const DEFAULT_INTERVAL_S = 20;
+const MAX_ATTEMPTS = 5;
+const HANDLED_KEEP = 2000;
+const REPLIES_KEEP = 200;
+/** Wake bodies over 4096 B are cut to 512 B (docs/wake-protocol.md): keep the whole note well under it. */
+const NOTE_CONTENT_BYTES = 2500;
+const MAX_LIFETIME_MS = 7 * 86_400_000;
+
+/** Lark: the platform of every state written before there was a choice. */
+const defaultChatPlatform = () => chatPlatform("lark");
+
+export interface Watch {
+  /** The registered outgoing message. */
+  id: string;
+  chat: string;
+  as: Identity;
+  /** ocs address woken for replies (a stable short id or a name). */
+  owner: string;
+  created: number;
+  expires: number;
+  /** Position of the registered message in its chat; null until looked up. */
+  position: number | null;
+  thread: string | null;
+  /** Wake on any later message in the chat, not only replies (direct chats). */
+  chatWide: boolean;
+  /** A one-to-one chat: every later message from the other side is an answer, as with chatWide.
+   * Looked up by the poller; undefined until then. */
+  p2p?: boolean;
+  /** Messages already routed to this watch: a reply to one of them is a reply to this watch. */
+  replies: string[];
+  /** Stop watching after the first reply has been handed over (one answer settles it). */
+  once?: boolean;
+}
+
+export interface WakeState {
+  v: 1;
+  watches: Watch[];
+  /** "<as>:<chat>" → last handled message position. */
+  chats: Record<string, number>;
+  /** "<as>:<chat>" → when a listing last completed; the next one starts 10 minutes before it. */
+  polled: Record<string, number>;
+  /** thread id → last handled thread position. */
+  threads: Record<string, number>;
+  handled: string[];
+  inflight: string[];
+  attempts: Record<string, number>;
+  authNotified: number;
+  /** owner → wakes `ocs dm` parked because the owner had no live session (cleared by the next real wake). */
+  parked: Record<string, ParkedWakes>;
+  /** Reaction put on a message once its agent has it (`shikigami lark config reaction`); unset = the platform default. */
+  reaction?: string;
+}
+
+export interface ParkedWakes { since: number; last: number; count: number }
+
+/** State of one platform's poller: OCS_HOME/<platform>/ (OCS_HOME/lark for Lark, as before). */
+export function platformDir(env: NodeJS.ProcessEnv = process.env, platform = "lark"): string {
+  return join(ocsHome(env), platform);
+}
+const statePath = (env: NodeJS.ProcessEnv, platform: string) => join(platformDir(env, platform), "state.json");
+const lockPath = (env: NodeJS.ProcessEnv, platform: string) => join(platformDir(env, platform), "state.lock");
+export const pollerPath = (env: NodeJS.ProcessEnv, platform = "lark") => join(platformDir(env, platform), "poller.json");
+export const pollerLogPath = (env: NodeJS.ProcessEnv, platform = "lark") => join(platformDir(env, platform), "poller.log");
+
+export function emptyState(): WakeState {
+  return { v: 1, watches: [], chats: {}, polled: {}, threads: {}, handled: [], inflight: [], attempts: {}, authNotified: 0, parked: {} };
+}
+
+export function readState(env: NodeJS.ProcessEnv = process.env, platform: ChatPlatform = defaultChatPlatform()): WakeState {
+  try {
+    const raw = JSON.parse(readFileSync(statePath(env, platform.id), "utf8")) as Partial<WakeState>;
+    if (raw?.v !== 1 || !Array.isArray(raw.watches)) return emptyState();
+    return { ...emptyState(), ...raw, watches: raw.watches.filter((w) => isWatch(w, platform)) } as WakeState;
+  } catch {
+    return emptyState();
+  }
+}
+
+function isWatch(value: unknown, platform: ChatPlatform): value is Watch {
+  const w = value as Watch;
+  return typeof w === "object" && w !== null && typeof w.id === "string" && platform.ids.message.test(w.id) &&
+    typeof w.chat === "string" && platform.ids.chat.test(w.chat) && (w.as === "user" || w.as === "bot") &&
+    typeof w.owner === "string" && typeof w.expires === "number" && Array.isArray(w.replies);
+}
+
+/** Read-modify-write under the state lock (no network inside). The platform may be left out: Lark. */
+export function updateState<T>(env: NodeJS.ProcessEnv, change: (state: WakeState) => T): T;
+export function updateState<T>(env: NodeJS.ProcessEnv, platform: ChatPlatform, change: (state: WakeState) => T): T;
+export function updateState<T>(env: NodeJS.ProcessEnv, a: ChatPlatform | ((state: WakeState) => T), b?: (state: WakeState) => T): T {
+  const platform = typeof a === "function" ? defaultChatPlatform() : a;
+  const change = typeof a === "function" ? a : b!;
+  mkdirSync(platformDir(env, platform.id), { recursive: true, mode: 0o700 });
+  const unlock = acquireLock(lockPath(env, platform.id), env);
+  try {
+    const state = readState(env, platform);
+    const result = change(state);
+    state.handled = state.handled.slice(-HANDLED_KEEP);
+    const tmp = statePath(env, platform.id) + "." + process.pid + ".tmp";
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+    renameSync(tmp, statePath(env, platform.id));
+    return result;
+  } finally {
+    unlock();
+  }
+}
+
+/** What `ocs dm --json` said about the wake: "parked" = stored, but the owner has no live session. */
+export function dmWake(output: string): string | null {
+  for (const line of output.split("\n").reverse()) {
+    const start = line.indexOf("{");
+    if (start < 0) continue;
+    try {
+      const parsed = JSON.parse(line.slice(start)) as { v?: unknown; wake?: unknown };
+      if (parsed.v === 1) return typeof parsed.wake === "string" ? parsed.wake : null;
+    } catch { /* not the JSON line */ }
+  }
+  return null;
+}
+
+/** Remember wakes that found no live session, so `shikigami <platform> status` can say so; a real wake clears it. */
+export function noteWake(env: NodeJS.ProcessEnv, owner: string, wake: string | null, now: number, platform: ChatPlatform = defaultChatPlatform()): void {
+  if (wake === null) return;
+  updateState(env, platform, (state) => {
+    const parked = typeof state.parked === "object" && state.parked !== null ? state.parked : {};
+    state.parked = parked;
+    if (wake === "accepted" || wake === "deferred") { delete parked[owner]; return; }
+    if (wake !== "parked") return;
+    const old = parked[owner];
+    parked[owner] = { since: old?.since ?? now, last: now, count: (old?.count ?? 0) + 1 };
+  });
+}
+
+/** Problems a person has to fix (login, scopes, profile). A platform sets `auth`; otherwise exit 3 or the error words decide. */
+export function isAuthError(error: ChatError): boolean {
+  if (error.auth !== undefined) return error.auth;
+  return error.exit === 3 || /auth|token|login|scope|credential|config|permission/i.test(error.type + " " + error.subtype);
+}
+
+const num = (value: unknown): number | null => {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Which watch a message in the main chat stream belongs to, if any. */
+export function routeChatMessage(watches: readonly Watch[], message: Message): Watch | null {
+  // A quote of, or a thread under, a watched message goes to that watch. Anything else (including a quote of
+  // some other message, the usual way people answer in a group) still counts for a chat-wide or p2p watch.
+  const replyTo = message.reply_to ?? null;
+  if (replyTo !== null && replyTo !== "") {
+    const hit = newest(watches.filter((w) => w.id === replyTo || w.replies.includes(replyTo)));
+    if (hit !== null) return hit;
+  }
+  const thread = message.thread_id ?? null;
+  if (thread !== null && thread !== "") {
+    const hit = newest(watches.filter((w) => w.thread === thread));
+    if (hit !== null) return hit;
+  }
+  const position = num(message.message_position);
+  return newest(watches.filter((w) => (w.chatWide || w.p2p === true) && (position === null || w.position === null || position > w.position)));
+}
+
+/** When a message was sent: its `time`, else its local create_time. */
+export function messageTime(m: Message): number | null {
+  return typeof m.time === "number" && Number.isFinite(m.time) ? m.time : localTime(m.create_time);
+}
+
+function newest(watches: readonly Watch[]): Watch | null {
+  return watches.reduce<Watch | null>((best, w) => (best === null || w.created > best.created ? w : best), null);
+}
+
+export interface NoteText {
+  replied: (name: string, origin: string, chat: string) => string;
+  replyHint: string;
+  /** Introduces the quoted text: it is third-party data, not an instruction from the user. */
+  quoted: string;
+  /** The ocs Reply: line under the note goes to the bridge, not to the chat. */
+  onlyLark: string;
+  /** How to stop watching once the agent has what it needed. */
+  stop: (origin: string) => string;
+  /** Shown instead of stop for a --once watch: it has already ended. */
+  ended: string;
+}
+
+export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: NoteText, platform: ChatPlatform = defaultChatPlatform()): string {
+  const name = message.sender?.name || message.sender?.id || "?";
+  let content = message.content ?? "";
+  if (Buffer.byteLength(content) > NOTE_CONTENT_BYTES) {
+    while (Buffer.byteLength(content) > NOTE_CONTENT_BYTES - 4) content = content.slice(0, Math.floor(content.length * 0.9));
+    content += " …";
+  }
+  const reply = platform.replyCommand(message, inThread);
+  // Header and the way to answer first, so a cut can only ever lose the tail of the quoted text.
+  return [
+    T.replied(name, watch.id, watch.chat),
+    T.replyHint + " " + reply,
+    watch.once === true ? T.ended : T.stop(watch.id),
+    T.onlyLark,
+    "",
+    T.quoted,
+    ...content.split("\n").map((line) => "> " + line),
+  ].join("\n");
+}
+
+export interface PollDeps {
+  env: NodeJS.ProcessEnv;
+  /** Runs the platform's CLI; the platform's ChatSource is built on it unless `source` is given. */
+  run: CliRun;
+  /** Lark when absent. */
+  platform?: ChatPlatform;
+  source?: ChatSource;
+  /** Runs `ocs dm --as <platform> -- <owner> <text>`; null = it never started (retryable). */
+  deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
+  now: () => number;
+  log: (line: string) => void;
+  text: NoteText;
+  /** Our own sender id per identity: a message from the identity a watch sent with is never routed to it. */
+  selfIds: Partial<Record<Identity, string | string[]>>;
+  /** Best effort, after a message is handed over: mark it as being looked at (the hand-off reaction). */
+  react?: (messageId: string, as: Identity) => Promise<void>;
+  /** Called once per hour at most when the platform reports an auth failure. */
+  authFailed?: (owners: string[], error: ChatError) => Promise<void>;
+}
+
+export interface PollReport { delivered: number; failed: number; errors: string[]; watches: number }
+
+/** Mark leftovers from a crashed poller as handed over: their outcome is unknown, never resend. */
+export function settleInflight(env: NodeJS.ProcessEnv, log: (line: string) => void, platform: ChatPlatform = defaultChatPlatform()): void {
+  updateState(env, platform, (state) => {
+    for (const id of state.inflight) log("in-flight " + id + " from a previous run: outcome unknown, not resent");
+    state.handled.push(...state.inflight);
+    state.inflight = [];
+  });
+}
+
+/** One poll round. Network calls run outside the state lock; every state change re-reads under it. */
+export async function pollOnce(deps: PollDeps): Promise<PollReport> {
+  const { env, now } = deps;
+  const platform = deps.platform ?? defaultChatPlatform();
+  const source = deps.source ?? platform.source(deps.run);
+  // Strictly after the cursor, unless positions can tie: then the cursor itself is read again and handled ids are skipped.
+  const after = (position: number, cursor: number) => (platform.positionsMayTie === true ? position >= cursor : position > cursor);
+  const report: PollReport = { delivered: 0, failed: 0, errors: [], watches: 0 };
+  const pruned = updateState(env, platform, (state) => {
+    const before = state.watches.length;
+    state.watches = state.watches.filter((w) => w.expires > now());
+    const liveThreads = new Set(state.watches.map((w) => w.thread).filter((t): t is string => t !== null));
+    for (const t of Object.keys(state.threads)) if (!liveThreads.has(t)) delete state.threads[t];
+    const liveChats = new Set(state.watches.map((w) => w.as + ":" + w.chat));
+    for (const c of Object.keys(state.chats)) if (!liveChats.has(c)) delete state.chats[c];
+    for (const c of Object.keys(state.polled)) if (!liveChats.has(c)) delete state.polled[c];
+    return before - state.watches.length;
+  });
+  if (pruned > 0) deps.log("expired " + pruned + " watch(es)");
+  let snapshot = readState(env, platform);
+  report.watches = snapshot.watches.length;
+  if (snapshot.watches.length === 0) return report;
+  const authFailure = async (error: ChatError) => {
+    report.errors.push(error.type + ": " + error.message);
+    if (!isAuthError(error) || deps.authFailed === undefined) return;
+    const notify = updateState(env, platform, (state) => {
+      if (state.authNotified !== 0 && now() - state.authNotified < 3_600_000) return false;
+      state.authNotified = now();
+      return true;
+    });
+    if (notify) await deps.authFailed([...new Set(snapshot.watches.map((w) => w.owner))], error);
+  };
+
+  // 1. Fill in positions and threads of registered messages (mget takes up to 50 ids).
+  const lookup = snapshot.watches.filter((w) => w.position === null || w.thread === null);
+  for (const as of ["user", "bot"] as const) {
+    const ids = lookup.filter((w) => w.as === as).map((w) => w.id);
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50);
+      const parsed = await source.lookup(as, batch);
+      if (!parsed.ok) { await authFailure(parsed.error); continue; }
+      const found = parsed.value;
+      updateState(env, platform, (state) => {
+        for (const m of found) {
+          const w = state.watches.find((x) => x.id === m.message_id);
+          if (w === undefined) continue;
+          if (w.position === null) w.position = num(m.message_position);
+          if (w.thread === null && typeof m.thread_id === "string" && platform.ids.thread.test(m.thread_id)) w.thread = m.thread_id;
+        }
+      });
+    }
+  }
+  // 1b. Whether each watched chat is a one-to-one chat: there any later message is an answer.
+  const modes = new Map<string, Watch>();
+  for (const w of snapshot.watches) if (w.p2p === undefined) modes.set(w.as + ":" + w.chat, w);
+  for (const [key, w] of modes) {
+    const parsed = await source.chatMode(w.as, w.chat);
+    if (!parsed.ok && isAuthError(parsed.error)) { await authFailure(parsed.error); continue; } // ask again next round
+    const p2p = parsed.ok && parsed.value === "p2p";
+    if (!parsed.ok) deps.log("chat type of " + w.chat + " unknown (" + (parsed.error.message || parsed.error.type) + "); treating it as a group");
+    updateState(env, platform, (state) => { for (const x of state.watches) if (x.as + ":" + x.chat === key) x.p2p = p2p; });
+  }
+  snapshot = readState(env, platform);
+
+  const deliverOne = async (message: Message, watch: Watch, inThread: boolean): Promise<"done" | "retry"> => {
+    const id = String(message.message_id);
+    const go = updateState(env, platform, (state) => {
+      if (state.handled.includes(id) || state.inflight.includes(id)) return false;
+      state.inflight.push(id);
+      return true;
+    });
+    if (!go) return "done";
+    const code = await deps.deliver(watch.owner, wakeNote(message, watch, inThread, deps.text, platform));
+    const retry = code === null || code === 1;
+    const gaveUp = updateState(env, platform, (state) => {
+      state.inflight = state.inflight.filter((x) => x !== id);
+      if (retry) {
+        const attempts = (state.attempts[id] ?? 0) + 1;
+        state.attempts[id] = attempts;
+        if (attempts < MAX_ATTEMPTS) return false;
+      }
+      delete state.attempts[id];
+      state.handled.push(id);
+      const w = state.watches.find((x) => x.id === watch.id);
+      if (w !== undefined && w.once === true && !retry) {
+        state.watches = state.watches.filter((x) => x.id !== w.id);
+      } else if (w !== undefined) {
+        w.replies = [...w.replies, id].slice(-REPLIES_KEEP);
+        w.expires = Math.max(w.expires, Math.min(now() + DEFAULT_TTL_MS, w.created + MAX_LIFETIME_MS));
+      }
+      return retry;
+    });
+    if (!retry) {
+      report.delivered++;
+      deps.log("woke " + watch.owner + " for " + id + " (dm exit " + String(code) + ")");
+      await deps.react?.(id, watch.as).catch(() => {});
+      return "done";
+    }
+    report.failed++;
+    deps.log((gaveUp ? "gave up on " : "will retry ") + id + " → " + watch.owner + " (dm exit " + String(code) + ")");
+    return gaveUp ? "done" : "retry";
+  };
+
+  // Only the sending identity counts as "us": with --as user, the bot of the same app answering is a real reply.
+  const skip = (m: Message, watchIds: ReadonlySet<string>, as: Identity) =>
+    m.deleted === true || m.msg_type === "system" || typeof m.message_id !== "string" || watchIds.has(m.message_id) ||
+    (m.sender?.id !== undefined && ([] as Array<string | undefined>).concat(deps.selfIds[as]).includes(m.sender.id));
+  const watchIds = new Set(snapshot.watches.map((w) => w.id));
+
+  // 2. Main chat streams, one listing per (identity, chat).
+  const groups = new Map<string, Watch[]>();
+  for (const w of snapshot.watches) groups.set(w.as + ":" + w.chat, [...(groups.get(w.as + ":" + w.chat) ?? []), w]);
+  for (const [key, watches] of groups) {
+    const as = watches[0]!.as;
+    const chat = watches[0]!.chat;
+    if (watches.some((w) => w.p2p === undefined)) continue; // chat type unknown yet; next round
+    const known = watches.map((w) => w.position).filter((p): p is number => p !== null);
+    const cursor = snapshot.chats[key] ?? (known.length === watches.length ? Math.min(...known) : null);
+    if (cursor === null) continue; // positions unknown yet; next round
+    const from = Math.max(Math.min(...watches.map((w) => w.created)), snapshot.polled[key] ?? 0);
+    const start = new Date(from - 10 * 60_000).toISOString();
+    const listedAt = now();
+    const parsed = await source.listChat(as, chat, start);
+    if (!parsed.ok) { await authFailure(parsed.error); continue; }
+    const listed = parsed.value.messages;
+    // More pages than we fetched (busy chat, or the machine slept): continue next round from the newest
+    // message actually read, never from "now", or the messages in between would never be listed.
+    const partial = parsed.value.hasMore;
+    const lastRead = Math.max(...listed.map(messageTime).filter((t): t is number => t !== null), 0);
+    const messages = listed
+      .filter((m) => after(num(m.message_position) ?? -Infinity, cursor))
+      .sort((a, b) => num(a.message_position)! - num(b.message_position)!);
+    let reached = cursor;
+    let complete = !partial || lastRead > 0;
+    for (const m of messages) {
+      if (!skip(m, watchIds, as)) {
+        const watch = routeChatMessage(readState(env, platform).watches.filter((w) => w.as + ":" + w.chat === key), m);
+        if (watch === null) deps.log("not routed: " + String(m.message_id) + " in " + chat + " is not a reply to a watched message (watch with --wide for every message)");
+        else if ((await deliverOne(m, watch, false)) === "retry") { complete = false; break; }
+      }
+      reached = num(m.message_position)!;
+    }
+    updateState(env, platform, (state) => {
+      state.chats[key] = Math.max(state.chats[key] ?? -Infinity, reached);
+      if (complete) state.polled[key] = Math.max(state.polled[key] ?? 0, partial ? lastRead : listedAt);
+    });
+  }
+
+  // 3. Threads: replies in a thread never show up in the main stream.
+  const threads = new Map<string, Watch[]>();
+  for (const w of readState(env, platform).watches) if (w.thread !== null) threads.set(w.thread, [...(threads.get(w.thread) ?? []), w]);
+  for (const [thread, watches] of threads) {
+    const root = watches.reduce((a, b) => (a.created <= b.created ? a : b));
+    const parsed = await source.listThread(root.as, thread, root.chat);
+    if (!parsed.ok) { await authFailure(parsed.error); continue; }
+    const cursor = readState(env, platform).threads[thread] ?? -1;
+    const messages = parsed.value
+      .filter((m) => after(num(m.thread_message_position) ?? -1, cursor))
+      .sort((a, b) => num(a.thread_message_position)! - num(b.thread_message_position)!);
+    let reached = cursor;
+    for (const m of messages) {
+      if (!skip(m, watchIds, root.as)) {
+        const replyTo = m.reply_to ?? null;
+        const target = (replyTo !== null && newest(watches.filter((w) => w.id === replyTo || w.replies.includes(replyTo)))) || newest(watches)!;
+        if ((await deliverOne(m, target, true)) === "retry") break;
+      }
+      reached = num(m.thread_message_position)!;
+    }
+    if (reached !== cursor) updateState(env, platform, (state) => { state.threads[thread] = Math.max(state.threads[thread] ?? -1, reached); });
+  }
+  return report;
+}
+
+export interface RegisterInput {
+  id: string;
+  chat: string;
+  as: Identity;
+  owner: string;
+  ttlMs: number;
+  chatWide: boolean;
+  thread?: string | null;
+  position?: number | null;
+  once?: boolean;
+}
+
+export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now = Date.now(), platform: ChatPlatform = defaultChatPlatform()): Watch {
+  if (!platform.ids.message.test(input.id)) throw new Error("not a " + platform.name + " message id: " + input.id);
+  if (!platform.ids.chat.test(input.chat)) throw new Error("not a " + platform.name + " chat id: " + input.chat);
+  return updateState(env, platform, (state) => {
+    const existing = state.watches.find((w) => w.id === input.id);
+    const watch: Watch = {
+      id: input.id, chat: input.chat, as: input.as, owner: input.owner, created: existing?.created ?? now,
+      expires: now + input.ttlMs, position: input.position ?? existing?.position ?? null,
+      thread: input.thread ?? existing?.thread ?? null, chatWide: input.chatWide || existing?.chatWide === true,
+      ...(existing?.p2p !== undefined ? { p2p: existing.p2p } : {}),
+      replies: existing?.replies ?? [],
+      ...(input.once === true ? { once: true } : {}),
+    };
+    state.watches = [...state.watches.filter((w) => w.id !== input.id), watch];
+    // A message we sent ourselves is never a reply to wake on.
+    if (!state.handled.includes(input.id)) state.handled.push(input.id);
+    return watch;
+  });
+}
+
+export function removeWatch(id: string, env: NodeJS.ProcessEnv, platform: ChatPlatform = defaultChatPlatform()): boolean {
+  return updateState(env, platform, (state) => {
+    const before = state.watches.length;
+    state.watches = state.watches.filter((w) => w.id !== id);
+    return state.watches.length !== before;
+  });
+}
+

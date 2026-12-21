@@ -1,0 +1,84 @@
+// Platform registry: the only place core code learns which platforms exist (docs/platforms.md).
+import type { Config } from "../policy.ts";
+import type { Lang } from "../i18n.ts";
+import type { ChatPlatform, TaskPlatform } from "./types.ts";
+import { LARK_CHAT } from "./lark/chat.ts";
+import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
+import { DINGTALK_CHAT, DINGTALK_CHAT_RE } from "./dingtalk/chat.ts";
+import { DingTalkTasks } from "./dingtalk/tasks.ts";
+import { WECHAT_CHAT } from "./wechat/chat.ts";
+
+export type PlatformId = "lark" | "dingtalk" | "wechat";
+
+/** `platform` in config.json; Lark when absent (configurations written before there was a choice). */
+export function platformId(cfg: Pick<Config, "platform">): string {
+  return cfg.platform ?? "lark";
+}
+
+const taskPlatforms: Record<string, (cfg: Config) => TaskPlatform> = {
+  lark: (cfg) => new LarkTasks(cfg),
+  dingtalk: (cfg) => new DingTalkTasks(cfg),
+};
+
+/** Register a task platform. Built-in platforms register themselves at the bottom of this file. */
+export function registerTaskPlatform(id: string, create: (cfg: Config) => TaskPlatform) {
+  taskPlatforms[id] = create;
+}
+
+const chatIds: Record<string, RegExp> = { lark: LARK_CHAT_RE, dingtalk: DINGTALK_CHAT_RE };
+
+/** Whether `id` is a chat id of `platform`, without signing in (the executor checks approved external sends with it). */
+export function isChatIdOf(platform: string, id: string): boolean {
+  return chatIds[platform]?.test(id) === true;
+}
+
+const chatPlatforms: Record<string, ChatPlatform> = {};
+const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT, wechat: WECHAT_CHAT });
+
+export function registerChatPlatform(platform: ChatPlatform) {
+  chatPlatforms[platform.id] = platform;
+}
+
+/** The message side of a platform, for `shikigami <platform> …` and its poller. */
+export function chatPlatform(id: string): ChatPlatform {
+  const platform = chatPlatforms[id] ?? builtIn()[id];
+  if (!platform) throw Error("Unknown chat platform: " + id);
+  return platform;
+}
+
+export function chatPlatformIds(): string[] {
+  return [...new Set([...Object.keys(builtIn()), ...Object.keys(chatPlatforms)])];
+}
+
+/** A platform's `shikigami <id> …` command: its flags and entry point. Loaded on demand. */
+export interface PlatformCommand {
+  spec: { value: readonly string[]; bool: readonly string[] };
+  run(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang): Promise<void>;
+}
+
+const commands: Record<string, () => Promise<PlatformCommand>> = {
+  lark: async () => {
+    const m = await import("./lark/cli.ts");
+    return { spec: m.LARK_SPEC, run: m.cmdLark };
+  },
+  dingtalk: async () => {
+    const m = await import("./dingtalk/cli.ts");
+    return { spec: m.DINGTALK_SPEC, run: m.cmdDingtalk };
+  },
+  wechat: async () => {
+    const m = await import("./wechat/cli.ts");
+    return { spec: m.WECHAT_SPEC, run: m.cmdWechat };
+  },
+};
+
+export function platformCommand(id: string): (() => Promise<PlatformCommand>) | undefined {
+  return Object.hasOwn(commands, id) ? commands[id] : undefined;
+}
+
+export function createTaskPlatform(cfg: Config): TaskPlatform {
+  const create = taskPlatforms[platformId(cfg)];
+  if (!create) throw Error("Unknown platform: " + platformId(cfg) + " (known: " + Object.keys(taskPlatforms).join(", ") + ")");
+  const api = create(cfg);
+  if (!api.capabilities.tasks) throw Error("Platform " + api.id + " has no tasks; it supports message wake only");
+  return api;
+}

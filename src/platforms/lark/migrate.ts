@@ -12,18 +12,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { autostartPlan, type AutostartPlan } from "./lan-autostart.ts";
-import {
-  larkDir,
-  pollerPath,
-  pollerLogPath,
-  readState,
-  larkCliPath,
-  LARK_DEFAULT_INTERVAL_S,
-} from "./lark.ts";
-import { acquireLock } from "./store.ts";
-import { selfCommand } from "./idle.ts";
-import { spawnDetached } from "./detach.ts";
+import { autostartPlan, type AutostartPlan } from "../../lan-autostart.ts";
+import { pollerPath, pollerLogPath, readState } from "../../wake.ts";
+import { larkDir, larkCliPath, LARK_DEFAULT_INTERVAL_S } from "./chat.ts";
+import { acquireLock } from "../../store.ts";
+import { selfCommand } from "../../idle.ts";
+import { spawnDetached } from "../../detach.ts";
 
 type Plan = Extract<AutostartPlan, { kind: "file" }>;
 type RecordInfo = {

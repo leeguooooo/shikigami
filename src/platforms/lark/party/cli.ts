@@ -1,18 +1,15 @@
 // `shikigami lark party …` (docs/party.md): the agent party commands.
 //
-// Agent party is an add-on to ocs, kept in src/party/. It builds on the core library (../lark.ts for
+// Agent party is an add-on to ocs, kept in src/platforms/lark/party/. It builds on the core library (src/wake.ts and ../chat.ts for
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
-// core command layer (../lark-cli.ts); what it needs from there comes in as PartyCore.
+// core command layer (../cli.ts); what it needs from there comes in as PartyCore.
 import { checkProfile, recentOwn, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
-import type { Lang } from "../i18n.ts";
-import { larkMessages } from "../i18n-lark.ts";
-import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../lan-autostart.ts";
-import {
-  CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, pollerLogPath, readState, updateState,
-  isExternalChatError, larkExtRunner,
-  type LarkMessage, type LarkRun,
-} from "../lark.ts";
+import type { Lang } from "../../../i18n.ts";
+import { larkMessages } from "../i18n.ts";
+import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
+import { pollerLogPath, readState, updateState } from "../../../wake.ts";
+import { CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
   ASK_PENDING, LOOP_LIMIT, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, resumeParty, sendCount, withMentions,

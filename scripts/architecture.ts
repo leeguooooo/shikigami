@@ -19,9 +19,9 @@ for (const zh of [false, true]) {
   const tr = (en: string, cn: string) => (zh ? cn : en);
   const heading = tr("System architecture", "系统架构");
   const parts = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 834" width="1160" height="834" role="img" aria-labelledby="title desc">
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 884" width="1160" height="884" role="img" aria-labelledby="title desc">
 <title id="title">Shikigami · ${heading}</title>
-<desc id="desc">${tr("The controller polls Lark, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller wakes existing sessions.", "控制器轮询飞书、核对权限并交给 OCS 执行，Rex 接入同一轮次。结果核验后经发件箱写回。独立的回复轮询服务可唤醒原会话。")}</desc>
+<desc id="desc">${tr("The controller polls a task platform (Lark or DingTalk) through its adapter, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller per chat platform (Lark, DingTalk, WeChat) wakes existing sessions.", "控制器经平台适配层轮询任务平台（飞书或钉钉）、核对权限并交给 OCS 执行，Rex 接入同一轮次。结果核验后经发件箱写回。每个聊天平台（飞书、钉钉、微信）各有一个回复轮询服务，可唤醒原会话。")}</desc>
 <style>
 text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 .h{font-size:24px;font-weight:700}
@@ -32,7 +32,7 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 .muted{fill:#c8d6eb}
 </style>
 <defs>${["#2559b0", "#0a776e", "#b5422b"].map((c, i) => `<marker id="a${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9Z" fill="${c}"/></marker>`).join("")}</defs>
-<rect x="1" y="1" width="1158" height="832" rx="24" fill="#f7f9fc" stroke="#ccd7e6" stroke-width="2"/>
+<rect x="1" y="1" width="1158" height="882" rx="24" fill="#f7f9fc" stroke="#ccd7e6" stroke-width="2"/>
 <path d="M40 46L84 29L69 66L59 51Z" fill="#1b376b"/><path d="M59 51L84 29L63 56L53 64Z" fill="#e94c34"/>
 <text x="101" y="55" class="h" style="font-size:29px">Shikigami</text>
 <text x="290" y="55" class="body" style="font-size:22px">${heading}</text>
@@ -89,7 +89,7 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
       text(x + 49, 53, label, "body");
     },
   );
-  text(180, 139, tr("LARK INTEGRATION", "飞书交互"), "key", "middle");
+  text(180, 139, tr("PLATFORM ADAPTERS", "平台适配"), "key", "middle");
   text(
     580,
     139,
@@ -105,8 +105,8 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
     263,
     100,
     "message",
-    tr("Lark / Feishu", "Lark / 飞书"),
-    tr("Signed-in user", "当前登录用户"),
+    tr("Task platform", "任务平台"),
+    tr("Lark · DingTalk", "飞书 · 钉钉"),
   );
   box(
     406,
@@ -231,13 +231,23 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
     '<path d="M580 632V670 M180 632V670" stroke="#637da8" stroke-width="2"/>',
   );
   text(50, 794, tr("REPLY POLLER", "回复轮询"), "key");
-  text(253, 794, tr("Lark reply", "飞书回复"), "body");
+  text(253, 794, tr("Chat reply", "聊天回复"), "body");
   arrow("M380 788H445");
-  text(476, 794, "shikigami lark", "h");
+  text(476, 794, "shikigami &lt;im&gt;", "h");
   arrow("M673 788H738");
   text(764, 794, "ocs dm", "h");
   arrow("M875 788H934");
   text(948, 794, tr("Original session", "原会话"), "body");
+  text(50, 846, tr("PLATFORMS", "已接入平台"), "key");
+  text(
+    253,
+    846,
+    tr(
+      "&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat (wake)",
+      "&lt;im&gt;　lark 飞书：任务 · 群聊 · 唤醒 · 群协作　dingtalk 钉钉：任务 · 唤醒　wechat 微信：唤醒",
+    ),
+    "body",
+  );
   parts.push("</svg>");
   writeFileSync(
     join(

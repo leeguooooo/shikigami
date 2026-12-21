@@ -8,9 +8,10 @@ import {
   unlinkSync,
 } from "node:fs";
 import { tempDir, autoCleanupTempDirs } from "./tmp";
-import { larkDir, emptyState } from "../src/lark.ts";
-import { oldPlan, migrate, serviceControl } from "../src/lark-migrate.ts";
-import { larkAutostartPlan, legacyContent } from "../src/lark-cli.ts";
+import { emptyState } from "../src/wake.ts";
+import { larkDir } from "../src/platforms/lark/chat.ts";
+import { oldPlan, migrate, serviceControl } from "../src/platforms/lark/migrate.ts";
+import { larkAutostartPlan, legacyContent } from "../src/platforms/lark/cli.ts";
 autoCleanupTempDirs();
 function setup() {
   const home = tempDir("lark migration "),

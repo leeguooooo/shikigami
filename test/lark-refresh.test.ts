@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { User } from "../src/lark-user.ts";
+import { User } from "../src/platforms/lark/tasks.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 
 autoCleanupTempDirs();

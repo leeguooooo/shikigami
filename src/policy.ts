@@ -9,7 +9,7 @@ export type Rule = { match: string; project: string; also?: string[] };
 export type Config = {
   owner: string;
   agentId?: string;
-  browser?: import("./comment-images.ts").BrowserSettings;
+  browser?: import("./platforms/types.ts").BrowserSettings;
   rules: Rule[];
   grants?: Record<string, Record<string, string[]>>;
   groups?: {
@@ -19,7 +19,12 @@ export type Config = {
     answerProjects?: string[];
   }[];
   limit?: number;
+  /** Which platform this home talks to (src/platforms); "lark" when absent. Pinned per SHIKIGAMI_HOME. */
+  platform?: string;
+  /** Absolute path of lark-cli (platform "lark"). */
   lark: string;
+  /** Absolute path of dws, the DingTalk Workspace CLI (platform "dingtalk"). */
+  dws?: string;
   worker?: string;
   host?: string;
   executor?: string;
@@ -73,13 +78,15 @@ export function snapshot(t: any) {
     ]),
   );
 }
-export function actionValid(a: any) {
+/** `isChat` is the platform's chat id check; without it an external send is never valid. */
+export function actionValid(a: any, isChat?: (id: string) => boolean) {
   if (!a || typeof a !== "object") return false;
   const safe = (x: any) =>
     typeof x === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(x);
   if (a.action === "external")
     return (
-      /^oc_[a-z0-9]+$/i.test(a.chat) &&
+      typeof a.chat === "string" &&
+      isChat?.(a.chat) === true &&
       typeof a.text === "string" &&
       a.text.length > 0 &&
       a.text.length < 4000
@@ -94,6 +101,7 @@ export function actionValid(a: any) {
 export function verdict(
   raw: string,
   verify: (type: string, data: any) => boolean,
+  isChat?: (id: string) => boolean,
 ) {
   let result;
   try {
@@ -108,7 +116,7 @@ export function verdict(
     /[?？]\s*$/.test(summary)
   )
     return "blocked";
-  if (status === "approval" && actionValid(result.request))
+  if (status === "approval" && actionValid(result.request, isChat))
     return "awaiting_approval";
   if (!e || typeof e !== "object") return "blocked";
   if (

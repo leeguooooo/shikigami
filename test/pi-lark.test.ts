@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { PI_LARK_SOURCE, piHook } from "../src/pi-lark.ts";
+import { PI_LARK_SOURCE, piHook } from "../src/platforms/lark/pi.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tempDir, autoCleanupTempDirs } from "./tmp";
 autoCleanupTempDirs();

@@ -6,10 +6,11 @@ import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { spawnSync } from "node:child_process";
 import { actionValid, hash } from "../src/policy.ts";
+import { isChatIdOf, platformId } from "../src/platforms/index.ts";
 const raw = readFileSync(0, "utf8"),
   p = JSON.parse(raw);
 const a = p.action;
-if (!actionValid(a) || a.action !== process.argv[2])
+if (typeof a?.action !== "string" || a.action !== process.argv[2])
   throw Error("invalid action");
 const path = join(homedir(), ".shikigami-executor.json");
 const stat = statSync(path);
@@ -30,6 +31,8 @@ if (
 const home = process.env.SHIKIGAMI_HOME ?? join(homedir(), ".shikigami");
 const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
 if (cfg.shadow !== false || !cfg.owner) throw Error("disabled");
+if (!actionValid(a, (chat) => isChatIdOf(platformId(cfg), chat)))
+  throw Error("invalid action");
 const db = new Database(join(home, "state.sqlite"), { readwrite: true });
 db.exec(
   "CREATE TABLE IF NOT EXISTS executions(id TEXT PRIMARY KEY,started INTEGER,finished INTEGER,ok INTEGER)",
