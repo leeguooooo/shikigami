@@ -1,3 +1,4 @@
+import { marked, unmark } from "./task-commands.ts";
 import { exportComment } from "./comment-images.ts";
 import { reference, sourceText, images, transfer } from "./source.ts";
 import { Engine } from "./engine.ts";
@@ -29,7 +30,7 @@ export class Service extends Engine {
           this.audit(id, "unavailable", "1470404");
           this.notify(
             id,
-            "任务无法访问，已停止派发 " + id,
+            "Dispatch stopped for unavailable task " + id,
             "private",
             "missing:" + id,
           );
@@ -99,7 +100,7 @@ export class Service extends Engine {
           m.chat_id !== g.id ||
           !m.sender?.id ||
           m.sender.id === this.cfg.owner ||
-          !m.content?.startsWith("[式神]")
+          !marked(m.content)
         )
           continue;
         this.event("im:" + m.message_id, m, () => {
@@ -148,7 +149,7 @@ export class Service extends Engine {
         if (Date.now() - a.created > 7200000)
           this.notify(
             a.task,
-            "仍有操作待确认 " + a.id,
+            "Still awaiting approval for " + a.id,
             "private",
             "reminder:" + a.id,
           );
@@ -172,13 +173,17 @@ export class Service extends Engine {
         if (p.action.action === "external")
           this.notify(
             a.task,
-            ok ? "外发已确认" : "外发结果未知，请人工核对，禁止重试。",
+            ok
+              ? "External message confirmed."
+              : "External delivery is uncertain. Verify it manually. Do not retry.",
           );
         else
           this.state(
             a.task,
             ok ? "done" : "blocked",
-            ok ? "批准的操作已完成" : "结果未知，请人工核对，禁止重试。",
+            ok
+              ? "Approved operation completed."
+              : "Outcome unknown. Verify manually. Do not retry.",
           );
       });
     }
@@ -219,7 +224,8 @@ export class Service extends Engine {
             break;
           }
           case "comment": {
-            const tag = "[式神·" + hash(x.id).slice(0, 16) + "]";
+            const suffix = "·" + hash(x.id).slice(0, 16) + "]";
+            const tag = "[Shikigami" + suffix;
             if (
               !x.retry ||
               ![
@@ -234,7 +240,8 @@ export class Service extends Engine {
               ].some(
                 (c) =>
                   c.creator?.id === this.cfg.owner &&
-                  c.content?.startsWith(tag),
+                  (c.content?.startsWith(tag) ||
+                    c.content?.startsWith("[式神" + suffix)),
               )
             )
               this.api.comment(x.task, tag + " " + x.body);
@@ -308,10 +315,9 @@ export class Service extends Engine {
                   t.guid,
                 );
                 row.chat = m.chat_id;
-                const op =
-                  /^\[式神\] (query|code|pr|deploy-test|device)\s/.exec(
-                    m.content,
-                  )?.[1];
+                const op = /^(query|code|pr|deploy-test|device)\s/.exec(
+                  unmark(m.content),
+                )?.[1];
                 if (
                   !group.external &&
                   row.state === "pending_auth" &&
@@ -328,7 +334,7 @@ export class Service extends Engine {
                   );
                   this.enqueue(row, op, "");
                 }
-                this.reply(row, "已建任务 " + t.url);
+                this.reply(row, "Task created " + t.url);
               });
             }
             break;
@@ -392,7 +398,7 @@ export class Service extends Engine {
         if (x.kind === "comment-image")
           this.notify(
             x.task,
-            "无法核对评论图片，请查看任务 " + x.task,
+            "Could not verify the comment image for task " + x.task,
             "private",
             "review:" + x.id,
           );
@@ -422,12 +428,16 @@ export class Service extends Engine {
       const evidence = JSON.parse(JSON.parse(result.result).reply).evidence;
       if (this.verify(t, result.op, evidence)) {
         this.atomic(() => {
-          this.state(t.id, "done", "CI 和提交已核对。");
-          if (t.chat) this.reply(t, "CI 已通过 " + JSON.parse(t.body).url);
+          this.state(t.id, "done", "Commit and CI verified.");
+          if (t.chat) this.reply(t, "CI passed " + JSON.parse(t.body).url);
           this.notify(t.id, "", "complete");
         });
       } else if (Date.now() - t.updated > day)
-        this.state(t.id, "blocked", "CI 超过一天未核实，请确认。");
+        this.state(
+          t.id,
+          "blocked",
+          "CI has been unverified for a day. Please review.",
+        );
     }
     const date = new Date(Date.now() + 9 * 3600000).toISOString();
     if (date.slice(11, 13) >= "18") {
@@ -439,7 +449,7 @@ export class Service extends Engine {
       if (summary.length)
         this.notify(
           "",
-          "今日任务 " + JSON.stringify(summary),
+          "Today’s tasks " + JSON.stringify(summary),
           "private",
           "daily:" + date.slice(0, 10),
         );

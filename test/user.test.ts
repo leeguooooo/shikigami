@@ -13,7 +13,7 @@ const cfg = {
 };
 const task = {
   guid: "task",
-  summary: "[式神] repo",
+  summary: "[Shikigami] repo",
   description: "data",
   members: [{ role: "assignee", type: "user", id: "owner" }],
   status: "todo",
@@ -58,7 +58,7 @@ function harness() {
   const start = {
     id: "comment",
     creator: { id: cfg.owner, type: "user" },
-    content: "/启动 " + snapshot(task).slice(0, 16) + " query",
+    content: "/start " + snapshot(task).slice(0, 16) + " query",
   };
   return { s, api, launches, start };
 }
@@ -161,7 +161,7 @@ test("follow-up after completion reuses the verified session and worktree", () =
   s.comment(task.guid, {
     ...start,
     id: "next",
-    content: start.content.replace("/启动", "/继续"),
+    content: start.content.replace("/start", "/continue"),
   });
   s.dispatch();
   expect(parent).toBe(first);
@@ -179,7 +179,7 @@ test("worker unavailable leaves authorized request queued and accepts stop", () 
   expect(s.one("select count(*) n from queue")?.n).toBe(1);
   expect(s.one("select count(*) n from runs")?.n).toBe(0);
   s.exec("update tasks set poll=0");
-  api.comments.push({ ...start, id: "stop", content: "/停止" });
+  api.comments.push({ ...start, id: "stop", content: "/stop" });
   s.tick();
   expect(s.task(task.guid)?.state).toBe("cancelled");
   expect(launches).toHaveLength(0);
@@ -192,7 +192,7 @@ test("group answers require project permission for the speaker and the group and
     message_id: "om_1234",
     chat_id: "oc_team",
     msg_type: "text",
-    content: "[式神] repo 怎样配置？",
+    content: "[Shikigami] repo 怎样配置？",
     sender: { id: "member", sender_type: "user" },
   };
   const g = {
@@ -211,7 +211,7 @@ test("group answers require project permission for the speaker and the group and
     questionProject({ ...s.cfg, groups: [{ ...g, answerProjects: [] }] }, m),
   ).toBeUndefined();
   expect(
-    questionProject(s.cfg, { ...m, content: "[式神] repo 请帮忙发布？" }),
+    questionProject(s.cfg, { ...m, content: "[Shikigami] repo 请帮忙发布？" }),
   ).toBeUndefined();
   const call = api.call.bind(api);
   api.call = (...args: string[]) =>
@@ -291,7 +291,7 @@ test("unavailable tasks do not block other work or trigger replays, connection l
   s.comment(old.guid, {
     ...start,
     id: "old-start",
-    content: "/启动 " + snapshot(old).slice(0, 16) + " query",
+    content: "/start " + snapshot(old).slice(0, 16) + " query",
   });
   const get = api.task.bind(api);
   api.task = (id: string) => {

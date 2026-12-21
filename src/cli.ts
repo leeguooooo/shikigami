@@ -11,8 +11,8 @@ import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  if(cmd==="--version"||cmd==="version"){
-    console.log("shikigami "+version);
+  if (cmd === "--version" || cmd === "version") {
+    console.log("shikigami " + version);
     return;
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {

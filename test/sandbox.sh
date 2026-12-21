@@ -64,8 +64,8 @@ if [ -n "${2:-}" ]; then
 #!/bin/sh
 case "$1" in
  auth) echo '{"identities":{"user":{"openId":"owner","status":"ready"}}}';;
- task) echo '{"ok":true,"identity":"user","data":{"task":{"guid":"T","members":[{"type":"user","role":"assignee","id":"owner"}],"summary":"[式神] emergency-stop-fixture","status":"todo"}}}';;
- api) jq -n --arg content "/启动 $(sqlite3 "$SHIKIGAMI_HOME/state.sqlite" 'select substr(digest,1,16) from tasks') query" '{ok:true,identity:"user",data:{items:[{id:"comment",content:$content,creator:{type:"user",id:"owner"}}]}}';;
+ task) echo '{"ok":true,"identity":"user","data":{"task":{"guid":"T","members":[{"type":"user","role":"assignee","id":"owner"}],"summary":"[Shikigami] emergency-stop-fixture","status":"todo"}}}';;
+ api) jq -n --arg content "/start $(sqlite3 "$SHIKIGAMI_HOME/state.sqlite" 'select substr(digest,1,16) from tasks') query" '{ok:true,identity:"user",data:{items:[{id:"comment",content:$content,creator:{type:"user",id:"owner"}}]}}';;
  *) exit 1;;
 esac
 LARK

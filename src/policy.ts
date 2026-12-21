@@ -1,3 +1,4 @@
+import { marked, unmark } from "./task-commands.ts";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -40,12 +41,10 @@ export function allowed(c: Config, actor: string, project: string, op: string) {
 }
 export function eligible(t: any, c: Config) {
   const selfTest =
-    c.shadow !== false &&
-    c.testTasks?.includes(t.guid) &&
-    t.summary?.startsWith("[式神]");
+    c.shadow !== false && c.testTasks?.includes(t.guid) && marked(t.summary);
   const byAgent = !!c.agentId && !selfTest;
   return (
-    (byAgent || t.summary?.startsWith("[式神]")) &&
+    (byAgent || marked(t.summary)) &&
     !!t.guid &&
     !t.parent_task_guid &&
     !t.repeat_rule &&
@@ -151,7 +150,7 @@ export function questionProject(cfg: Config, m: any) {
     m.msg_type !== "text"
   )
     return;
-  const text = m.content.replace(/^\[式神\]\s*/, "");
+  const text = unmark(m.content);
   if (!/^query\s+/i.test(text) && !/[?？]\s*$/.test(text)) return;
   if (
     /(?:部署|修改|发布|修复|提交|deploy|publish|fix|merge|create|delete)/i.test(

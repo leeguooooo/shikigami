@@ -8,7 +8,7 @@ Try one task before enabling a worker. If you run from source, replace `shikigam
 
 1. Install [lark-cli](https://github.com/larksuite/cli) and sign in with your own account. The default setup requires no new Lark app.
 2. Run the commands below. Use `identities.user.openId` for `owner` and the absolute path of the official CLI for `lark`. Avoid wrappers that automatically fall back to an external send.
-3. Create a test task assigned to yourself with the title `[式神] Login check`. The current task filter requires this exact prefix, including the brackets.
+3. Create a test task assigned to yourself with the title `[Shikigami] Login check`. Include the brackets. The prefix is case-insensitive.
 4. Create `~/.shikigami/config.json` using the example below. Set the directory permissions to `0700` and the file permissions to `0600`.
 
 ```sh
@@ -47,31 +47,31 @@ Look for the task in `tasks` with state `pending_auth`. On a fresh setup, `runs`
 
 ## Tasks and group messages
 
-In live mode, Shikigami follows open tasks assigned to you whose titles start with `[式神]`. It skips subtasks, recurring tasks, tasks with reminders and completed tasks. The first matching rule selects the project from the title and description. Changing the task content invalidates previous approval.
+In live mode, Shikigami follows open tasks assigned to you whose titles start with `[Shikigami]`. It skips subtasks, recurring tasks, tasks with reminders and completed tasks. The first matching rule selects the project from the title and description. Changing the task content invalidates previous approval.
 
 | Setting | Behavior |
 | --- | --- |
 | `projectRules` | Path to an existing `project-rules.json` with an ordered `rules` array. This overrides inline rules. |
 | `agentId` | Optional compatibility setting for existing app assignments. In live mode, only tasks assigned to that app qualify. Tasks created from group requests go to that app with you as a follower. This setting does not select the model. |
-| `groups` | Each entry has a chat `id`, an `external` flag and a `since` timestamp in ISO 8601 format. Requests must begin with `[式神]`. |
+| `groups` | Each entry has a chat `id`, an `external` flag and a `since` timestamp in ISO 8601 format. Requests must begin with `[Shikigami]`. |
 | `grants` | Maps a sender's open ID to absolute project paths and lists of allowed operations. Only the owner has access by default. |
 | `groups[].answerProjects` | Absolute paths of projects whose answers may be shared with that internal group. |
 
-For a direct answer, the sender must have `query` access and the question must match exactly one project approved for that group. Start with `[式神] query` or end a marked question with a question mark. The worker uses a read-only checkout. Shikigami checks permissions again before replying.
+For a direct answer, the sender must have `query` access and the question must match exactly one project approved for that group. Start with `[Shikigami] query` or end a marked question with a question mark. The worker uses a read-only checkout. Shikigami checks permissions again before replying.
 
 Requests for changes, ambiguous matches and missing permissions go through task review. Shikigami does not automatically add external contacts as followers. Automated external messages require approval.
 
 ## Task comments
 
-Only comments from the owner can control a task. In live mode, copy the digest from the task comment. The current command words are in Chinese. Enter them exactly as shown, replacing the angle-bracket placeholders.
+Only comments from the owner can control a task. In live mode, copy the digest from the task comment. Replace the placeholders below with the digest, follow-up text or request ID. The [Chinese aliases](configuration.zh-CN.md) also work.
 
 | Comment | Action |
 | --- | --- |
-| `/启动 <digest> query` | Start a read-only query. Other operations are `code`, `pr`, `deploy-test` and `device`. |
-| `/继续 <digest> query <follow-up>` | Queue a follow-up. Shikigami tries to reuse a verified session for the same operation. |
-| `/值守` / `/后台` | Attach a Rex console or return to the background. |
-| `/停止` | Clear queued work and unused approvals, then request cancellation of the active run. |
-| `/批准 <request-id>` | Approve a specific request once. Approval expires after ten minutes. |
+| `/start <digest> query` | Start a read-only query. Other operations are `code`, `pr`, `deploy-test` and `device`. |
+| `/continue <digest> query <follow-up>` | Queue a follow-up. Shikigami tries to reuse a verified session for the same operation. |
+| `/attend` / `/background` | Attach a Rex console or return to the background. |
+| `/stop` | Clear queued work and unused approvals, then request cancellation of the active run. |
+| `/approve <request-id>` | Approve a specific request once. Approval expires after ten minutes. |
 
 ## Enabling execution
 

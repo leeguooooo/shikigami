@@ -66,7 +66,7 @@ export function beginService(s: Engine, home: string, mode: "serve" | "once") {
         s.audit("", "service-fuse", String(failures));
         s.notify(
           "",
-          "服务一分钟内异常退出超过三次。已暂停，请核对后手动恢复。",
+          "The service failed more than three times in one minute. Review the failures before resuming.",
           "private",
         );
         return false;

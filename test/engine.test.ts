@@ -299,3 +299,34 @@ test("stop-all records every cancellation before contacting OCS and retries unve
   expect(restarted.get("paused")).toBe("1");
   restarted.db.close();
 });
+
+test("English commands cover the complete README workflow with the original authorization checks", () => {
+  const s = new Service(":memory:", cfg);
+  const task = { ...t, summary: "[Shikigami] One" };
+  s.observe(task);
+  const digest = snapshot(task).slice(0, 16);
+  expect(s.task("T")?.progress).toContain("/start " + digest + " query");
+  s.comment("T", comment("/start " + digest + " query", "bad", "other"));
+  expect(s.claim()).toBeUndefined();
+  s.comment("T", comment("/start " + digest + " query", "start"));
+  const run = s.claim()!;
+  expect(run.op).toBe("query");
+  s.comment("T", comment("/attend", "watch"));
+  s.comment("T", comment("/background", "away"));
+  expect(
+    s.all("select kind from outbox where body=? order by rowid", run.id),
+  ).toEqual([{ kind: "attend" }, { kind: "background" }]);
+  s.comment("T", comment("/continue " + digest + " query check again", "next"));
+  expect(s.one("select request from queue")?.request).toBe("check again");
+  s.comment("T", comment("/stop", "end"));
+  expect(s.task("T")?.state).toBe("cancelled");
+  expect(s.one("select state from runs")?.state).toBe("cancelling");
+  const approval = create(),
+    id = approval.request(approval.task("T")!, action);
+  const body = approval.one("select body from approvals")!.body;
+  approval.comment("T", comment("/approve " + id, "wrong", "other"));
+  expect(approval.consume(id, body)).toBeFalse();
+  approval.comment("T", comment("/approve " + id, "yes"));
+  expect(approval.consume(id, body)).toBeTrue();
+  expect(approval.consume(id, body)).toBeFalse();
+});
