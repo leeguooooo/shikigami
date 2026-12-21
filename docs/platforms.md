@@ -2,19 +2,19 @@
 
 [Home](../README.md) · [简体中文](platforms.zh-CN.md) · [Configuration](configuration.md)
 
-Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (Slack has none: its adapter calls the Web API with your own user token). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
+Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
 
-| | Lark | DingTalk | WeChat | Slack |
-| --- | --- | --- | --- | --- |
-| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token |
-| Tasks (`serve`, `once`) | yes | yes, from todos | no | no |
-| Group questions (`groups`) | yes | yes | no | no |
-| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` |
-| Thread replies | yes | yes | no | yes |
-| Hand-off reaction | yes | no | no | no |
-| Agent party | yes | no | no | no |
-| Images to task attachments | yes | no | no | no |
-| Checked on a real account | yes | no | send, and a chat-wide wake | no |
+| | Lark | DingTalk | WeChat | Slack | Telegram |
+| --- | --- | --- | --- | --- | --- |
+| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account |
+| Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no |
+| Group questions (`groups`) | yes | yes | no | no | no |
+| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
+| Thread replies | yes | yes | no | yes | no |
+| Hand-off reaction | yes | no | no | no | no |
+| Agent party | yes | no | no | no | no |
+| Images to task attachments | yes | no | no | no | no |
+| Checked on a real account | yes | no | send, and a chat-wide wake | no | no |
 
 ## Message wake
 
@@ -24,6 +24,7 @@ The commands are the same on every chat platform. Send through Shikigami and the
 shikigami dingtalk send -- --group cidXXXX --text "Can you check the build?" --yes
 shikigami wechat send -- --recipient "Alice" --text "Can you check the build?"
 shikigami slack send -- --channel C0123ABCD --text "Can you check the build?"
+shikigami telegram send -- --chat @alice --text "Can you check the build?"
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -65,6 +66,22 @@ Slack is wake only, and it speaks as you: the adapter uses a user token, so your
 - A post that times out may have gone through: it is reported as unknown and never sent again.
 
 This adapter follows the Slack Web API reference. The maintainers have not run it against a real workspace; verifying and improving it is left to Slack users. Pull requests are welcome: say which steps you ran on a real account (see [Contributing](../CONTRIBUTING.md)).
+
+## Telegram
+
+Telegram is wake only, and it runs as your own account over MTProto (the protocol Telegram's apps use) through [GramJS](https://github.com/gram-js/gramjs). A bot token would not do: a bot cannot read a chat it was not added to, and people answer you, not a bot.
+
+1. Get an `api_id` and `api_hash` at <https://my.telegram.org> → API development tools.
+2. In a terminal of your own, run `shikigami telegram login`. It asks for the api id and hash (or reads `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`), your phone number, the login code and your two-step password, then writes `~/.config/shikigami/telegram.json` with mode 600. `OCS_TELEGRAM_SESSION_FILE` points elsewhere. It refuses to run inside an agent: the code and password are yours to type.
+3. The file is a full login to your account. Keep it private; Telegram → Settings → Devices ends it.
+
+- A chat is Telegram's marked peer id: a user (`777000111`), a group (`-123…`) or a channel/supergroup (`-100…`). A message id is `<chat>/<id>`, because message ids are only unique within a chat. `send` also takes `--chat @username`.
+- `send -- --chat <id|@username> --text …`; `reply -- --reply-to <chat>/<id> --text …` quotes that message.
+- A reply counts when it quotes your message. In a one-to-one chat every later message from the other side counts; `--wide` takes every message in a group. Forum topics are read as one chat: a plain message in a topic is not a quote of the topic's first message.
+- A session string does not carry the chats' access hashes, so the first lookup of an unknown chat loads your dialog list once per process.
+- A send that gets no answer from Telegram may still have gone out: it is reported as unknown and never sent again.
+
+This adapter follows the GramJS and Telegram API documentation. The maintainers have not run it against a real account; verifying and improving it is left to Telegram users. Pull requests are welcome: say which steps you ran on a real account (see [Contributing](../CONTRIBUTING.md)).
 
 ## Adding a platform
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 884" width="1160" height="884" role="img" aria-labelledby="title desc">
 <title id="title">Shikigami · System architecture</title>
-<desc id="desc">The controller polls a task platform (Lark or DingTalk) through its adapter, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller per chat platform (Lark, DingTalk, WeChat, Slack) wakes existing sessions.</desc>
+<desc id="desc">The controller polls a task platform (Lark or DingTalk) through its adapter, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller per chat platform (Lark, DingTalk, WeChat, Slack, Telegram) wakes existing sessions.</desc>
 <style>
 text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 .h{font-size:24px;font-weight:700}
@@ -98,5 +98,5 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 <path d="M875 788H934" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
 <text x="948" y="794" class="body" text-anchor="start">Original session</text>
 <text x="50" y="846" class="key" text-anchor="start">PLATFORMS</text>
-<text x="253" y="846" class="body" text-anchor="start">&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat (wake)  /  slack (wake)</text>
+<text x="253" y="846" class="body" text-anchor="start">&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram (wake)</text>
 </svg>
