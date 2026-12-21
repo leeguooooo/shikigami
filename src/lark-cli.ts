@@ -6,7 +6,7 @@ import { selfCommand } from "./idle.ts";
 import type { Lang } from "./i18n.ts";
 import { larkMessages } from "./i18n-lark.ts";
 import {
-  CHAT_ID_RE, LARK_DEFAULT_INTERVAL_S, LARK_DEFAULT_TTL_MS, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner,
+  larkChildEnv, CHAT_ID_RE, LARK_DEFAULT_INTERVAL_S, LARK_DEFAULT_TTL_MS, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner,
   DEFAULT_HANDOFF_REACTION, dmWake, handoffReaction, isAuthError, larkDir, larkHookContext, noteWake, parseLarkJson, pollOnce, updateState, pollerLogPath, pollerPath, readState, registerWatch, removeWatch, settleInflight,
   type LarkIdentity, type LarkMessage, type LarkRun, type LarkWatch,
 } from "./lark.ts";
@@ -37,7 +37,8 @@ const SESSION_KEYS = ["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSIO
   "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "CURSOR_AGENT", "CURSOR_CONVERSATION_ID", "CURSOR_REQUEST_ID"];
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const clean = { ...env };
+  // Login items usually start with /usr/bin:/bin and no interactive shell setup.
+  const clean = larkChildEnv(process.execPath, env);
   for (const key of SESSION_KEYS) delete clean[key];
   clean.OCS_NAME = LARK_SENDER;
   return clean;
@@ -182,9 +183,12 @@ function resolveOwner(explicit: string | undefined, L: ReturnType<typeof larkMes
     return explicit;
   }
   // The stable short id, not a renameable name: a later rename must not strand the watch.
-  const who = spawnSync("ocs", ["self-id"], {env, encoding:"utf8",timeout:10000});
-  const id = who.stdout?.trim();
-  if (who.status !== 0 || !id || !OWNER_RE.test(id)) throw new Error(L.noOwner);
+  const who = spawnSync("ocs", ["whoami", "--json"], {
+    env: larkChildEnv(process.execPath, env), encoding: "utf8", timeout: 10000,
+  });
+  let id: unknown;
+  try { id = JSON.parse(who.stdout).id; } catch { /* no verified owner */ }
+  if (who.status !== 0 || typeof id !== "string" || !OWNER_RE.test(id) || id.toLowerCase() === LARK_SENDER) throw new Error(L.noOwner);
   return id;
 }
 
@@ -293,7 +297,7 @@ export function larkAutostartPlan(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
     label: "com.leeguooooo.shikigami.lark",
     args: ["lark", "serve"],
     unit: "shikigami-lark.service",
-    description: "shikigami lark poller (open-cross-session)",
+    description: "Shikigami Lark poller",
     windows: null,
     log: pollerLogPath(env),
     restartOnFailure: true,

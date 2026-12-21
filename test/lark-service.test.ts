@@ -186,3 +186,14 @@ test("no login item, or a custom interval: a running poller of the same code is 
   expect(started).toBe(false);
   expect(alive(p)).toBe(true);
 });
+
+test("launchd PATH reaches ocs while keeping poller identity separate from the caller", async () => {
+  const { larkEnvironment } = await import("../src/lark-cli.ts");
+  const { homedir } = await import("node:os");
+  const { delimiter, join } = await import("node:path");
+  const env = larkEnvironment({ PATH: "/usr/bin:/bin", CODEX_THREAD_ID: "caller", OCS_HOME: "/state" });
+  expect(env.PATH!.split(delimiter)).toContain(join(homedir(), ".local", "bin"));
+  expect(env.CODEX_THREAD_ID).toBeUndefined();
+  expect(env.OCS_NAME).toBe("lark");
+  expect(env.OCS_HOME).toBe("/state");
+});

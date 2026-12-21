@@ -24,6 +24,7 @@ jobs:
             codesign --force -s - shikigami
             codesign --verify shikigami
           fi
+          test "$(./shikigami --version)" = "shikigami ${GITHUB_REF_NAME#v}"
           ./shikigami help
           sh test/install.sh "$PWD/shikigami"
           file=shikigami-${{ matrix.target }}.tar.gz

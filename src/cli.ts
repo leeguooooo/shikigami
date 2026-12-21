@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { version } from "../package.json";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -10,6 +11,10 @@ import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
+  if(cmd==="--version"||cmd==="version"){
+    console.log("shikigami "+version);
+    return;
+  }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
       "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark …",

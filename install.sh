@@ -22,9 +22,7 @@ case "$version" in
   v[0-9]*) set -- "$version" ;;
   *) echo 'Invalid version' >&2; exit 1 ;;
 esac
-if command -v gh >/dev/null 2>&1; then
-  gh release download "$@" -R "$repo" -p "$file" -p "$file.sha256"
-else
+if ! command -v gh >/dev/null 2>&1 || ! gh release download "$@" -R "$repo" -p "$file" -p "$file.sha256"; then
   path=latest/download
   if [ "$version" != latest ]; then path=download/$version; fi
   for asset in "$file" "$file.sha256"; do
