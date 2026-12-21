@@ -1,0 +1,94 @@
+<p align="center">
+  <img src="docs/assets/handoff.png" width="100%" alt="A paper plane passes from a human hand at sunrise to a fox spirit under the stars">
+</p>
+
+<h1 align="center">
+  <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
+</h1>
+
+<p align="center"><strong>Step away. Come back to the same run.</strong></p>
+<p align="center">
+  <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
+  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/runtime-Bun-F3AE54" alt="Bun"></a>
+  <a href="docs/configuration.md"><img src="https://img.shields.io/badge/status-preview-B83A30" alt="Preview"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · English　｜　
+  <a href="#quick-start">Quick start</a> · <a href="docs/lark.md">Lark</a> · <a href="docs/party.md">Group chats</a> · <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+Shikigami runs on your machine. It follows selected Lark or Feishu conversations and tasks under your signed-in account, then uses [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) to manage coding sessions. You can watch a run in Rex, pause it, and send it back to the background without starting a second process.
+
+> [!NOTE]
+> **Developer preview.** Start in shadow mode with one test task. Automatic dispatch requires a configured worker. Shikigami does not take over your entire inbox.
+
+## A handoff in practice
+
+You start investigating a login failure before leaving for the evening. Later, you want to see what the agent has found.
+
+| When | What you do | What stays in place |
+| --- | --- | --- |
+| Before leaving | Confirm a query in a task comment | The task, project and scope of your approval |
+| During a run | Find its ID with `runs` and open Rex with `attend` | The same process, run ID and working directory |
+| When stepping away | Detach with `background` | The worker continues running |
+| When returning | Review the result and any pending decisions | Evidence and prior results for a follow-up turn |
+
+```sh
+shikigami runs
+shikigami attend "$RUN_ID"
+shikigami background "$RUN_ID"
+```
+
+Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continue, detach and cancel. Host permission prompts still require your attention.
+
+## Quick start
+
+Install [Bun](https://bun.sh/). Until the first binary release, run from source. The following commands require no Lark account and send no messages.
+
+```sh
+git clone https://github.com/leeguooooo/shikigami.git
+cd shikigami
+bun install --frozen-lockfile --ignore-scripts
+bun src/cli.ts help
+```
+
+| Goal | Guide |
+| --- | --- |
+| Poll one task without sending replies | [Shadow mode](docs/configuration.md#先验证读取) (Chinese) |
+| Wake a session when a colleague replies | [Lark messages](docs/lark.md) |
+| Follow mentions and replies in a support group | [Group collaboration](docs/party.md) |
+| Configure a worker and review permissions | [Execution boundaries](docs/configuration.md#执行边界) (Chinese) |
+
+<details>
+<summary>Install from GitHub Releases</summary>
+
+Once binaries are available, run `sh install.sh` from the repository root. The installer downloads the archive for your platform from [Releases](https://github.com/leeguooooo/shikigami/releases), verifies SHA-256, and adds the `shiki` alias if the name is free.
+
+</details>
+
+## How it works
+
+- **Lark handles conversation.** [lark-cli](https://github.com/larksuite/cli) uses your existing user authorization. The default setup requires no new Lark app.
+- **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
+- **OCS manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
+
+## Controls and safety
+
+| Command | Purpose |
+| --- | --- |
+| `shikigami doctor` | Check account, task access and worker readiness |
+| `shikigami status` | Inspect service health, queue, active runs and circuit breakers |
+| `shikigami pause` / `resume` | Suspend or resume new dispatches |
+| `shikigami cancel <run-id>` | Cancel one run |
+| `shikigami stop-all` | Pause dispatch and check each active process group |
+
+> [!IMPORTANT]
+> Messages go out under your identity. Manual send commands still send real messages when the task service is in shadow mode. Automated external sends and production operations require separate approval. After an emergency stop, check any IDs listed in `unverified`.
+
+## Contribute
+
+Read the [contributing guide](CONTRIBUTING.md) before opening an [issue](https://github.com/leeguooooo/shikigami/issues) or a pull request. Remove conversation content, account identifiers and credentials from reports.
+
+The messaging and group collaboration modules originated in [Open Cross Session](https://github.com/leeguooooo/open-cross-session). Released under the [MIT license](LICENSE).
