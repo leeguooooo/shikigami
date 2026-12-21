@@ -1,6 +1,7 @@
 // Running the DingTalk Workspace CLI (dws, github.com/DingTalk-Real-AI/dingtalk-workspace-cli) and reading
 // its JSON. Everything dws-specific about errors and output envelopes is here.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { cliRunner } from "../run.ts";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -33,25 +34,7 @@ function asSomeoneElse(args: readonly string[]): boolean {
 }
 
 export function dwsRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 60_000): CliRun {
-  const e = childEnv(bin, env);
-  return (args) => new Promise((resolve) => {
-    if (asSomeoneElse(args)) { resolve({ code: 3, stdout: "", stderr: "Shikigami requires the signed-in user" }); return; }
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-    const child = spawn(bin, [...args], { env: e, stdio: ["ignore", "pipe", "pipe"] });
-    const timer = setTimeout(() => { child.kill("SIGTERM"); finish(null); }, timeoutMs);
-    const finish = (code: number | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    };
-    child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < 8_000_000) stdout += chunk.toString("utf8"); });
-    child.stderr.on("data", (chunk: Buffer) => { if (stderr.length < 1_000_000) stderr += chunk.toString("utf8"); });
-    child.on("error", (error) => { stderr += String(error); finish(127); });
-    child.on("close", (code) => finish(code));
-  });
+  return cliRunner(bin, childEnv(bin, env), timeoutMs, (args) => (asSomeoneElse(args) ? "Shikigami requires the signed-in user" : null));
 }
 
 /** The same, synchronous, for the task engine. */

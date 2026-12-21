@@ -1,0 +1,41 @@
+// WeChat through the chat contract. The rows have the shape wechat-use 1.19 prints for
+// `history <chat> --json` ({meta, rows}, newest first), with made-up ids and text.
+import { expect, test } from "bun:test";
+import { runChatContract } from "./chat-contract";
+import { WECHAT_CHAT, WECHAT_SELF, toWechatMessage } from "../../src/platforms/wechat/chat.ts";
+import type { CliResult, CliRun } from "../../src/platforms/types.ts";
+import { autoCleanupTempDirs } from "../tmp";
+
+autoCleanupTempDirs();
+const CHAT = "12345678901@chatroom";
+const T0 = 1797829600;
+const row = (id: string, t: number, extra: Record<string, unknown> = {}) => ({
+  chat_display_name: "team", create_time: t, created_at: "2026-12-21 14:06:40", display_text: "text " + id, message_content: "text " + id,
+  is_mentioned: false, local_id: t - T0, local_id_str: String(t - T0), local_type: 1, message_kind: "text", real_sender_id: "109",
+  sender_display_name: "Alice", sender_is_self: false, sender_wxid: "wxid_alice0001", server_id: Number(id), server_id_str: id, ...extra,
+});
+const rows = [
+  row("2328172313153960900", T0 + 3, { display_text: "answer", refer: { svr_id: "2328172313153960812", from_user: "wxid_me0001", display_name: "Me", content: "question?" } }),
+  row("2328172313153960850", T0 + 2, { display_text: "unrelated" }),
+  row("2328172313153960812", T0, { display_text: "question?", sender_is_self: true, sender_wxid: "wxid_me0001", sender_display_name: "Me" }),
+];
+
+runChatContract("wechat", () => {
+  let out = false;
+  const run: CliRun = async (args): Promise<CliResult> => {
+    if (out) return { code: 1, stdout: "", stderr: "WeChat is not running; run wechat-use doctor" };
+    if (args[0] === "history") return { code: 0, stdout: JSON.stringify({ meta: { order: "desc", status: "ok" }, rows }), stderr: "" };
+    throw Error("unexpected " + args.join(" "));
+  };
+  return { platform: WECHAT_CHAT, run, sent: { id: "2328172313153960812", chat: CHAT, position: T0 * 1000, at: T0 * 1000 },
+    reply: "2328172313153960900", self: WECHAT_SELF, logout: () => { out = true; } };
+});
+
+test("wechat · own rows are marked, quotes become reply_to, recalls are deleted", () => {
+  const mine = toWechatMessage(rows[2]!, CHAT)!;
+  expect(mine.sender?.id).toBe(WECHAT_SELF);
+  expect(toWechatMessage(rows[0]!, CHAT)!.reply_to).toBe("2328172313153960812");
+  expect(toWechatMessage(row("2328172313153960999", T0, { message_kind: "recalled" }), CHAT)!.deleted).toBeTrue();
+  expect(WECHAT_CHAT.capabilities.tasks).toBeFalse();
+  expect(WECHAT_CHAT.ids.chat.test("wxid_abcd1234")).toBeTrue();
+});

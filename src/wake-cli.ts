@@ -639,6 +639,9 @@ export async function wakeCommand(cli: WakeCli, parsed: { positional: string[]; 
   }
   if (rest.some((a) => a === "--format" || a === "--json" || a === "-q" || a === "--jq" || a.startsWith("--format=") || a.startsWith("--jq="))) throw new Error(L.ownFormat);
   const sent = await cli.send!(run, sub as "send" | "reply", rest, env);
-  if (sent === null) { if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1; return; }
+  if (sent === null) {
+    if (!rest.includes("--dry-run") && (process.exitCode === undefined || process.exitCode === 0)) process.exitCode = 1;
+    return;
+  }
   await W.watch({ ...sent, ...common }, L, env);
 }

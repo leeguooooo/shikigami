@@ -6,6 +6,7 @@ import { LARK_CHAT } from "./lark/chat.ts";
 import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
 import { DINGTALK_CHAT, DINGTALK_CHAT_RE } from "./dingtalk/chat.ts";
 import { DingTalkTasks } from "./dingtalk/tasks.ts";
+import { WECHAT_CHAT } from "./wechat/chat.ts";
 
 export type PlatformId = "lark" | "dingtalk" | "wechat";
 
@@ -32,7 +33,7 @@ export function isChatIdOf(platform: string, id: string): boolean {
 }
 
 const chatPlatforms: Record<string, ChatPlatform> = {};
-const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT });
+const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT, wechat: WECHAT_CHAT });
 
 export function registerChatPlatform(platform: ChatPlatform) {
   chatPlatforms[platform.id] = platform;
@@ -63,6 +64,10 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
   dingtalk: async () => {
     const m = await import("./dingtalk/cli.ts");
     return { spec: m.DINGTALK_SPEC, run: m.cmdDingtalk };
+  },
+  wechat: async () => {
+    const m = await import("./wechat/cli.ts");
+    return { spec: m.WECHAT_SPEC, run: m.cmdWechat };
   },
 };
 

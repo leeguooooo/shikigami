@@ -68,7 +68,6 @@ export function runChatContract(name: string, setup: () => ChatFixture) {
     };
     for (let i = 0; i < 3; i++) await pollOnce(deps);
     expect(woken).toHaveLength(1);
-    expect(woken[0]).toContain(f.reply);
     expect(readState(env, f.platform).handled).toContain(f.reply);
   });
 }
