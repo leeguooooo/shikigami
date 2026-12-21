@@ -12,7 +12,7 @@ import { pollerLogPath, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
-  ASK_PENDING, LOOP_LIMIT, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, resumeParty, sendCount, withMentions,
+  ASK_PENDING, LOOP_LIMIT, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
 
@@ -29,13 +29,21 @@ export interface PartyCore {
   reportPoller: () => Promise<void>;
   /** The poller's login item for this OCS_HOME; null when the platform has none. */
   autostartPlan: () => AutostartPlan | null;
+  /** Ask the user in their own terminal; null when there is none (an agent's shell). Tests pass their own. */
+  confirm?: (question: string) => string | null;
+}
+
+/** A question only the user at their own terminal can answer: an agent runs commands without a terminal. */
+export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || env.CLAUDECODE !== undefined) return null;
+  return prompt(question);
 }
 
 /** Wake-note wording for pollParty. */
 export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
   return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer,
-    silent: P.partySilent, only: P.partyOnly, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
+    silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
 
@@ -50,7 +58,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction"], join: ["to", "keep", "mention-only", "all", "reaction"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction"], join: ["to", "keep", "mention-only", "all", "reaction"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -58,7 +66,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const p = party(readState(env));
     if (parsed.flags.has("json")) { console.log(JSON.stringify({ members: p.members, sends: p.sends, limit: LOOP_LIMIT })); return; }
     if (p.members.length === 0) { console.log(L.partyNone); return; }
-    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L));
+    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length));
     return;
   }
   const keep = parsed.flags.has("keep");
@@ -75,6 +83,27 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       const gone = leaveParty(chat, env);
       console.log(gone === null ? L.partyNotMember(chat) : L.partyLeft(chat));
       if (gone?.keep === true) dropAutostartIfUnused(L, env, core);
+      return;
+    }
+    if (action === "trust") {
+      const mode = rest[2];
+      if (rest.length !== 3 || (mode !== "on" && mode !== "off" && mode !== "log")) throw new Error(L.usage);
+      const p = party(readState(env));
+      const m = p.members.find((x) => x.chat === chat);
+      if (m === undefined) { console.error(L.partyNotMember(chat)); process.exitCode = 1; return; }
+      if (mode === "log") {
+        const kept = p.promises.filter((x) => x.chat === chat);
+        if (kept.length === 0) { console.log(L.partyPromisesNone(chat)); return; }
+        for (const x of kept) console.log(new Date(x.at).toLocaleString() + "  " + x.id + "  " + x.text.replace(/\s+/g, " ").slice(0, 300));
+        return;
+      }
+      if (mode === "off") { setTrusted(chat, false, env); console.log(L.partyTrustOff(chat)); return; }
+      const name = m.title ?? chat;
+      const typed = (core.confirm ?? ((q: string) => terminalConfirm(q, env)))(L.partyTrustPrompt(name, m.owner));
+      if (typed === null) { console.error(L.partyTrustNeedsTty(chat)); process.exitCode = 4; return; }
+      if (typed.trim() !== name && typed.trim() !== chat) { console.error(L.partyTrustMismatch); process.exitCode = 4; return; }
+      setTrusted(chat, true, env);
+      console.log(L.partyTrustOn(chat, m.owner));
       return;
     }
     if (action === "resume") {
@@ -193,6 +222,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if (!converted.ok) throw new Error(L.partyAmbiguous(converted.name, converted.candidates.map((u) => u.name + " " + u.id).join(", ")));
   if (converted.unknown.length > 0) console.error(L.partyUnknownNames(converted.unknown.join(", ")));
   const approvedReply = replyTo !== undefined && party(readState(env)).approved.includes(replyTo);
+  const trusted = party(readState(env)).members.find((m) => m.chat === chat)?.trusted !== undefined;
   let slop: string[] | null = null;
   try {
     checkProfile(env);
@@ -211,10 +241,10 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     process.exitCode = 4;
     return;
   }
-  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply, slop, names: await selfNames(run, me, users) }, L);
+  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: await selfNames(run, me, users) }, L);
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
   const budget = beginSend(chat, env);
-  if (!budget.ok) { console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat)); process.exitCode = 1; return; }
+  if (!budget.ok) { console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
     ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
@@ -250,6 +280,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const viaExt = ext !== null;
   if (result.ok && (MESSAGE_ID_RE.test(id) || viaExt)) {
     endSend(chat, { id }, env);
+    // In a trusted group nothing stops a commitment: keep it so the user can see what was promised for them.
+    if (trusted && !approvedReply && commitmentHits(body).length > 0) recordPromise({ chat, id, at: Date.now(), text: body }, env);
     // An approval covers one reply that carries it out, not every later reply to the same message.
     if (approvedReply) updateState(env, (state) => { const p = party(state); p.approved = p.approved.filter((x) => x !== replyTo); });
     console.log(ext !== null ? L.partySentExt(id, ext)
@@ -435,10 +467,11 @@ export function checkReaction(emoji: string, L: Pick<Text, "badReaction" | "answ
   if (problem?.kind === "answer") throw new Error(L.answerReaction(emoji));
 }
 
-export function memberLine(m: PartyMember, sends: number, L: PartyMessages): string {
+export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0): string {
   return [m.chat, m.title ?? "", "→ " + m.owner, m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
     m.reaction !== undefined ? L.partyReaction(m.reaction) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
-    sends >= LOOP_LIMIT ? L.partyLoopPaused(LOOP_LIMIT, m.all === true) : L.partyLoop(sends, LOOP_LIMIT)].filter((s) => s !== "").join("  ");
+    m.trusted !== undefined ? L.partyTrustedTag + (promises > 0 ? "  " + L.partyPromisesTag(promises) : "")
+      : sends >= LOOP_LIMIT ? L.partyLoopPaused(LOOP_LIMIT, hourlyGuard(m)) : L.partyLoop(sends, LOOP_LIMIT)].filter((s) => s !== "").join("  ");
 }
 
 /** After party new/join: keep a --keep membership's poller alive across logins, flag duplicate watches. */
