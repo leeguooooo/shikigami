@@ -2,6 +2,7 @@ import { replyStyle } from "../../reply-style.ts";
 import type { Lang } from "../../i18n.ts";
 const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
+    "       shikigami lark oncall install | status | uninstall | <command>\n" +
     "       shikigami lark cover <open_id> [--for 15m] [--external <name>] [--reply-to <om_id>]\n" +
     "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
     "       shikigami lark migrate [--dry-run] | start|serve [--interval <seconds>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
@@ -69,6 +70,7 @@ const en = {
 };
 const zh: typeof en = {
   usage: "用法: shikigami lark send|reply [--to <地址>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply 的参数>\n" +
+    "      shikigami lark oncall install | status | uninstall | <交接指令>\n" +
     "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
     "      shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall] | config reaction [<emoji_type>|default]\n" +
     "      shikigami lark party new <标题> [--with <名字|邮箱|ou_id>,…] [--keep] [--all] [--reaction <emoji_type>] | join <oc_chat> [--to <地址>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] [--reaction <emoji_type>] | invite <oc_chat> --with <名字> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <正文>|- | read <oc_chat> [--limit <条数>] | resume <oc_chat> | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",

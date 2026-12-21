@@ -1,0 +1,157 @@
+import type { LarkMessage } from "./chat.ts";
+
+export type Scope = "person" | "group" | "all";
+export type Intent =
+  | { action: "start" | "stop"; scope: Scope; name: string }
+  | { action: "status" };
+
+export function intent(input: string): Intent {
+  const line = input
+    .trim()
+    .replace(/^(?:式神|shikigami)[，,:： ]*/i, "")
+    .replace(/[。！!]+$/, "")
+    .trim();
+  if (/^(?:status|值班状态|接管状态)$/i.test(line)) return { action: "status" };
+  if (
+    /^(?:我回来了|我来接手|我来接管|全部交还|停止值班|停止接管|take back|off)$/i.test(
+      line,
+    )
+  )
+    return { action: "stop", scope: "all", name: "" };
+  const match = line.match(
+    /^(?:请|帮我|替我)?(接管|盯着|值守|停止接管|我来接手|交还|take over |cover |take back )\s*(.+)$/i,
+  );
+  if (!match)
+    throw Error("Use: 接管 小林 / 接管群 Team / 接管整个 IM / 我回来了");
+  const action = /^(?:停止接管|我来接手|交还|take back)/i.test(match[1]!)
+    ? "stop"
+    : "start";
+  const target = match[2]!.trim();
+  if (
+    /^(?:(?:整个|全部|所有|全|all\s+)?\s*(?:IM|飞书|Lark|消息|会话)|everything|all)$/i.test(
+      target,
+    )
+  )
+    return { action, scope: "all", name: "" };
+  const group = /^(?:群聊|群组|群|group\s+|oc_)|群$/i.test(target);
+  const name = target
+    .replace(/^(?:群聊|群组|群|联系人|私聊|group\s+|person\s+|@)\s*/i, "")
+    .trim();
+  if (!name) throw Error("Name required");
+  return { action, scope: group ? "group" : "person", name };
+}
+
+export type Target = {
+  chat: string;
+  scope: "person" | "group";
+  name: string;
+  peer?: string;
+  since: number;
+};
+export type Plan = {
+  owner: string;
+  epoch: string;
+  allSince: number;
+  targets: Record<string, Target>;
+  excluded: string[];
+};
+export type Drill = { peer: string; direct: string; group: string };
+export function permitted(p: Plan, t: Target, d?: Drill) {
+  if (
+    d &&
+    (t.scope === "person"
+      ? t.chat !== d.direct || t.peer !== d.peer
+      : t.chat !== d.group)
+  )
+    return false;
+  return (
+    !p.excluded.includes(t.chat) &&
+    (p.allSince > 0 || p.targets[t.chat]?.scope === t.scope)
+  );
+}
+export function transition(
+  p: Plan,
+  action: "start" | "stop",
+  target: Target | undefined,
+  now: number,
+  epoch: string,
+): Plan {
+  if (!target)
+    return {
+      owner: p.owner,
+      epoch,
+      allSince: action === "start" ? now : 0,
+      targets: {},
+      excluded: [],
+    };
+  const targets = { ...p.targets };
+  const excluded = p.excluded.filter((c) => c !== target.chat);
+  if (action === "start") targets[target.chat] = target;
+  else {
+    delete targets[target.chat];
+    excluded.push(target.chat);
+  }
+  return { ...p, epoch, targets, excluded };
+}
+export function classify(
+  fresh: LarkMessage[],
+  owner: string,
+  t: Target,
+  ownIds: string[],
+) {
+  if (
+    fresh.some(
+      (m) => m.sender?.id === owner && !ownIds.includes(m.message_id || ""),
+    )
+  )
+    return "handoff";
+  const m = fresh[0];
+  if (
+    !m ||
+    m.sender?.id === owner ||
+    m.deleted ||
+    m.msg_type === "system" ||
+    m.sender?.sender_type !== "user" ||
+    (m.sender as any)?.is_agent
+  )
+    return "skip";
+  if (
+    !m.message_id ||
+    !m.sender?.id ||
+    !m.content?.trim() ||
+    m.msg_type !== "text" ||
+    (t.peer && m.sender.id !== t.peer)
+  )
+    return "review";
+  if (
+    /^(?:好的?[了的]?|收到|谢谢|不用了|已解决|搞定了|thanks|resolved|fixed)[。！.! ]*$/i.test(
+      m.content.trim(),
+    )
+  )
+    return "skip";
+  return "draft";
+}
+
+// OCS can finish Codex with exit 0 while a child is still draining. Its state
+// stays "unknown" after the process group exits. Never resume such a session
+// or repeat the run. Only a completed draft can be read after the group exits.
+export function draftState(
+  r: any,
+  id: string,
+): "wait" | "ready" | "drained" | "review" {
+  if (r.id !== id || r.cancel) return "review";
+  if (r.state === "queued" || r.state === "running") return "wait";
+  if (r.code !== 0 || !r.reply) return "review";
+  if (r.residual === true) return "wait";
+  if (r.residual !== false) return "review";
+  if (r.state === "ended") return "ready";
+  if (
+    r.host === "codex" &&
+    r.state === "unknown" &&
+    r.reason === "unknown" &&
+    r.session &&
+    r.cancel === 0
+  )
+    return "drained";
+  return "review";
+}

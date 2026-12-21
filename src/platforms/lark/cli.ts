@@ -1,3 +1,4 @@
+import {oncall} from "./oncall-cli.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
@@ -75,6 +76,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const W = wakeCommands(larkWake(lang));
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
+  if (sub === "oncall" && !parsed.flags.size) return oncall(rest);
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],

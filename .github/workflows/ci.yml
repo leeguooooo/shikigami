@@ -14,3 +14,9 @@ jobs:
       - run: bun build --compile src/cli.ts --outfile shikigami
       - run: codesign --force -s - shikigami
       - run: sh test/install.sh "$PWD/shikigami"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: shikigami-macos-preview
+          path: shikigami
+          retention-days: 2
