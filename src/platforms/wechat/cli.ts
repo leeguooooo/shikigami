@@ -79,7 +79,7 @@ export function wechatWake(lang: Lang): WakeCli {
     L: wakeMessages(lang, {
       id: "wechat", name: "WeChat", nameZh: "微信", cli: "wechat-use",
       install: "set OCS_WECHAT_CLI, or install wechat-use and run wechat-use init", login: "wechat-use doctor",
-      idHint: "a WeChat message id (server_id)", passThrough: "wechat-use send",
+      idHint: "a WeChat message id (server_id)", passThrough: "wechat-use send", answer: "send",
     }),
     binary: wechatCliPath,
     runner: (bin, env) => cliRunner(bin, env, 120_000),
