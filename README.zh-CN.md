@@ -6,7 +6,7 @@
   <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
 </h1>
 
-<p align="center"><strong>你离开，工作继续。你回来，随时接手。</strong></p>
+<p align="center"><strong>Your digital self, on demand.</strong><br><strong>一句话交给你的数字分身，随时回来接手。</strong></p>
 <p align="center">
   <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
@@ -19,10 +19,20 @@
   <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
 </p>
 
-式神是运行在你电脑上的 AI 工作分身。它用你已登录的飞书或 Lark 账号跟进消息和任务，钉钉和微信的回复也能通过同一套适配层接入，通过 [OCS](https://github.com/leeguooooo/open-cross-session) 调度开发会话。你可以让任务在后台跑，也可以打开 Rex 查看进度、暂停或继续，同一轮工作无需重新启动。
+半夜，同事在飞书里说「登录又报 500 了」。如果还缺请求 ID，式神就问一句「把报错那次的 request ID 发我下」。同事接着说「找到了，刚才连错环境了」，那就不用回了。
+
+我们希望你睡觉时也有人值班。同事照常在原来的对话里找你。你说一句「今晚帮我盯着登录联调群」，式神就按你平时的习惯跟进。你回来接手时，能看到查到了什么、还有什么要你拍板。**一句话接管某个人、一个群或整个 IM，都是我们要做的功能。**
+
+现在，式神在你的电脑上用已登录的账号跟进指定会话。[OCS](https://github.com/leeguooooo/open-cross-session) 负责开发会话，你可以随时打开 Rex 查看进度，再切回后台。中文回复会提示会话先看上下文，再按 [stop-slop-zh 和本机偏好](docs/configuration.zh-CN.md#聊天风格) 起草。
 
 > [!NOTE]
 > **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
+
+如果需要客户端和服务端一起查，可以[加入现有联调群](docs/party.md)，也可以用下面的命令新建飞书私有群。执行后会直接邀请指定成员。
+
+```sh
+shikigami lark party new "Login API returns 500" --with client@example.com,backend@example.com
+```
 
 ## 一次交接
 

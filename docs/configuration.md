@@ -107,3 +107,11 @@ Network access is off by default. If you set `proxyPort`, restrict the local pro
 - Reminders and the 18:00 Japan time change summary use ordinary messages. The optional `browser` setting accepts `bin` (absolute path to chrome-use), `profile` and `origin` (the tenant's HTTPS origin). Image recovery matches the owner's task and comment IDs before uploading a PNG to the same task. Check uncertain uploads manually.
 
 Verify real model access, production controls and shared resources separately before going live.
+
+## Chat style
+
+A wake asks the session to check recent messages before drafting and again before sending. For Chinese it requests stop-slop-zh and, if accessible, `~/.config/stop-slop-zh/chat-style.md`. Keep only preferences you want the model to see there. The wake carries the path only. Isolated workers cannot read your personal home directory by default.
+
+Automatic group answers require a separate worker field, `reply` (text or `null` for silence). `summary` stays internal. Delivery checks the last 30 minutes of messages within the group's configured time window. The original question must still be the latest message with the same author and text. Even unrelated new activity holds the draft for review.
+
+Chinese automatic answers and [Lark party sends](party.md) require stop-slop 1.12.0 or later. The checker receives up to ten of your recent text messages from that group. A failed check or an A/B flag prevents delivery. Ordinary wakes guide drafting and leave manual sends alone.

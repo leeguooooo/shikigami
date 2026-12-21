@@ -6,7 +6,7 @@
   <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
 </h1>
 
-<p align="center"><strong>Step away. Come back to the same run.</strong></p>
+<p align="center"><strong>Your digital self, on demand.</strong></p>
 <p align="center">
   <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
@@ -19,10 +19,20 @@
   <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Shikigami is a personal AI assistant that runs on your machine. It follows selected Lark or Feishu conversations and tasks under your signed-in account, and DingTalk or WeChat replies through the same adapters. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages the coding sessions. You can watch a run in Rex, pause it, and send it back to the background without starting a second process.
+A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
+
+Our goal is **24/7 on-call coverage** without changing how teammates reach you. Tell Shikigami “Cover the login team chat tonight.” It should follow the conversation in your voice and leave you the findings and open decisions when you return. Handing off a person, a group, or your whole inbox in one sentence is on the roadmap.
+
+Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
 
 > [!NOTE]
 > **Developer preview.** Start in shadow mode with one test task. Automatic dispatch requires a configured worker. Shikigami does not take over your entire inbox.
+
+If the client and backend teams need to debug together, [join an existing Lark group](docs/party.md) or create one. Running this command creates a private group and invites the people listed.
+
+```sh
+shikigami lark party new "Login API returns 500" --with client@example.com,backend@example.com
+```
 
 ## A handoff in practice
 

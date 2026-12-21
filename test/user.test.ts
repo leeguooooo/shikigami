@@ -33,7 +33,7 @@ class Fixture extends User {
     return { ok: true };
   }
 }
-function harness() {
+function harness(reply: unknown = "Set the port to 8080.") {
   const api = new Fixture(cfg),
     s = new Service(":memory:", cfg, api);
   const launches: string[] = [];
@@ -51,6 +51,7 @@ function harness() {
         status: "done",
         kind: "query",
         summary: "fixed",
+        reply,
         evidence: { cause: "a", conclusion: "b", source: "link" },
       }),
     };
@@ -228,6 +229,11 @@ test("group answers require project permission for the speaker and the group and
   };
   s.tick();
   s.tick();
+  const prompt = received.find(a => a[0] === "spawn")!.at(-1)!;
+  expect(prompt).toContain("stop-slop-zh");
+  expect(prompt).toContain("chat-style.md");
+  expect(api.sent.flat().join(" ")).toContain("Set the port to 8080.");
+  expect(api.sent.flat().join(" ")).not.toContain("fixed");
   expect(received.find((a) => a[0] === "spawn")).toContain("--read-only");
   expect(
     api.sent.filter(
@@ -311,3 +317,35 @@ test("unavailable tasks do not block other work or trigger replays, connection l
   expect(s.task(task.guid)?.state).toBe("running");
   expect(s.all("select * from queue where task=?", old.guid)).toHaveLength(0);
 });
+
+for (const [description, reply, state] of [
+  ["explicit silence", null, "done"],
+  ["invalid draft", {}, "blocked"],
+  ["owner stepped in", "Try 8080", "blocked"],
+  ["question edited", "Try 8080", "blocked"],
+  ["checker unavailable", "改成 8080", "blocked"],
+] as const) {
+  test("group reply withheld: " + description, () => {
+    const { s, api } = harness(reply);
+    const m = { message_id: "om_q", chat_id: "oc_team", msg_type: "text",
+      content: "[Shikigami] repo how?", sender: { id: "member", sender_type: "user" } };
+    s.cfg = { ...cfg, groups: [{ id: m.chat_id, since: new Date().toISOString(),
+      external: false, answerProjects: ["/repo"] }], grants: { member: { "/repo": ["query"] } } };
+    const messages = [m];
+    api.listChat = () => messages;
+    const old = process.env.OCS_STOP_SLOP;
+    try {
+      if (description === "checker unavailable") process.env.OCS_STOP_SLOP = "off";
+      s.tick();
+      if (description === "owner stepped in")
+        messages.push({ ...m, message_id: "om_new", sender: { ...m.sender, id: cfg.owner } });
+      if (description === "question edited") m.content += " updated";
+      s.tick();
+      expect(s.task("question:om_q")?.state).toBe(state);
+      expect(api.sent.some(a => a.includes("+messages-send") && a.includes(m.chat_id))).toBeFalse();
+    } finally {
+      if (old === undefined) delete process.env.OCS_STOP_SLOP;
+      else process.env.OCS_STOP_SLOP = old;
+    }
+  });
+}

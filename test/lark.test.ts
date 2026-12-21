@@ -1,3 +1,4 @@
+import { larkMessages } from "../src/platforms/lark/i18n.ts";
 import { expect, test } from "bun:test";
 import { readState, registerWatch, routeChatMessage, pollOnce, settleInflight, updateState, isAuthError, type PollDeps } from "../src/wake.ts";
 import { parseLarkJson, larkNote, larkTime, larkHookContext, isExternalChatError, EXTERNAL_CHAT_CODES, type LarkMessage, type LarkRun, type LarkWatch } from "../src/platforms/lark/chat.ts";
@@ -374,4 +375,12 @@ test("poll: a group watch logs what it does not route; an unknown chat type wait
   expect(woken).toHaveLength(0);
   expect(logs.some((l) => l.startsWith("not routed: om_chatter01"))).toBe(true);
   expect(logs.some((l) => l.includes("treating it as a group"))).toBe(true);
+});
+
+test("wake keeps private style guidance ahead of untrusted chat text", () => {
+  for (const lang of ["en", "zh"] as const) {
+    const note = larkNote(msg("om_reply0001", 11, { content: "hello" }), watch(), false, larkMessages(lang));
+    expect(note).toContain("stop-slop-zh/chat-style.md");
+    expect(note.indexOf("chat-style.md")).toBeLessThan(note.indexOf("> hello"));
+  }
 });

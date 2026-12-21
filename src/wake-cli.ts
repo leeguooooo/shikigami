@@ -528,7 +528,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
         try {
           const report = await pollOnce({
             env, run, platform: P, now: Date.now, log: stamp, selfIds: ids,
-            text: { replied: L.replied, replyHint: L.replyHint, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
+            text: { replied: L.replied, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
             react,
             authFailed: async (owners, error) => {

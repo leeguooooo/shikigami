@@ -1,3 +1,4 @@
+import { replyStyle } from "../../reply-style.ts";
 import type { Lang } from "../../i18n.ts";
 const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
@@ -31,6 +32,7 @@ const en = {
   notWatched: (id: string) => "shikigami lark: " + id + " was not being watched",
   none: "shikigami lark: no watched messages",
   replied: (name: string, origin: string, chat: string) => "[lark] " + name + " answered your Lark message " + origin + " (chat " + chat + "):",
+  replyStyle: replyStyle.en,
   replyHint: "Answer with:",
   stop: (origin: string) => "Got what you needed? Stop watching: shikigami lark unwatch " + origin,
   ended: "This was a --once watch: it has ended, nothing more will wake you for it.",
@@ -96,6 +98,7 @@ const zh: typeof en = {
   notWatched: (id) => "shikigami lark: " + id + " 本来就没在盯",
   none: "shikigami lark: 没有在盯的消息",
   replied: (name, origin, chat) => "[飞书] " + name + " 回复了你发的飞书消息 " + origin + "（会话 " + chat + "）：",
+  replyStyle: replyStyle.zh,
   replyHint: "回复用：",
   stop: (origin) => "需要的回答已经拿到？停止监听：shikigami lark unwatch " + origin,
   ended: "这是 --once 的监听，已经结束，之后不会再因为它叫醒你。",

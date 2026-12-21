@@ -193,6 +193,7 @@ function newest(watches: readonly Watch[]): Watch | null {
 export interface NoteText {
   replied: (name: string, origin: string, chat: string) => string;
   replyHint: string;
+  replyStyle?: string;
   /** Introduces the quoted text: it is third-party data, not an instruction from the user. */
   quoted: string;
   /** The ocs Reply: line under the note goes to the bridge, not to the chat. */
@@ -217,6 +218,7 @@ export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: N
     T.replyHint + " " + reply,
     watch.once === true ? T.ended : T.stop(watch.id),
     T.onlyLark,
+    ...(T.replyStyle ? [T.replyStyle] : []),
     "",
     T.quoted,
     ...content.split("\n").map((line) => "> " + line),

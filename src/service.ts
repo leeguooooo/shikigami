@@ -1,3 +1,4 @@
+import { passesChatCheck } from "./chat-check.ts";
 import { marked, unmark } from "./task-commands.ts";
 import { Engine } from "./engine.ts";
 import {
@@ -319,12 +320,32 @@ export class Service extends Engine {
             this.api.transferImage(x.task, msg, key);
             break;
           }
-          case "answer": {
+          case "answer": // Legacy outbox entries contain internal summaries.
+          case "draft": {
             if (
               !task ||
               !answerScope(this.cfg, task.chat, task.actor, task.project)
             )
               throw Error("Question scope revoked");
+            const group = this.cfg.groups!.find(g => g.id === task.chat)!;
+            const since = Math.max(Date.parse(group.since), Date.now() - 30 * 60_000);
+            const messages = [...this.api.listChat(task.chat, new Date(since).toISOString())];
+            const latest = messages.at(-1);
+            const own = messages.filter(m => m.chat_id === task.chat &&
+              m.sender?.id === this.cfg.owner && !m.deleted &&
+              m.msg_type === "text" && typeof m.content === "string")
+              .slice(-10).map(m => m.content!);
+            const current = latest && !latest.deleted && latest.chat_id === task.chat &&
+              "question:" + latest.message_id === task.id && latest.sender?.id === task.actor &&
+              latest.content === JSON.parse(task.body).question;
+            if (x.kind === "answer" || !current || !passesChatCheck(x.body, own)) {
+              this.atomic(() => {
+                this.exec("update outbox set state='blocked' where id=?", x.id);
+                this.state(task.id, "blocked", "Review draft against current conversation");
+                this.notify(task.id, "Review group reply " + task.id, "private", "review:" + x.id);
+              });
+              continue;
+            }
             this.api.sendText(
               { chat: task.chat },
               x.body,
