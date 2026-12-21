@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 834" width="1160" height="834" role="img" aria-labelledby="title desc">
+<title id="title">Shikigami · System architecture</title>
+<desc id="desc">The controller polls Lark, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller wakes existing sessions.</desc>
+<style>
+text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
+.h{font-size:24px;font-weight:700}
+.body{font-size:18px;fill:#405775}
+.key{font-size:16px;font-weight:700;letter-spacing:1.6px;fill:#526989}
+.edge{font-size:16px;font-weight:600}
+.light{fill:#ffffff}
+.muted{fill:#c8d6eb}
+</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9Z" fill="#2559b0"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9Z" fill="#0a776e"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9Z" fill="#b5422b"/></marker></defs>
+<rect x="1" y="1" width="1158" height="832" rx="24" fill="#f7f9fc" stroke="#ccd7e6" stroke-width="2"/>
+<path d="M40 46L84 29L69 66L59 51Z" fill="#1b376b"/><path d="M59 51L84 29L63 56L53 64Z" fill="#e94c34"/>
+<text x="101" y="55" class="h" style="font-size:29px">Shikigami</text>
+<text x="290" y="55" class="body" style="font-size:22px">System architecture</text>
+<path d="M38 88H1122" stroke="#ced9e8" stroke-width="1.5"/>
+<rect x="385" y="109" width="390" height="544" rx="20" fill="#e7effd" stroke="#c3d5f5" stroke-width="1.5"/>
+<path d="M661 47h39" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="710" y="53" class="body" text-anchor="start">Dispatch</text>
+<path d="M819 47h39" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<text x="868" y="53" class="body" text-anchor="start">Result</text>
+<path d="M977 47h39" stroke="#b5422b" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-dasharray="7 5"  marker-end="url(#a2)"/>
+<text x="1026" y="53" class="body" text-anchor="start">Control</text>
+<text x="180" y="139" class="key" text-anchor="middle">LARK INTEGRATION</text>
+<text x="580" y="139" class="key" text-anchor="middle" style="fill:#2559b0">SHIKIGAMI CONTROLLER</text>
+<text x="978" y="139" class="key" text-anchor="middle">SESSION RUNTIME</text>
+<rect x="50" y="164" width="263" height="100" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M4 4H28V22H15L8 28V22H4Z M10 11H22 M10 16H18" transform="translate(66 198)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="110" y="209" class="h" text-anchor="start">Lark / Feishu</text>
+<text x="110" y="235" class="body" text-anchor="start">Signed-in user</text>
+<rect x="406" y="164" width="348" height="100" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M4 15L9 5H23L28 15V26H4Z M4 15H11L13 19H19L21 15H28" transform="translate(422 198)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="466" y="209" class="h" text-anchor="start">Task intake</text>
+<text x="466" y="235" class="body" text-anchor="start">Poll and deduplicate</text>
+<rect x="406" y="294" width="348" height="90" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M16 3L27 7V14Q27 23 16 29Q5 23 5 14V7Z M10 15L14 19L22 11" transform="translate(422 323)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="466" y="334" class="h" text-anchor="start">Authorization</text>
+<text x="466" y="360" class="body" text-anchor="start">Identity · project · action</text>
+<rect x="406" y="414" width="348" height="90" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M5 7H20 M5 15H16 M5 23H13 M21 15L28 20L21 25Z" transform="translate(422 443)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="466" y="454" class="h" text-anchor="start">Scheduler</text>
+<text x="466" y="480" class="body" text-anchor="start">Queue · limits · locks</text>
+<rect x="406" y="534" width="348" height="98" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M5 5H27V27H5Z M10 16L14 20L22 12" transform="translate(422 567)" fill="none" stroke="#0a776e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="466" y="578" class="h" text-anchor="start">Verification</text>
+<text x="466" y="604" class="body" text-anchor="start">Commit · PR · CI · device</text>
+<rect x="50" y="294" width="263" height="90" rx="13" fill="#fff3ed" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M6 13H26V28H6Z M10 13V9A6 6 0 0 1 22 9V13 M16 19V23" transform="translate(66 323)" fill="none" stroke="#b5422b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="110" y="334" class="h" text-anchor="start">Executor</text>
+<text x="110" y="360" class="body" text-anchor="start">Single-use approval</text>
+<rect x="50" y="534" width="263" height="98" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M3 6H29V26H3Z M3 6L16 17L29 6" transform="translate(66 567)" fill="none" stroke="#0a776e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="110" y="578" class="h" text-anchor="start">Outbox</text>
+<text x="110" y="604" class="body" text-anchor="start">Comments · updates</text>
+<rect x="847" y="164" width="263" height="100" rx="13" fill="#fff3ed" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M3 5H29V27H3Z M9 12L14 16L9 20 M17 21H23" transform="translate(863 198)" fill="none" stroke="#b5422b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="907" y="209" class="h" text-anchor="start">Rex console</text>
+<text x="907" y="235" class="body" text-anchor="start">Attach or detach</text>
+<rect x="847" y="375" width="263" height="129" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M4 4H13V13H4Z M19 19H28V28H19Z M8 13V23H19 M20 5H27V12 M27 5L17 15" transform="translate(863 423.5)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="907" y="434.5" class="h" text-anchor="start">OCS</text>
+<text x="907" y="460.5" class="body" text-anchor="start">Run ID · session ID</text>
+<rect x="847" y="534" width="263" height="98" rx="13" fill="#fff" stroke="#c1cfe3" stroke-width="1.5"/>
+<path d="M11 9L4 16L11 23 M21 9L28 16L21 23 M19 5L13 27" transform="translate(863 567)" fill="none" stroke="#2559b0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="907" y="578" class="h" text-anchor="start">Agent host</text>
+<text x="907" y="604" class="body" text-anchor="start">Codex · Claude · Pi</text>
+<path d="M313 212H405" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="359" y="201" class="edge" text-anchor="middle" style="fill:#2559b0">CLI</text>
+<path d="M580 264V293" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<path d="M580 384V413" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<path d="M406 339H314" stroke="#b5422b" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-dasharray="7 5"  marker-end="url(#a2)"/>
+<text x="359" y="326" class="edge" text-anchor="middle" style="fill:#b5422b">Approve</text>
+<path d="M180 384V533" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<text x="194" y="464" class="edge" text-anchor="start" style="fill:#0a776e">Outcome</text>
+<path d="M754 425H846" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="800" y="413" class="edge" text-anchor="middle" style="fill:#2559b0">Run</text>
+<path d="M847 476H800V584H755" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<text x="800" y="608" class="edge" text-anchor="middle" style="fill:#0a776e">Result</text>
+<path d="M406 584H314" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<path d="M50 584H22V213H49" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<path d="M979 264V374" stroke="#b5422b" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-dasharray="7 5" marker-start="url(#a2)" marker-end="url(#a2)"/>
+<text x="996" y="325" class="edge" text-anchor="start" style="fill:#b5422b">Same run</text>
+<path d="M952 504V533" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<path d="M1005 534V505" stroke="#0a776e" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a1)"/>
+<rect x="50" y="670" width="1060" height="71" rx="13" fill="#152e54"/>
+<path d="M5 8C5 1 27 1 27 8C27 15 5 15 5 8ZM5 8V24C5 31 27 31 27 24V8 M5 16C5 23 27 23 27 16" transform="translate(70 689)" fill="none" stroke="#f8bc60" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="116" y="714" class="h light" text-anchor="start">SQLite</text>
+<text x="247" y="713" class="body muted" text-anchor="start">Events   /   Tasks   /   Runs   /   Approvals   /   Outbox   /   Audit log</text>
+<path d="M580 632V670 M180 632V670" stroke="#637da8" stroke-width="2"/>
+<text x="50" y="794" class="key" text-anchor="start">REPLY POLLER</text>
+<text x="253" y="794" class="body" text-anchor="start">Lark reply</text>
+<path d="M380 788H445" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="476" y="794" class="h" text-anchor="start">shikigami lark</text>
+<path d="M673 788H738" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="764" y="794" class="h" text-anchor="start">ocs dm</text>
+<path d="M875 788H934" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
+<text x="948" y="794" class="body" text-anchor="start">Original session</text>
+</svg>

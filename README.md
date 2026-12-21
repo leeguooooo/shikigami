@@ -16,7 +16,7 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; | &nbsp;
-  <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 Shikigami is a personal AI assistant that runs on your machine. It follows selected Lark or Feishu conversations and tasks under your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages the coding sessions. You can watch a run in Rex, pause it, and send it back to the background without starting a second process.
@@ -42,6 +42,16 @@ shikigami background "$RUN_ID"
 ```
 
 Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continue, detach and cancel. Host permission prompts still require your attention.
+
+## Architecture
+
+[![Shikigami architecture. Lark tasks pass through authorization and scheduling to OCS. Rex controls the same run. Verified results return through an outbox, while a separate poller wakes the original session.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
+
+**Two paths share one Lark identity.** The task controller schedules new work and checks the result. The reply poller wakes an existing session with `ocs dm`. It keeps its own cursors under `$OCS_HOME/lark`, separate from the task database.
+
+- **Lark handles conversation.** [lark-cli](https://github.com/larksuite/cli) uses your existing user authorization. The default setup requires no new Lark app.
+- **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
+- **OCS manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
 
 ## Quick start
 
@@ -74,12 +84,6 @@ bun src/cli.ts help
 ```
 
 </details>
-
-## How it works
-
-- **Lark handles conversation.** [lark-cli](https://github.com/larksuite/cli) uses your existing user authorization. The default setup requires no new Lark app.
-- **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
-- **OCS manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
 
 ## Controls and safety
 
