@@ -237,7 +237,7 @@ export async function migrate(h: Hooks, dry = false) {
     )
       throw Error("Cannot prove poller identity. Nothing stopped.");
     if (!journal && legacy === null && (!active || ours))
-      return { status: ours ? "already-running" : "idle", pid: active?.pid };
+      return { status: ours ? "already-running" : "idle", pid: active?.pid, autostart: dest !== null };
     if (!existsSync(bin))
       throw Error("The OCS installation could not be verified");
     const seconds = journal ? journal.seconds : (active?.interval ?? null);
@@ -246,7 +246,7 @@ export async function migrate(h: Hooks, dry = false) {
     if (dry)
       return {
         status: "planned",
-        autostart: legacy !== null,
+        autostart: legacy !== null || dest !== null,
         interval: seconds,
       };
     const tx: Journal = journal ?? {

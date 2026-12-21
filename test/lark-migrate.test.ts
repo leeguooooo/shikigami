@@ -140,3 +140,16 @@ test("manager commands target only the old label or unit", () => {
     "ocs-lark.service",
   ]);
 });
+
+test("preview reports an already installed Shikigami login item, even without a legacy plist", async () => {
+  const f = setup();
+  f.create();
+  writeFileSync(f.next.path, f.next.content, {mode:0o600});
+  expect(await migrate(f.hooks,true)).toMatchObject({status:"idle",autostart:true});
+  const backup = join(dirname(f.state), "before-shikigami-test");
+  mkdirSync(backup);
+  const journal = { bin:f.hooks.env.SHIKIGAMI_LEGACY_OCS,login:null,prior:f.next.content,seconds:20,backup };
+  writeFileSync(join(dirname(f.state),"migration.pending.json"),JSON.stringify(journal),{mode:0o600});
+  expect(await migrate(f.hooks,true)).toMatchObject({status:"planned",interval:20,autostart:true});
+  expect(f.actions).toEqual([]);
+});
