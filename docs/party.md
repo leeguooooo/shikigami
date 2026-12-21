@@ -135,8 +135,10 @@ shikigami lark party trust oc_… off
 Rebind with `party join <oc_chat> --to <address>`.
 
 For each live Claude wake target it also shows **how big its context is** (the last model call in its own
-transcript): every wake re-reads that much. Over 100k tokens it suggests binding the group to a fresh
-session. This is read-only: status never switches sessions or sends anything.
+transcript): every wake re-reads that much, and how big it was at its first model call. A fresh session already
+starts large (instructions, skills, MCP tools), so the suggestion to bind the group to a fresh session comes once the
+context has grown 100k tokens past that start, not at a fixed size. When the start cannot be read, it falls back to
+100k in total. This is read-only: status never switches sessions or sends anything.
 
 
 ### Reply checks

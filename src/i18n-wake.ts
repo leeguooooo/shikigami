@@ -66,7 +66,8 @@ export function wakeMessages(lang: Lang, n: WakeNames): WakeText {
     autostartUnsupported: p + "这个平台不支持登录自启",
     statusAutostart: (state) => p + "登录自启：" + (state === "on" ? "开" : state === "stale" ? "失效（指向别处的 ocs，重跑 " + cmd + " autostart on）" : "关"),
     statusWhoFailed: p + "查不了唤醒目标是否在运行（ocs who --json 失败）",
-    statusContext: (owner, tokens) => p + owner + " 上下文约 " + (tokens / 10000).toFixed(1).replace(/\.0$/, "") + " 万 token（每次唤醒都要读一遍）",
+    statusContext: (owner, tokens, _big, start) => p + owner + " 上下文约 " + (tokens / 10000).toFixed(1).replace(/\.0$/, "") + " 万 token" +
+      (typeof start === "number" ? "，刚启动时约 " + (start / 10000).toFixed(1).replace(/\.0$/, "") + " 万" : "") + "（每次唤醒都要读一遍）",
     statusOwnerGone: (owner, gone, held) => p + "唤醒目标 " + owner + (gone ? " 不在运行" : "") +
       (held !== null ? (gone ? "；" : " ") + "自 " + held.since + " 起有 " + held.count + " 条消息停在收件箱里没人看" : "") + "——带 --to 重新 watch",
     authFailed: (detail) => "[" + n.nameZh + "] " + n.cli + " 读不了" + n.nameZh + "（" + detail + "），回复收不到了。运行 " + n.login + " 重新登录，之后不用再做别的：轮询会自己恢复。",
@@ -107,7 +108,8 @@ export function wakeMessages(lang: Lang, n: WakeNames): WakeText {
     autostartUnsupported: p + "login autostart is not supported on this platform",
     statusAutostart: (state) => p + "start at login: " + (state === "on" ? "on" : state === "stale" ? "stale (points at another ocs install — run " + cmd + " autostart on)" : "off"),
     statusWhoFailed: p + "could not check which wake targets are running (ocs who --json failed)",
-    statusContext: (owner, tokens) => p + owner + " context ≈ " + Math.round(tokens / 1000) + "k tokens (every wake re-reads it)",
+    statusContext: (owner, tokens, _big, start) => p + owner + " context ≈ " + Math.round(tokens / 1000) + "k tokens" +
+      (typeof start === "number" ? ", " + Math.round(start / 1000) + "k when it started" : "") + " (every wake re-reads it)",
     statusOwnerGone: (owner, gone, held) => p + "WAKE TARGET " + owner + (gone ? " is not running" : "") +
       (held !== null ? (gone ? "; " : " ") + held.count + " message(s) since " + held.since + " were parked unseen" : "") + " — watch again with --to",
     authFailed: (detail) => "[" + n.id + "] " + n.cli + " cannot read " + n.name + " (" + detail + "). Replies are not being picked up. Run " + n.login + ", then nothing else is needed: polling resumes by itself.",
