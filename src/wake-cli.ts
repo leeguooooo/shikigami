@@ -87,7 +87,7 @@ export interface WakeText extends NoteText {
 export interface RoundContext {
   env: NodeJS.ProcessEnv;
   run: CliRun;
-  ids: Partial<Record<Identity, string>>;
+  ids: Partial<Record<Identity, string | string[]>>;
   log: (line: string) => void;
   deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
   react: (messageId: string, as: Identity, emoji?: string) => Promise<void>;
@@ -104,14 +104,22 @@ export interface WakeCli {
   binary(env: NodeJS.ProcessEnv): string | null;
   runner(bin: string, env: NodeJS.ProcessEnv): CliRun;
   /** Our own sender ids: messages from them are never routed to a watch. */
-  selfIds(run: CliRun): Promise<Partial<Record<Identity, string>>>;
+  selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
   /** Hand-off reaction once a message reached its agent (capabilities.reactions). */
   react?(run: CliRun, env: NodeJS.ProcessEnv, messageId: string, as: Identity, emoji?: string): Promise<void>;
   /** Extra work in every poller round; `active` keeps an otherwise idle poller alive. */
   round?(c: RoundContext): Promise<{ errors: string[]; active: boolean }>;
+  /**
+   * `send` / `reply`: run the platform CLI with the caller's flags (printing its output) and say what was sent,
+   * or null when it failed (already reported). Needed by wakeCommand; Lark has its own command layer.
+   */
+  send?(run: CliRun, kind: "send" | "reply", args: string[], env: NodeJS.ProcessEnv): Promise<Sent | null>;
   /** More for `status`: wake targets, JSON fields and lines (Lark's party members). */
   status?(env: NodeJS.ProcessEnv): { owners: string[]; json: Record<string, unknown>; lines: string[]; needsAutostart: boolean };
 }
+
+/** A message the platform CLI just sent. position null = the poller looks it up. */
+export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null }
 
 export interface PollerRecord { pid: number; interval: number; started: number; lastPoll?: number; lastError?: string; code?: string }
 
@@ -573,4 +581,64 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
   }
 
   return { resolveOwner, listWatches, watchLine, readPoller, status, stop, reportPoller, ensurePoller, runDm, serve, unwatch, watch, autostart, larkAutostartPlan };
+}
+
+
+/** Flags of the shared command (`shikigami <platform> …` for platforms without their own command layer). */
+export const WAKE_SPEC = { value: ["to", "for", "as", "interval"], bool: ["json", "wide", "once"], minPos: 1, maxPos: null } as const;
+
+/** `shikigami <platform> send|reply|watch|unwatch|list|start|serve|status|stop|autostart`, all from a WakeCli. */
+export async function wakeCommand(cli: WakeCli, parsed: { positional: string[]; flags: Map<string, string | true> }, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const { L, platform: P } = cli;
+  const W = wakeCommands(cli);
+  const sub = parsed.positional[0];
+  const rest = parsed.positional.slice(1);
+  const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
+  const allowed: Record<string, string[]> = {
+    send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
+    start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], autostart: [],
+  };
+  if (sub === undefined || allowed[sub] === undefined || (sub === "reply" && cli.send === undefined) || (sub === "send" && cli.send === undefined)) throw new Error(L.usage);
+  for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
+  if (process.platform === "win32" && !["list", "status", "unwatch"].includes(sub)) throw new Error(L.windows);
+  switch (sub) {
+    case "list": if (rest.length !== 0) throw new Error(L.usage); return W.listWatches(parsed.flags.has("json"), L, env);
+    case "status": if (rest.length !== 0) throw new Error(L.usage); return W.status(parsed.flags.has("json"), L, env);
+    case "autostart": if (rest.length !== 1) throw new Error(L.usage); return W.autostart(rest[0], L, env);
+    case "stop": if (rest.length !== 0) throw new Error(L.usage); return W.stop(L, env);
+    case "unwatch": if (rest.length !== 1) throw new Error(L.usage); return W.unwatch(rest[0], L, env);
+    case "start": case "serve": {
+      if (rest.length !== 0) throw new Error(L.usage);
+      const interval = parseInterval(flag("interval"), L);
+      if (sub === "serve") return W.serve(interval, parsed.flags.has("once"), env);
+      const pid = await W.ensurePoller(interval, env);
+      if (pid === null) throw new Error(L.pollerFailed(wakePollerLogPath(env, P.id)));
+      console.log(L.pollerUp(pid));
+      return;
+    }
+  }
+  const bin = cli.binary(env);
+  if (bin === null) throw new Error(L.noCli);
+  const run = cli.runner(bin, env);
+  const owner = W.resolveOwner(flag("to"), L, env);
+  const ttlMs = parseTtl(flag("for"), L);
+  const common = { owner, ttlMs, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") };
+  if (sub === "watch") {
+    const id = rest[0];
+    if (rest.length !== 1 || id === undefined) throw new Error(L.usage);
+    if (!P.ids.message.test(id)) throw new Error(L.badMessageId(id));
+    const as = parseAs(flag("as"), L);
+    const found = await P.source(run).lookup(as, [id]);
+    if (!found.ok) throw new Error(L.lookupFailed(id, found.error.message || found.error.type));
+    const m = found.value.find((x) => x.message_id === id);
+    if (m === undefined || typeof m.chat_id !== "string" || !P.ids.chat.test(m.chat_id)) throw new Error(L.lookupFailed(id, "not found"));
+    const position = Number(m.message_position);
+    await W.watch({ id, chat: m.chat_id, as, ...common, thread: typeof m.thread_id === "string" && P.ids.thread.test(m.thread_id) ? m.thread_id : null,
+      position: m.message_position !== undefined && Number.isFinite(position) ? position : null }, L, env);
+    return;
+  }
+  if (rest.some((a) => a === "--format" || a === "--json" || a === "-q" || a === "--jq" || a.startsWith("--format=") || a.startsWith("--jq="))) throw new Error(L.ownFormat);
+  const sent = await cli.send!(run, sub as "send" | "reply", rest, env);
+  if (sent === null) { if (process.exitCode === undefined || process.exitCode === 0) process.exitCode = 1; return; }
+  await W.watch({ ...sent, ...common }, L, env);
 }

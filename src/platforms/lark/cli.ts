@@ -46,7 +46,7 @@ function larkWake(lang: Lang): WakeCli {
     },
     round: async (c) => {
       const report = await pollParty({
-        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: c.ids.user, react: (id, emoji) => c.react(id, "user", emoji),
+        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], react: (id, emoji) => c.react(id, "user", emoji),
         text: partyNoteText(lang),
         deliver: c.deliver,
         onError: async (error) => {

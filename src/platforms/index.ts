@@ -4,8 +4,10 @@ import type { Lang } from "../i18n.ts";
 import type { ChatPlatform, TaskPlatform } from "./types.ts";
 import { LARK_CHAT } from "./lark/chat.ts";
 import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
+import { DINGTALK_CHAT, DINGTALK_CHAT_RE } from "./dingtalk/chat.ts";
+import { DingTalkTasks } from "./dingtalk/tasks.ts";
 
-export type PlatformId = "lark" | "dingtalk";
+export type PlatformId = "lark" | "dingtalk" | "wechat";
 
 /** `platform` in config.json; Lark when absent (configurations written before there was a choice). */
 export function platformId(cfg: Pick<Config, "platform">): string {
@@ -14,6 +16,7 @@ export function platformId(cfg: Pick<Config, "platform">): string {
 
 const taskPlatforms: Record<string, (cfg: Config) => TaskPlatform> = {
   lark: (cfg) => new LarkTasks(cfg),
+  dingtalk: (cfg) => new DingTalkTasks(cfg),
 };
 
 /** Register a task platform. Built-in platforms register themselves at the bottom of this file. */
@@ -21,7 +24,7 @@ export function registerTaskPlatform(id: string, create: (cfg: Config) => TaskPl
   taskPlatforms[id] = create;
 }
 
-const chatIds: Record<string, RegExp> = { lark: LARK_CHAT_RE };
+const chatIds: Record<string, RegExp> = { lark: LARK_CHAT_RE, dingtalk: DINGTALK_CHAT_RE };
 
 /** Whether `id` is a chat id of `platform`, without signing in (the executor checks approved external sends with it). */
 export function isChatIdOf(platform: string, id: string): boolean {
@@ -29,7 +32,7 @@ export function isChatIdOf(platform: string, id: string): boolean {
 }
 
 const chatPlatforms: Record<string, ChatPlatform> = {};
-const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT });
+const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT });
 
 export function registerChatPlatform(platform: ChatPlatform) {
   chatPlatforms[platform.id] = platform;
@@ -56,6 +59,10 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
   lark: async () => {
     const m = await import("./lark/cli.ts");
     return { spec: m.LARK_SPEC, run: m.cmdLark };
+  },
+  dingtalk: async () => {
+    const m = await import("./dingtalk/cli.ts");
+    return { spec: m.DINGTALK_SPEC, run: m.cmdDingtalk };
   },
 };
 

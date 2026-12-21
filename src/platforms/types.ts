@@ -176,6 +176,9 @@ export interface ChatPlatform {
   name: string;
   ids: { message: RegExp; chat: RegExp; thread: RegExp };
   capabilities: Capabilities;
+  /** Positions come from send times and two messages can share one: the poller then re-reads the last position
+   * and relies on its handled list, instead of skipping everything at the cursor. */
+  positionsMayTie?: boolean;
   /** How an agent answers a message, shown in the wake note. */
   replyCommand(message: Message, inThread: boolean): string;
   /** Reads chats through the platform's CLI. */

@@ -18,6 +18,8 @@ export interface TaskFixture {
   };
   /** Every write the fake CLI received, as argv. */
   writes(): string[][];
+  /** The platform cannot pass an idempotency key when creating (it must dedupe another way; test that separately). */
+  createWithoutKey?: boolean;
 }
 
 export function runTaskContract(name: string, setup: () => TaskFixture) {
@@ -67,7 +69,7 @@ export function runTaskContract(name: string, setup: () => TaskFixture) {
   });
 
   test(name + " · writes carry the idempotency key", () => {
-    const { api, ids, writes } = setup();
+    const { api, ids, writes, createWithoutKey } = setup();
     api.sendText({ chat: ids.chat }, "hello", "key-send-0001");
     api.sendText({ user: api.config.owner }, "hi me", "key-send-0002");
     api.comment(ids.task, "progress");
@@ -77,7 +79,7 @@ export function runTaskContract(name: string, setup: () => TaskFixture) {
     const flat = writes().map((w) => w.join(" "));
     expect(flat.some((w) => w.includes("key-send-0001") && w.includes(ids.chat))).toBeTrue();
     expect(flat.some((w) => w.includes("key-send-0002"))).toBeTrue();
-    expect(flat.some((w) => w.includes("key-create-0001"))).toBeTrue();
+    if (!createWithoutKey) expect(flat.some((w) => w.includes("key-create-0001"))).toBeTrue();
   });
 
   test(name + " · chat messages in the core shape", () => {

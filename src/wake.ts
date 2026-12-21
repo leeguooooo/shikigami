@@ -236,7 +236,7 @@ export interface PollDeps {
   log: (line: string) => void;
   text: NoteText;
   /** Our own sender id per identity: a message from the identity a watch sent with is never routed to it. */
-  selfIds: Partial<Record<Identity, string>>;
+  selfIds: Partial<Record<Identity, string | string[]>>;
   /** Best effort, after a message is handed over: mark it as being looked at (the hand-off reaction). */
   react?: (messageId: string, as: Identity) => Promise<void>;
   /** Called once per hour at most when the platform reports an auth failure. */
@@ -259,6 +259,8 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   const { env, now } = deps;
   const platform = deps.platform ?? defaultChatPlatform();
   const source = deps.source ?? platform.source(deps.run);
+  // Strictly after the cursor, unless positions can tie: then the cursor itself is read again and handled ids are skipped.
+  const after = (position: number, cursor: number) => (platform.positionsMayTie === true ? position >= cursor : position > cursor);
   const report: PollReport = { delivered: 0, failed: 0, errors: [], watches: 0 };
   const pruned = updateState(env, platform, (state) => {
     const before = state.watches.length;
@@ -358,7 +360,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   // Only the sending identity counts as "us": with --as user, the bot of the same app answering is a real reply.
   const skip = (m: Message, watchIds: ReadonlySet<string>, as: Identity) =>
     m.deleted === true || m.msg_type === "system" || typeof m.message_id !== "string" || watchIds.has(m.message_id) ||
-    (m.sender?.id !== undefined && m.sender.id === deps.selfIds[as]);
+    (m.sender?.id !== undefined && ([] as Array<string | undefined>).concat(deps.selfIds[as]).includes(m.sender.id));
   const watchIds = new Set(snapshot.watches.map((w) => w.id));
 
   // 2. Main chat streams, one listing per (identity, chat).
@@ -382,7 +384,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     const partial = parsed.value.hasMore;
     const lastRead = Math.max(...listed.map(messageTime).filter((t): t is number => t !== null), 0);
     const messages = listed
-      .filter((m) => (num(m.message_position) ?? -Infinity) > cursor)
+      .filter((m) => after(num(m.message_position) ?? -Infinity, cursor))
       .sort((a, b) => num(a.message_position)! - num(b.message_position)!);
     let reached = cursor;
     let complete = !partial || lastRead > 0;
@@ -409,7 +411,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     if (!parsed.ok) { await authFailure(parsed.error); continue; }
     const cursor = readState(env, platform).threads[thread] ?? -1;
     const messages = parsed.value
-      .filter((m) => (num(m.thread_message_position) ?? -1) > cursor)
+      .filter((m) => after(num(m.thread_message_position) ?? -1, cursor))
       .sort((a, b) => num(a.thread_message_position)! - num(b.thread_message_position)!);
     let reached = cursor;
     for (const m of messages) {
