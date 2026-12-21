@@ -3,6 +3,7 @@
 // Started from a shell, the poller is a child of whatever terminal or agent session ran `shikigami lark …` and can
 // go down with it (a tool shell's process group, a closed terminal). A --keep membership has to outlive that:
 // once the login item exists, (re)starts go through the service manager so the poller belongs to it.
+import { basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import type { AutostartPlan } from "./lan-autostart.ts";
 
@@ -40,7 +41,7 @@ function printedArguments(print: string): string[] | null {
   return block === undefined ? null : block.split("\n").map((l) => l.trim()).filter((l) => l !== "");
 }
 
-export const LARK_SERVICE_LABEL = "com.leeguooooo.shikigami.lark";
+
 /** bootstrap attempts after a bootout, 500 ms apart: 20 s, four times launchd's exit timeout. */
 export const BOOTSTRAP_TRIES = 40;
 
@@ -49,7 +50,10 @@ export function pollerService(plan: AutostartPlan, platform: NodeJS.Platform, ui
   if (plan.kind !== "file") return null;
   if (platform === "darwin") {
     const domain = "gui/" + String(uid);
-    const target = domain + "/" + LARK_SERVICE_LABEL;
+    // autostartPlan names the plist after the platform-specific launchd label.
+    const label = basename(plan.path, ".plist");
+    if (!/^com\.leeguooooo\.shikigami\.[a-z0-9_-]+$/.test(label)) return null;
+    const target = domain + "/" + label;
     return {
       pid: () => {
         const r = exec("launchctl", ["print", target]);

@@ -198,3 +198,20 @@ test("launchd PATH reaches ocs while keeping poller identity separate from the c
   expect(env.OCS_NAME).toBe("lark");
   expect(env.OCS_HOME).toBe("/state");
 });
+
+test("launchd status and restarts are scoped to each platform's own label", async () => {
+  const { platformAutostartPlan } = await import("../src/wake-cli.ts");
+  for (const id of ["lark", "dingtalk", "wechat"]) {
+    const plan = platformAutostartPlan(id, {}, "darwin", "/Users/test");
+    if (plan?.kind !== "file") throw Error("Missing service");
+    const target = "gui/501/com.leeguooooo.shikigami." + id;
+    const commands: string[][] = [];
+    const svc = pollerService(plan, "darwin", 501, (_, args) => {
+      commands.push(args);
+      return { status: 0, stdout: printed(plistArguments(plan.content)) };
+    })!;
+    expect(svc.pid()).toBe(4242);
+    expect(await svc.start()).toBe(true);
+    expect(commands).toEqual([["print", target], ["print", target], ["kickstart", "-k", target]]);
+  }
+});
