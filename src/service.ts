@@ -1,6 +1,4 @@
 import { marked, unmark } from "./task-commands.ts";
-import { exportComment } from "./comment-images.ts";
-import { reference, sourceText, images, transfer } from "./source.ts";
 import { Engine } from "./engine.ts";
 import {
   allowed,
@@ -12,12 +10,13 @@ import {
   answerScope,
   questionProject,
 } from "./policy.ts";
-import { invoke, TaskNotFound } from "./lark-user.ts";
+import { invoke } from "./invoke.ts";
+import { TaskNotFound } from "./platforms/types.ts";
 
 export class Service extends Engine {
   private lookup(id: string): any {
     try {
-      return this.api.task(id);
+      return this.api.getTask(id);
     } catch (error) {
       if (!(error instanceof TaskNotFound)) throw error;
       if (this.task(id)?.state !== "cancelled" && this.task(id)) {
@@ -27,7 +26,7 @@ export class Service extends Engine {
             "update outbox set state='obsolete' where task=? and state='pending'",
             id,
           );
-          this.audit(id, "unavailable", "1470404");
+          this.audit(id, "unavailable", error.code);
           this.notify(
             id,
             "Dispatch stopped for unavailable task " + id,
@@ -44,7 +43,7 @@ export class Service extends Engine {
       shadow = this.cfg.shadow !== false;
     const list = shadow
       ? (this.cfg.testTasks ?? []).map((id) => this.lookup(id))
-      : this.api.list("items", "task", "tasks", "list", "--page-size", "100");
+      : this.api.listTasks();
     const seen = new Set<string>();
     for (const t of list) {
       if (!eligible(t, this.cfg) && !this.task(t.guid)) continue;
@@ -62,17 +61,7 @@ export class Service extends Engine {
         this.observe(this.lookup(t.id));
       if (this.task(t.id)?.state === "cancelled" || now - t.updated > 30 * day)
         continue;
-      for (const c of this.api.list(
-        "items",
-        "task",
-        "comments",
-        "list",
-        "--resource-id",
-        t.id,
-        "--direction",
-        "asc",
-      ))
-        this.comment(t.id, c);
+      for (const c of this.api.listComments(t.id)) this.comment(t.id, c);
       this.exec(
         "update tasks set poll=? where id=?",
         now + (now - t.updated > 3 * day ? 900000 : 20000),
@@ -82,18 +71,7 @@ export class Service extends Engine {
     for (const g of this.cfg.groups ?? []) {
       const key = "cursor:" + g.id;
       const start = this.get(key) ?? new Date(g.since).toISOString();
-      for (const m of this.api.list(
-        "messages",
-        "im",
-        "+chat-messages-list",
-        "--chat-id",
-        g.id,
-        "--start",
-        start,
-        "--order",
-        "asc",
-        "--no-reactions",
-      )) {
+      for (const m of this.api.listChat(g.id, start) as Iterable<any>) {
         if (
           m.deleted ||
           !m.message_id ||
@@ -156,7 +134,11 @@ export class Service extends Engine {
         continue;
       }
       const p = JSON.parse(a.body);
-      if (!this.cfg.executor || !actionValid(p.action)) continue;
+      if (
+        !this.cfg.executor ||
+        !actionValid(p.action, (c) => this.api.isChatId(c))
+      )
+        continue;
       const current = this.lookup(a.task);
       if (
         !eligible(current, this.cfg) ||
@@ -228,16 +210,7 @@ export class Service extends Engine {
             const tag = "[Shikigami" + suffix;
             if (
               !x.retry ||
-              ![
-                ...this.api.list(
-                  "items",
-                  "task",
-                  "comments",
-                  "list",
-                  "--resource-id",
-                  x.task,
-                ),
-              ].some(
+              ![...this.api.listComments(x.task)].some(
                 (c) =>
                   c.creator?.id === this.cfg.owner &&
                   (c.content?.startsWith(tag) ||
@@ -248,58 +221,50 @@ export class Service extends Engine {
             break;
           }
           case "complete":
-            this.api.call("task", "+complete", "--task-id", x.task);
+            this.api.complete(x.task);
             break;
           case "create": {
             const m = JSON.parse(x.body);
             const group = this.cfg.groups?.find((g) => g.id === m.chat_id);
             if (!group) throw Error("Conversation removed");
-            const ref = reference(this.api, m);
+            const ref: any = this.api.quoted(m);
             const description = JSON.stringify({
               source: m.message_app_link,
-              message: sourceText(m.content),
+              message: this.api.messageText(m.content),
               author: m.sender.id,
-              quoted: sourceText(ref?.content),
+              quoted: this.api.messageText(ref?.content),
             });
-            const created = this.api.call(
-              "task",
-              "+create",
-              "--summary",
-              m.content.slice(0, 200),
-              "--description",
+            const created = this.api.createTask({
+              summary: m.content.slice(0, 200),
               description,
-              "--assignee",
-              this.cfg.agentId ?? this.cfg.owner,
-              ...(this.cfg.agentId ? ["--follower", this.cfg.owner] : []),
-              "--idempotency-key",
-              hash(x.id).slice(0, 32),
-            );
+              assignee: this.cfg.agentId ?? this.cfg.owner,
+              ...(this.cfg.agentId ? { follower: this.cfg.owner } : {}),
+              key: hash(x.id).slice(0, 32),
+            });
             if (!group.external) {
               const followers = [
                 ...new Set(
                   [m.sender.id, ref?.sender?.id].filter(
-                    (v) => /^ou_[a-zA-Z0-9]+$/.test(v) && v !== this.cfg.owner,
+                    (v) =>
+                      typeof v === "string" &&
+                      this.api.isUserId(v) &&
+                      v !== this.cfg.owner,
                   ),
                 ),
               ];
               if (followers.length)
-                this.api.call(
-                  "task",
-                  "+followers",
-                  "--add",
-                  followers.join(","),
-                  "--task-id",
+                this.api.addFollowers(
                   created.guid,
-                  "--idempotency-key",
+                  followers,
                   hash(x.id + "members").slice(0, 32),
                 );
             }
-            const t = this.api.task(created.guid);
+            const t: any = this.api.getTask(created.guid);
             this.observe(t, m.chat_id);
             const row = this.task(t.guid);
             if (row) {
               for (const message of [m, ref].filter(Boolean))
-                for (const key of images(message.content)) {
+                for (const key of this.api.images(message.content)) {
                   this.notify(
                     t.guid,
                     JSON.stringify({ key, msg: message.message_id }),
@@ -342,12 +307,16 @@ export class Service extends Engine {
           case "comment-image": {
             if (!this.cfg.browser || !task || task.state === "cancelled")
               throw Error("No browser");
-            exportComment(this.api, x.task, x.body, this.cfg.browser);
+            if (!this.api.exportCommentImages)
+              throw Error("Comment images unsupported");
+            this.api.exportCommentImages(x.task, x.body, this.cfg.browser);
             break;
           }
           case "attachment": {
             const { msg, key } = JSON.parse(x.body);
-            transfer(this.api, x.task, msg, key);
+            if (!this.api.transferImage)
+              throw Error("Attachments unsupported");
+            this.api.transferImage(x.task, msg, key);
             break;
           }
           case "answer": {
@@ -356,14 +325,9 @@ export class Service extends Engine {
               !answerScope(this.cfg, task.chat, task.actor, task.project)
             )
               throw Error("Question scope revoked");
-            this.api.call(
-              "im",
-              "+messages-send",
-              "--chat-id",
-              task.chat,
-              "--text",
+            this.api.sendText(
+              { chat: task.chat },
               x.body,
-              "--idempotency-key",
               hash(x.id).slice(0, 32),
             );
             break;
@@ -377,15 +341,11 @@ export class Service extends Engine {
               )
             )
               throw Error("group unavailable");
-            this.api.call(
-              "im",
-              "+messages-send",
-              ...(x.kind === "private"
-                ? ["--user-id", this.cfg.owner]
-                : ["--chat-id", task!.chat]),
-              "--text",
+            this.api.sendText(
+              x.kind === "private"
+                ? { user: this.cfg.owner }
+                : { chat: task!.chat },
               x.body,
-              "--idempotency-key",
               hash(x.id).slice(0, 32),
             );
             break;

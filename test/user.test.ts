@@ -1,8 +1,8 @@
 import { test, expect } from "bun:test";
 import { Service } from "../src/service.ts";
-import { User } from "../src/lark-user.ts";
+import { User } from "../src/platforms/lark/tasks.ts";
 import { snapshot } from "../src/policy.ts";
-import { sourceText, reference, images } from "../src/source.ts";
+import { sourceText, reference, images } from "../src/platforms/lark/source.ts";
 const cfg = {
   owner: "owner",
   rules: [{ match: "repo", project: "/repo" }],
@@ -239,7 +239,7 @@ test("group answers require project permission for the speaker and the group and
   ).toBeFalse();
 });
 
-import { exportComment } from "../src/comment-images.ts";
+import { exportComment } from "../src/platforms/lark/comment-images.ts";
 test("user-side comment image upload is scoped to a matching task, cleans up and never guesses between comments", () => {
   const { api } = harness();
   api.comments = [
@@ -283,7 +283,7 @@ test("user-side comment image upload is scoped to a matching task, cleans up and
   ]);
   expect(calls.at(-1)).toBe("done");
 });
-import { TaskNotFound } from "../src/lark-user.ts";
+import { TaskNotFound } from "../src/platforms/types.ts";
 test("unavailable tasks do not block other work or trigger replays, connection loss is not deletion", () => {
   const { s, api, start } = harness();
   const old = { ...task, guid: "missing" };

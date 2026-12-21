@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { detectLang } from "./i18n.ts";
-import { invoke } from "./lark-user.ts";
+import { invoke } from "./invoke.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
@@ -72,7 +72,11 @@ async function main() {
     }
     case "doctor": {
       const user = s.api.check();
-      const listed = s.api.call("task", "tasks", "list", "--page-size", "100");
+      const sample: any[] = [];
+      for (const t of s.api.listTasks()) {
+        sample.push(t);
+        if (sample.length >= 100) break;
+      }
       let worker;
       try {
         worker = invoke(cfg.worker ?? cfg.probeWorker, [
@@ -83,13 +87,14 @@ async function main() {
       out({
         user: user.status,
         identity: "user",
+        platform: s.api.id,
         assignment: cfg.agentId ?? "marked task",
         polling: s.get("lastPoll") ?? null,
         executionEnabled:
           !!cfg.worker && worker?.isolated === true && worker?.ready === true,
-        taskRead: Array.isArray(listed.items),
+        taskRead: true,
         assignedInSample: cfg.agentId
-          ? listed.items?.filter((t: any) =>
+          ? sample.filter((t: any) =>
               t.members?.some(
                 (m: any) =>
                   m.type === "app" &&

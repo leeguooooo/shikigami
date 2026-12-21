@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { User, TaskNotFound } from "../src/lark-user.ts";
+import { User } from "../src/platforms/lark/tasks.ts";
+import { TaskNotFound } from "../src/platforms/types.ts";
 import {
   describeTask,
   groupHistory,

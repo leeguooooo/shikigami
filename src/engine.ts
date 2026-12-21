@@ -1,6 +1,4 @@
 import { commandText } from "./task-commands.ts";
-import { hasImage } from "./comment-images.ts";
-import { images } from "./source.ts";
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -14,7 +12,9 @@ import {
   verdict,
   type Config,
 } from "./policy.ts";
-import { invoke, User } from "./lark-user.ts";
+import { invoke } from "./invoke.ts";
+import { createTaskPlatform, platformId } from "./platforms/index.ts";
+import type { TaskPlatform } from "./platforms/types.ts";
 
 type Row = Record<string, any>;
 const json = JSON.stringify;
@@ -23,7 +23,7 @@ export class Engine {
   constructor(
     path: string,
     public cfg: Config,
-    public api = new User(cfg),
+    public api: TaskPlatform = createTaskPlatform(cfg),
   ) {
     this.db = new Database(path, { create: true });
     this.db
@@ -45,8 +45,15 @@ export class Engine {
       "insert or ignore into control(k,v) values('owner',?)",
       cfg.owner,
     );
+    // Ids in this database belong to one platform; a home made before the choice existed is Lark's.
+    this.exec(
+      "insert or ignore into control(k,v) values('platform',?)",
+      platformId(cfg),
+    );
     if (this.get("mode") !== mode || this.get("owner") !== cfg.owner)
       throw Error("Use a separate SHIKIGAMI_HOME for each account and mode");
+    if (this.get("platform") !== platformId(cfg))
+      throw Error("Use a separate SHIKIGAMI_HOME for each platform");
   }
   one(sql: string, ...args: any[]) {
     return this.db.query(sql).get(...args) as Row | null;
@@ -185,19 +192,18 @@ export class Engine {
       const t = this.task(id);
       if (!t) return;
       if (
-        hasImage(c.content) &&
+        this.api.commentHasImage(c.content) &&
         this.cfg.browser &&
         c.creator.type === "user" &&
         c.creator.id === this.cfg.owner
       ) {
         this.notify(id, c.id, "comment-image", "comment-image:" + c.id);
-      } else if (hasImage(c.content) || images(c.content).length) {
-        this.audit(id, "comment-images", json(images(c.content)));
-        this.notify(
-          id,
-          "Please attach the comment image to the task for review.",
-          "private",
-        );
+      } else if (
+        this.api.commentHasImage(c.content) ||
+        this.api.images(c.content).length
+      ) {
+        this.audit(id, "comment-images", json(this.api.images(c.content)));
+        this.notify(id, "Please attach the comment image to the task for review.", "private");
       }
       if (c.creator.type !== "user" || c.creator.id !== this.cfg.owner) {
         this.notify(id, "A colleague commented on task " + id, "private");
@@ -330,7 +336,7 @@ export class Engine {
         hash(body).slice(0, 32) !== id ||
         this.get("paused") === "1" ||
         this.cfg.shadow !== false ||
-        !actionValid(JSON.parse(body).action)
+        !actionValid(JSON.parse(body).action, (c) => this.api.isChatId(c))
       )
         return false;
       this.exec("update approvals set used=1 where id=?", id);
@@ -572,7 +578,11 @@ export class Engine {
         } catch {}
         let state =
           result.state === "ended" && data?.kind === r.op
-            ? verdict(result.reply, (kind, e) => this.verify(t, kind, e))
+            ? verdict(
+                result.reply,
+                (kind, e) => this.verify(t, kind, e),
+                (c) => this.api.isChatId(c),
+              )
             : "blocked";
         if (t.id.startsWith("question:")) {
           if (
