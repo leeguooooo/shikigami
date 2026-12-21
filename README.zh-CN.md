@@ -1,0 +1,96 @@
+<p align="center">
+  <img src="docs/assets/handoff.png" width="100%" alt="从朝阳到星夜，一根红线连接手中的纸飞机与式神狐狸">
+</p>
+
+<h1 align="center">
+  <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
+</h1>
+
+<p align="center"><strong>你离开，工作继续。你回来，随时接手。</strong></p>
+<p align="center">
+  <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
+  <a href="https://bun.sh/"><img src="https://img.shields.io/badge/runtime-Bun-F3AE54" alt="Bun"></a>
+  <a href="docs/configuration.zh-CN.md"><img src="https://img.shields.io/badge/status-preview-B83A30" alt="开发预览"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · 简体中文 &nbsp; | &nbsp;
+  <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
+</p>
+
+式神是运行在你电脑上的 AI 工作分身。它用你已登录的飞书或 Lark 账号跟进消息和任务，通过 [OCS](https://github.com/leeguooooo/open-cross-session) 调度开发会话。你可以让任务在后台跑，也可以打开 Rex 查看进度、暂停或继续，同一轮工作无需重新启动。
+
+> [!NOTE]
+> **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
+
+## 一次交接
+
+下班前，你让式神排查一个登录问题。回到电脑前，你想知道它查到了哪里。
+
+| 时机 | 你可以做什么 | 式神保留什么 |
+| --- | --- | --- |
+| 离开前 | 在任务评论中确认本次查询 | 任务内容、项目和授权范围 |
+| 任务运行中 | 在终端查看 `runs`，用 `attend` 接入 Rex | 同一个运行 ID、进程和工作目录 |
+| 暂时离开 | 用 `background` 关掉值守窗口 | 原进程继续执行 |
+| 回来后 | 查看任务评论、证据和待确认项 | 已有结果和后续问题，供下一轮继续 |
+
+```sh
+shikigami runs
+shikigami attend "$RUN_ID"
+shikigami background "$RUN_ID"
+```
+
+把 `RUN_ID` 设为 `runs` 输出中的活动轮次 ID。Rex 控制台支持查看、暂停、恢复和取消。涉及宿主权限的提示仍需本人处理。
+
+## 快速开始
+
+需要 [Bun](https://bun.sh/)。首个二进制版本发布前，从源码运行即可。以下命令不需要飞书登录，也不会发送消息。
+
+```sh
+git clone https://github.com/leeguooooo/shikigami.git
+cd shikigami
+bun install --frozen-lockfile --ignore-scripts
+bun src/cli.ts help
+```
+
+接下来按你的用途选择入口。
+
+| 我想…… | 从这里开始 |
+| --- | --- |
+| 用一条自己的飞书任务验证轮询 | [配置影子模式](docs/configuration.zh-CN.md#先验证读取) |
+| 等同事回复后唤醒原来的开发会话 | [消息跟进](docs/lark.md) |
+| 在支持群里处理提及和回复 | [群协作](docs/party.md) |
+| 查看当前授权范围、接入模型 | [执行边界](docs/configuration.zh-CN.md#执行边界) |
+
+<details>
+<summary>通过 GitHub Release 安装</summary>
+
+发布后，在已克隆的仓库根目录执行 `sh install.sh`。安装器从 [Releases](https://github.com/leeguooooo/shikigami/releases) 下载对应架构的文件，校验 SHA-256，并在没有同名命令时创建 `shiki` 别名。
+
+</details>
+
+## 工作原理
+
+- **飞书负责交互。** [lark-cli](https://github.com/larksuite/cli) 使用当前账号的用户授权。默认无需注册新的飞书应用。
+- **式神负责交接。** 本地 SQLite 记录事件、授权、轮次、待发通知和审计日志。服务重启后按运行 ID 核对进度，无法确认的轮次保留现场。
+- **OCS 负责执行。** 通过命令行接入 Codex、Claude Code 或 Pi。执行端需支持托管轮次，可用 `ocs capabilities` 检查。仓库自带的隔离执行脚本面向 macOS。
+
+## 控制与安全
+
+| 命令 | 用途 |
+| --- | --- |
+| `shikigami doctor` | 检查账号、任务读取权限和执行环境 |
+| `shikigami status` | 查看服务、队列、运行中的任务与熔断状态 |
+| `shikigami pause` / `resume` | 暂停或恢复新任务派发 |
+| `shikigami cancel <run-id>` | 取消指定轮次 |
+| `shikigami stop-all` | 暂停派发并逐一核对活动进程 |
+
+> [!IMPORTANT]
+> 飞书消息以你的身份发出。手动发送命令会真实发送，即使任务服务正在影子模式运行。自动流程中的外部发送和生产操作需要单独批准。急停返回的 `unverified` 非空时，仍有进程需要核对。
+
+## 参与项目
+
+欢迎提交 [Issue](https://github.com/leeguooooo/shikigami/issues) 或 Pull Request。请先阅读[贡献指南](CONTRIBUTING.zh-CN.md)。报告问题前，请移除会话内容、账号标识和凭据。
+
+消息跟进与群协作源自 [Open Cross Session](https://github.com/leeguooooo/open-cross-session)。本项目采用 [MIT 许可证](LICENSE)。
