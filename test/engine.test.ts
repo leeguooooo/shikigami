@@ -262,3 +262,40 @@ test("shadow and user states are isolated, self-test is an explicit exception on
   expect(() => new Service(file, cfg)).toThrow();
   expect(() => new Service(file, { ...shadow, owner: "other" })).toThrow();
 });
+
+test("stop-all records every cancellation before contacting OCS and retries unverified stops after restart", () => {
+  const path = tempDir("shiki-stop-") + "/state";
+  const s = create(path);
+  s.comment("T", start());
+  const first = s.claim()!;
+  const other = { ...t, guid: "T2" };
+  s.observe(other);
+  s.comment(other.guid, start(other));
+  const second = s.claim()!;
+  s.worker = (cmd, id) => {
+    expect(s.get("paused")).toBe("1");
+    expect(
+      s.one(
+        "select count(*) n from runs where state='cancelling' and ended is null",
+      )!.n,
+    ).toBe(2);
+    expect(cmd).toBe("cancel");
+    if (id === first.id) throw Error("disconnected");
+    return { id, state: "cancelled", residual: true };
+  };
+  expect(s.requestCancellation().sort()).toEqual([first.id, second.id].sort());
+  s.db.close();
+  const restarted = create(path);
+  const commands: string[] = [];
+  restarted.worker = (cmd, id) => {
+    commands.push(cmd);
+    return { id, state: "cancelled", residual: false };
+  };
+  restarted.reconcile();
+  expect(commands).toEqual(["cancel", "cancel"]);
+  expect(
+    restarted.one("select count(*) n from runs where ended is null")!.n,
+  ).toBe(0);
+  expect(restarted.get("paused")).toBe("1");
+  restarted.db.close();
+});

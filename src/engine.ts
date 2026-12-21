@@ -28,6 +28,7 @@ export class Engine {
     this.db
       .exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
   CREATE TABLE IF NOT EXISTS control(k TEXT PRIMARY KEY,v TEXT);
+  CREATE TABLE IF NOT EXISTS service_history(id TEXT PRIMARY KEY,pid INTEGER,mode TEXT,started INTEGER,ended INTEGER,reason TEXT);
   CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,payload TEXT,state TEXT DEFAULT 'received');
   CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,body TEXT,digest TEXT,project TEXT,actor TEXT,state TEXT,updated INTEGER,poll INTEGER DEFAULT 0,chat TEXT,op TEXT,progress TEXT);
   CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,task TEXT,digest TEXT,state TEXT,started INTEGER,ended INTEGER,result TEXT,op TEXT,resource TEXT,attempt INTEGER,request TEXT);
@@ -433,7 +434,7 @@ export class Engine {
   uncertain(id: string, task: string) {
     if (
       this.exec(
-        "update runs set state='unknown' where id=? and state!='unknown' and ended is null",
+        "update runs set state='unknown' where id=? and state not in ('unknown','cancelling') and ended is null",
         id,
       ).changes
     ) {
@@ -460,8 +461,29 @@ export class Engine {
       this.notify("", "一分钟内异常启动超过三次，已暂停。", "private");
     }
   }
-  reconcile() {
+  requestCancellation(id?: string) {
+    const ids = this.atomic(() => {
+      if (id === undefined) this.set("paused", "1");
+      const runs = this.all(
+        "select id,task from runs where ended is null",
+      ).filter((r) => id === undefined || r.id === id);
+      if (id !== undefined && !runs.length) throw Error("No active run");
+      for (const r of runs) this.stop(r.task);
+      this.audit(
+        "",
+        id === undefined ? "stop-all" : "cancel",
+        json(runs.map((r) => r.id)),
+      );
+      return new Set<string>(runs.map((r) => r.id));
+    });
+    this.reconcile(ids);
+    return [...ids].filter((run) =>
+      this.one("select 1 from runs where ended is null and id=?", run),
+    );
+  }
+  reconcile(only?: Set<string>) {
     for (const r of this.all("select * from runs where ended is null")) {
+      if (only && !only.has(r.id)) continue;
       let result;
       try {
         result = this.worker(

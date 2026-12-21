@@ -41,7 +41,9 @@ export function invoke(bin: string, args: string[], input?: string) {
   return JSON.parse(r.stdout);
 }
 export class User {
-  constructor(public config: Config) {
+  constructor(public config: Config) {}
+  check() {
+    const config = this.config;
     if (!isAbsolute(config.lark))
       throw Error("Use absolute upstream lark-cli path");
     const fd = openSync(config.lark, "r"),
@@ -53,8 +55,6 @@ export class User {
     }
     if (head.toString().includes("lark-cli-ext"))
       throw Error("Cannot use external fallback shim");
-  }
-  check() {
     const user = invoke(this.config.lark, ["auth", "status", "--json"])
       .identities?.user;
     if (

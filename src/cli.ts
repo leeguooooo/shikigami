@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { detectLang } from "./i18n.ts";
 import { invoke } from "./lark-user.ts";
 import { Service } from "./service.ts";
-import { acquireLock } from "./store.ts";
+import { beginService, resumeService, serviceStatus } from "./lease.ts";
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
@@ -45,13 +45,15 @@ async function main() {
   const home = process.env.SHIKIGAMI_HOME ?? join(homedir(), ".shikigami");
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8"));
-  if (cfg.projectRules)
+  const needsRouting = ["doctor", "serve", "once"].includes(cmd);
+  if (needsRouting && cfg.projectRules)
     cfg.rules = JSON.parse(readFileSync(cfg.projectRules, "utf8")).rules;
   if (
     !cfg.owner ||
-    !Array.isArray(cfg.rules) ||
-    !Number.isInteger(cfg.limit ?? 3) ||
-    (cfg.limit ?? 3) < 1
+    (needsRouting &&
+      (!Array.isArray(cfg.rules) ||
+        !Number.isInteger(cfg.limit ?? 3) ||
+        (cfg.limit ?? 3) < 1))
   )
     throw Error("Invalid configuration");
   const s = new Service(join(home, "state.sqlite"), cfg);
@@ -102,6 +104,7 @@ async function main() {
     }
     case "status":
       out({
+        service: serviceStatus(s, home),
         paused: s.get("paused") === "1",
         fuse: s.get("fuse") === "1",
         lastPoll: s.get("lastPoll"),
@@ -140,8 +143,7 @@ async function main() {
       s.set("paused", "1");
       break;
     case "resume":
-      s.set("paused", "0");
-      s.set("fuse", "0");
+      resumeService(s);
       break;
     case "attend":
     case "background":
@@ -154,27 +156,29 @@ async function main() {
       break;
     case "cancel":
     case "stop-all": {
-      if (cmd === "stop-all") s.set("paused", "1");
-      const runs = s
-        .all("select * from runs where ended is null")
-        .filter((r) => cmd === "stop-all" || r.id === args[0]);
-      if (cmd === "cancel" && !runs.length) throw Error("No active run");
-      for (const r of runs) s.atomic(() => s.stop(r.task));
-      s.reconcile();
-      const pending = runs
-        .filter((r) =>
-          s.one("select 1 from runs where ended is null and id=?", r.id),
-        )
-        .map((r) => r.id);
+      if (cmd === "cancel" && !args[0]) throw Error("Missing run id");
+      const pending = s.requestCancellation(
+        cmd === "stop-all" ? undefined : args[0],
+      );
       out({ unverified: pending });
       if (pending.length) process.exitCode = 2;
       break;
     }
     case "serve":
     case "once": {
-      const release = acquireLock(join(home, "service.lock"), {
-        OCS_LOCK_TIMEOUT_MS: "200",
-      });
+      const lease = beginService(s, home, cmd);
+      if (lease.kind !== "running") {
+        out({ service: lease.kind });
+        if (cmd === "once") process.exitCode = 2;
+        break;
+      }
+      let reason: "failed" | "completed" | "SIGTERM" | "SIGINT" = "failed";
+      const stop = (signal: "SIGTERM" | "SIGINT") => {
+        lease.finish(signal);
+        process.exit(0);
+      };
+      process.once("SIGTERM", stop);
+      process.once("SIGINT", stop);
       try {
         s.exec(
           "update outbox set state=case when kind in ('attachment','attend','comment-image') then 'blocked' else 'pending' end,retry=retry+1 where state='sending'",
@@ -190,8 +194,11 @@ async function main() {
           if (cmd === "once") break;
           await Bun.sleep(20000);
         } while (true);
+        reason = "completed";
       } finally {
-        release();
+        process.off("SIGTERM", stop);
+        process.off("SIGINT", stop);
+        lease.finish(reason);
       }
       break;
     }
