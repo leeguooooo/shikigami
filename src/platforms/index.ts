@@ -7,8 +7,9 @@ import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
 import { DINGTALK_CHAT, DINGTALK_CHAT_RE } from "./dingtalk/chat.ts";
 import { DingTalkTasks } from "./dingtalk/tasks.ts";
 import { WECHAT_CHAT } from "./wechat/chat.ts";
+import { SLACK_CHAT } from "./slack/chat.ts";
 
-export type PlatformId = "lark" | "dingtalk" | "wechat";
+export type PlatformId = "lark" | "dingtalk" | "wechat" | "slack";
 
 /** `platform` in config.json; Lark when absent (configurations written before there was a choice). */
 export function platformId(cfg: Pick<Config, "platform">): string {
@@ -33,7 +34,7 @@ export function isChatIdOf(platform: string, id: string): boolean {
 }
 
 const chatPlatforms: Record<string, ChatPlatform> = {};
-const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT, wechat: WECHAT_CHAT });
+const builtIn = (): Record<string, ChatPlatform> => ({ lark: LARK_CHAT, dingtalk: DINGTALK_CHAT, wechat: WECHAT_CHAT, slack: SLACK_CHAT });
 
 export function registerChatPlatform(platform: ChatPlatform) {
   chatPlatforms[platform.id] = platform;
@@ -68,6 +69,10 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
   wechat: async () => {
     const m = await import("./wechat/cli.ts");
     return { spec: m.WECHAT_SPEC, run: m.cmdWechat };
+  },
+  slack: async () => {
+    const m = await import("./slack/cli.ts");
+    return { spec: m.SLACK_SPEC, run: m.cmdSlack };
   },
 };
 

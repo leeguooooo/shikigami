@@ -2,19 +2,19 @@
 
 [Home](../README.md) · [简体中文](platforms.zh-CN.md) · [Configuration](configuration.md)
 
-Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you. Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
+Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (Slack has none: its adapter calls the Web API with your own user token). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
 
-| | Lark | DingTalk | WeChat |
-| --- | --- | --- | --- |
-| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) |
-| Tasks (`serve`, `once`) | yes | yes, from todos | no |
-| Group questions (`groups`) | yes | yes | no |
-| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` |
-| Thread replies | yes | yes | no |
-| Hand-off reaction | yes | no | no |
-| Agent party | yes | no | no |
-| Images to task attachments | yes | no | no |
-| Checked on a real account | yes | no | output shape only |
+| | Lark | DingTalk | WeChat | Slack |
+| --- | --- | --- | --- | --- |
+| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token |
+| Tasks (`serve`, `once`) | yes | yes, from todos | no | no |
+| Group questions (`groups`) | yes | yes | no | no |
+| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` |
+| Thread replies | yes | yes | no | yes |
+| Hand-off reaction | yes | no | no | no |
+| Agent party | yes | no | no | no |
+| Images to task attachments | yes | no | no | no |
+| Checked on a real account | yes | no | send, and a chat-wide wake | no |
 
 ## Message wake
 
@@ -23,6 +23,7 @@ The commands are the same on every chat platform. Send through Shikigami and the
 ```sh
 shikigami dingtalk send -- --group cidXXXX --text "Can you check the build?" --yes
 shikigami wechat send -- --recipient "Alice" --text "Can you check the build?"
+shikigami slack send -- --channel C0123ABCD --text "Can you check the build?"
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -49,6 +50,21 @@ WeChat has no tasks, so it is wake only. wechat-use reads the local WeChat datab
 - `wechat-use send` reports no message id. Shikigami looks the message up afterwards with `sent --in` and the chat history, matching on the text. If it cannot find it, the send still happened but nothing is watched.
 - A reply counts when it quotes your message. `--wide` takes every message in the chat.
 - There is no `reply` and no `watch` by id: history is read per chat.
+
+## Slack
+
+Slack is wake only, and it speaks as you: the adapter uses a user token, so your messages are yours and replies to them wake your session.
+
+1. Create an app at <https://api.slack.com/apps> ("From scratch") in your own workspace and do not distribute it. Since May 2025, apps distributed outside the Slack Marketplace may read channel history only once a minute; internal apps keep the normal limits.
+2. Under **User Token Scopes** add `channels:history`, `groups:history`, `im:history`, `mpim:history`, `channels:read`, `groups:read`, `im:read`, `mpim:read`, `users:read` (names in the wake note), `chat:write` and `im:write`, then install the app to the workspace (an admin may have to approve it).
+3. Save the User OAuth Token (`xoxp-…`) where only you can read it: `mkdir -p ~/.config/shikigami && (umask 077; pbpaste > ~/.config/shikigami/slack-token)`. `OCS_SLACK_TOKEN_FILE` points elsewhere. The token is read from that file on every call and never passed on the command line.
+
+- A chat is a channel id (`C…`, `G…`, `D…`); a message id is `<channel>/<ts>`, because a ts is unique only within its channel.
+- `send -- --channel <id> --text …` posts to a channel; `--user <U…>` opens a direct message. `reply -- --reply-to <channel>/<ts> --text …` answers in that message's thread. Everything after `--` is read by Shikigami, not passed to another tool, and unknown flags are refused.
+- People answer in threads, and thread replies never show up in the channel history, so the poller reads the thread of every watched message. In a direct message every later message counts; `--wide` takes every message in the channel.
+- A post that times out may have gone through: it is reported as unknown and never sent again.
+
+This adapter follows the Slack Web API reference. The maintainers have not run it against a real workspace; verifying and improving it is left to Slack users. Pull requests are welcome: say which steps you ran on a real account (see [Contributing](../CONTRIBUTING.md)).
 
 ## Adding a platform
 

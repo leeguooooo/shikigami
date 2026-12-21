@@ -51,7 +51,7 @@ Lark is the default. To take tasks from DingTalk todos instead, set `platform` a
 
 | Setting | Behavior |
 | --- | --- |
-| `platform` | `lark` (default) or `dingtalk`. WeChat has no tasks, so it is wake-only and never a value here. |
+| `platform` | `lark` (default) or `dingtalk`. WeChat and Slack have no tasks, so they are wake-only and never a value here. |
 | `dws` | Absolute path of the DingTalk CLI. `OCS_DWS_CLI` overrides it. |
 
 The database remembers its platform. Starting the same `SHIKIGAMI_HOME` with a different `platform` stops with an error, because task ids from one platform mean nothing on another. Use one `SHIKIGAMI_HOME` per platform, as you already do per account and mode. What differs on DingTalk is listed in [Platforms](platforms.md#dingtalk).
