@@ -1,11 +1,13 @@
-// Slack through the chat contract. The fake answers like the Slack Web API (conversations.history newest first,
-// conversations.replies root first), with made-up ids and text.
+// Slack through the chat contract. The fake follows the Slack Web API reference, not a real workspace:
+// conversations.history newest first and top-level only; conversations.replies takes the ts of the root or of any
+// reply and always returns the root first. Ids and text are made up.
 import { expect, test } from "bun:test";
 import { runChatContract } from "./chat-contract";
 import { SLACK_CHAT, slackRunner, toSlackMessage, tsPosition } from "../../src/platforms/slack/chat.ts";
 import { send, sendFlags } from "../../src/platforms/slack/cli.ts";
 import type { CliResult, CliRun } from "../../src/platforms/types.ts";
 import { autoCleanupTempDirs, tempDir } from "../tmp";
+import { pollOnce, registerWatch, type PollDeps } from "../../src/wake.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -28,6 +30,14 @@ const replies: Raw[] = [
 const param = (args: readonly string[], key: string) => args.find((a) => a.startsWith(key + "="))?.slice(key.length + 1);
 const ok = (value: Record<string, unknown>): CliResult => ({ code: 0, stdout: JSON.stringify({ ok: true, ...value }), stderr: "" });
 
+const DM = "D0FAKEDM01";
+const dmHistory: Raw[] = [
+  { type: "message", user: "U0FAKEANN1", text: "and one more thing", ts: ts(T0 + 30) },
+  // A root someone else started, which already has replies: thread_ts equals its own ts.
+  { type: "message", user: "U0FAKEANN1", text: "looked at it", ts: ts(T0 + 25), thread_ts: ts(T0 + 25), reply_count: 2 },
+  { type: "message", user: ME, text: "ping?", ts: ts(T0 + 20) },
+];
+
 function fakeSlack(): { run: CliRun; calls: string[][]; logout(): void } {
   let out = false;
   const calls: string[][] = [];
@@ -40,12 +50,13 @@ function fakeSlack(): { run: CliRun; calls: string[][]; logout(): void } {
     });
     switch (args[0]) {
       case "auth.test": return ok({ user_id: ME });
-      case "conversations.info": return ok({ channel: { id: CHAT, is_im: false } });
-      case "conversations.history": return ok({ messages: window(history), has_more: false, response_metadata: { next_cursor: "" } });
+      case "conversations.info": return ok({ channel: { id: param(args, "channel"), is_im: param(args, "channel") === DM } });
+      case "conversations.history": return ok({ messages: window(param(args, "channel") === DM ? dmHistory : history), has_more: false, response_metadata: { next_cursor: "" } });
       // Like Slack: the ts of the root or of any reply in it gives the whole thread.
-      case "conversations.replies": return replies.some((m) => m.ts === param(args, "ts")) ? ok({ messages: window(replies), has_more: false }) : { code: 1, stdout: JSON.stringify({ ok: false, error: "thread_not_found" }), stderr: "" };
+      case "conversations.replies": return replies.some((m) => m.ts === param(args, "ts")) ? ok({ messages: [replies[0]!, ...window(replies.slice(1))], has_more: false }) : { code: 1, stdout: JSON.stringify({ ok: false, error: "thread_not_found" }), stderr: "" };
       case "chat.postMessage": return ok({ channel: param(args, "channel"), ts: ts(T0 + 20, 7) });
-      case "conversations.open": return ok({ channel: { id: "D0FAKEDM01" } });
+      case "conversations.open": return ok({ channel: { id: DM } });
+      case "users.info": return param(args, "user") === "U0FAKEANN1" ? ok({ user: { id: "U0FAKEANN1", profile: { display_name: "ann" } } }) : { code: 1, stdout: JSON.stringify({ ok: false, error: "user_not_found" }), stderr: "" };
     }
     throw Error("unexpected " + args.join(" "));
   };
@@ -73,14 +84,58 @@ test("slack · send posts once as the user and watches its own thread; reply ans
   expect(f.calls.filter((c) => c[0] === "chat.postMessage")).toEqual([["chat.postMessage", "channel=" + CHAT, "text=deploy done?"]]);
   // Replying to a reply goes to the same thread root.
   f.calls.length = 0;
-  const r = await send(f.run, "reply", ["--to", CHAT + "/" + ts(T0 + 9), "--text", "thanks"]);
+  const r = await send(f.run, "reply", ["--reply-to", CHAT + "/" + ts(T0 + 9), "--text", "thanks"]);
   expect(f.calls.find((c) => c[0] === "chat.postMessage")).toContain("thread_ts=" + ROOT);
   expect(r?.thread).toBe(CHAT + "/" + ROOT);
   // A direct message opens the DM channel first.
   f.calls.length = 0;
   const dm = await send(f.run, "send", ["--user", "U0FAKEANN1", "--text", "hi"]);
-  expect(dm?.chat).toBe("D0FAKEDM01");
+  expect(dm?.chat).toBe(DM);
   expect(f.calls.map((c) => c[0])).toEqual(["conversations.open", "chat.postMessage"]);
+});
+
+const noteText = { replied: (n: string, o: string) => n + " -> " + o, replyHint: "Reply:", quoted: "Quoted:", onlyLark: "Only.", stop: (o: string) => "Stop " + o, ended: "Ended." };
+async function poll(run: CliRun, watch: { id: string; chat: string; position: number; chatWide: boolean }) {
+  const env = { OCS_HOME: tempDir("ocs-slack-") };
+  registerWatch({ ...watch, as: "user", owner: "claude-0a1b2c3d", ttlMs: 3_600_000 }, env, T0 * 1000, SLACK_CHAT);
+  const woken: string[] = [];
+  const deps: PollDeps = {
+    env, run, platform: SLACK_CHAT, now: () => T0 * 1000 + 60_000, log: () => {}, text: noteText, selfIds: { user: ME },
+    deliver: async (_owner, note) => { woken.push(note); return 0; },
+  };
+  for (let i = 0; i < 3; i++) await pollOnce(deps);
+  return woken;
+}
+
+test("slack · in a direct message every later message from the other side wakes once, roots with replies included", async () => {
+  const woken = await poll(fakeSlack().run, { id: DM + "/" + ts(T0 + 20), chat: DM, position: tsPosition(ts(T0 + 20)), chatWide: false });
+  expect(woken).toHaveLength(2);
+  expect(woken.join("\n")).toContain("looked at it");
+  expect(woken.join("\n")).toContain("and one more thing");
+  expect(woken[0]!.startsWith("ann -> ")).toBeTrue();
+});
+
+test("slack · a --wide watch takes later channel messages and the replies in its thread, not older ones or joins", async () => {
+  const woken = await poll(fakeSlack().run, { id: CHAT + "/" + ROOT, chat: CHAT, position: tsPosition(ROOT), chatWide: true });
+  expect(woken).toHaveLength(2);
+  expect(woken.some((n) => n.includes("unrelated"))).toBeTrue();
+  expect(woken.some((n) => n.includes("answer"))).toBeTrue();
+  expect(woken.some((n) => n.includes("has joined"))).toBeFalse();
+});
+
+test("slack · a post without an answer from Slack is unknown and never sent again", async () => {
+  for (const result of [{ code: 1, stdout: "<html>502 Bad Gateway</html>", stderr: "HTTP 502" }, { code: 1, stdout: "", stderr: "ECONNRESET" }]) {
+    const calls: string[][] = [];
+    const broken: CliRun = async (args) => { calls.push([...args]); return result; };
+    expect(await send(broken, "send", ["--channel", CHAT, "--text", "hi"])).toBeNull();
+    expect(process.exitCode).toBe(3);
+    expect(calls).toHaveLength(1);
+    process.exitCode = 0;
+  }
+  const refused: CliRun = async () => ({ code: 1, stdout: JSON.stringify({ ok: false, error: "channel_not_found" }), stderr: "" });
+  expect(await send(refused, "send", ["--channel", CHAT, "--text", "hi"])).toBeNull();
+  expect(process.exitCode).toBe(1);
+  process.exitCode = 0;
 });
 
 test("slack · bad flags and a timed-out post: nothing registered, never posted twice", async () => {

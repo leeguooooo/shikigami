@@ -114,6 +114,27 @@ export function toSlackMessage(raw: Json, chat: string, threadOfSelf = false): M
   };
 }
 
+/** Display names by user id, kept for the poller's lifetime (history rows carry only the id). */
+const names = new Map<string, string>();
+
+/** Fill in sender names with users.info (users:read); a failure keeps the id, which the wake note shows instead. */
+async function withNames(run: CliRun, messages: Message[]): Promise<Message[]> {
+  for (const m of messages) {
+    const id = m.sender?.id;
+    if (m.sender === undefined || m.sender.name || typeof id !== "string" || !SLACK_USER_RE.test(id)) continue;
+    if (!names.has(id)) {
+      const r = slackJson(await run(["users.info", "user=" + id]));
+      const user = r.ok && isObject(r.value.user) ? r.value.user : null;
+      const profile = user !== null && isObject(user.profile) ? user.profile : {};
+      const name = [profile.display_name, profile.real_name, user?.real_name, user?.name].find((v) => typeof v === "string" && v !== "");
+      if (typeof name !== "string") continue;
+      names.set(id, name);
+    }
+    m.sender = { ...m.sender, name: names.get(id) };
+  }
+  return messages;
+}
+
 function rawMessages(value: Json): Json[] {
   return Array.isArray(value.messages) ? value.messages.filter(isObject) : [];
 }
@@ -139,9 +160,13 @@ const byPosition = (a: Message, b: Message) => Number(a.message_position) - Numb
 async function one(run: CliRun, id: string): Promise<ChatResult<Message | null>> {
   const parts = splitSlackId(id);
   if (parts === null) return { ok: true, value: null };
-  const window = ["channel=" + parts.chat, "oldest=" + parts.ts, "latest=" + parts.ts, "inclusive=true", "limit=1"];
-  for (const method of ["conversations.history", "conversations.replies"]) {
-    const r = slackJson(await run([method, ...window, ...(method === "conversations.replies" ? ["ts=" + parts.ts] : [])]));
+  const window = ["channel=" + parts.chat, "oldest=" + parts.ts, "latest=" + parts.ts, "inclusive=true"];
+  // history holds top-level messages only. replies takes the ts of a root or of any reply and always puts the
+  // thread's root first, so it gets room for the root plus the message itself.
+  const calls = [["conversations.history", ...window, "limit=1"], ["conversations.replies", ...window, "ts=" + parts.ts, "limit=10"]];
+  for (const call of calls) {
+    const method = call[0];
+    const r = slackJson(await run(call));
     if (!r.ok) {
       // A ts outside any thread: replies answers thread_not_found, which only means "not here".
       if (method === "conversations.replies" && r.error.subtype === "thread_not_found") return { ok: true, value: null };
@@ -175,7 +200,7 @@ export function slackChatSource(run: CliRun): ChatSource {
       const r = await paged(run, "conversations.history", ["channel=" + chat, "oldest=" + oldest]);
       if (!r.ok) return r;
       const messages = r.value.messages.map((m) => toSlackMessage(m, chat)).filter((m): m is Message => m !== null).sort(byPosition);
-      return { ok: true, value: { messages, hasMore: r.value.hasMore } };
+      return { ok: true, value: { messages: await withNames(run, messages), hasMore: r.value.hasMore } };
     },
     listThread: async (_as, thread, chat) => {
       const parts = splitSlackId(thread);
@@ -184,7 +209,7 @@ export function slackChatSource(run: CliRun): ChatSource {
       if (!r.ok) return r.error.subtype === "thread_not_found" ? { ok: true, value: [] } : r;
       // The first message is the thread's root, not a reply.
       const messages = r.value.messages.filter((m) => m.ts !== parts.ts).map((m) => toSlackMessage(m, chat)).filter((m): m is Message => m !== null).sort(byPosition);
-      return { ok: true, value: messages };
+      return { ok: true, value: await withNames(run, messages) };
     },
   };
 }
@@ -196,6 +221,6 @@ export const SLACK_CHAT: ChatPlatform = {
   name: "Slack",
   ids: { message: SLACK_MESSAGE_RE, chat: SLACK_CHAT_RE, thread: SLACK_MESSAGE_RE },
   capabilities: SLACK_CAPABILITIES,
-  replyCommand: (m) => "shikigami slack reply -- --to " + quote(String(m.message_id)) + " --text '…'",
+  replyCommand: (m) => "shikigami slack reply -- --reply-to " + quote(String(m.message_id)) + " --text '…'",
   source: slackChatSource,
 };

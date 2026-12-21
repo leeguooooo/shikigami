@@ -14,7 +14,7 @@
 | 交接表情 | 支持 | 不支持 | 不支持 | 不支持 |
 | 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 |
 | 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 发送和唤醒已验证 | 未验证 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 |
 
 ## 回复唤醒
 
@@ -56,11 +56,11 @@ dws 还在共创阶段，要先由组织管理员开通命令行权限，再用 
 Slack 只做回复唤醒，用你本人的身份：适配层用用户 token，消息以你的名义发出，别人回复时唤醒你的会话。
 
 1. 在 <https://api.slack.com/apps> 用「From scratch」在你自己的工作区建一个 app，不要分发出去。2025 年 5 月起，Slack Marketplace 之外分发的 app 每分钟只能读一次频道历史，内部 app 不受影响。
-2. 在 **User Token Scopes** 加上 `channels:history`、`groups:history`、`im:history`、`mpim:history`、`channels:read`、`groups:read`、`im:read`、`mpim:read`、`chat:write` 和 `im:write`，再把 app 装到工作区，可能要管理员批准。
+2. 在 **User Token Scopes** 加上 `channels:history`、`groups:history`、`im:history`、`mpim:history`、`channels:read`、`groups:read`、`im:read`、`mpim:read`、`users:read`（唤醒消息里显示名字）、`chat:write` 和 `im:write`，再把 app 装到工作区，可能要管理员批准。
 3. 把 User OAuth Token（`xoxp-…`）存到只有你能读的文件：`mkdir -p ~/.config/shikigami && (umask 077; pbpaste > ~/.config/shikigami/slack-token)`。想放别处就设 `OCS_SLACK_TOKEN_FILE`。每次调用都从这个文件读 token，不会出现在命令行参数里。
 
 - 会话是频道 ID（`C…`、`G…`、`D…`）。消息号写成 `<频道>/<ts>`，因为 ts 只在同一个频道里唯一。
-- `send -- --channel <ID> --text …` 发到频道，`--user <U…>` 发私信。`reply -- --to <频道>/<ts> --text …` 在那条消息的话题里回复。`--` 之后的参数由式神自己解析，不转给别的工具，不认识的参数直接拒绝。
+- `send -- --channel <ID> --text …` 发到频道，`--user <U…>` 发私信。`reply -- --reply-to <频道>/<ts> --text …` 在那条消息的话题里回复。`--` 之后的参数由式神自己解析，不转给别的工具，不认识的参数直接拒绝。
 - 大家习惯在话题里回复，话题回复不会出现在频道历史里，所以轮询服务会读每条被监听消息的话题。私信里对方之后发的每条消息都算回复；`--wide` 收频道里的所有消息。
 - 发送超时可能已经发出去了：报告为结果未知，不会重发。
 

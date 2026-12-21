@@ -8,11 +8,11 @@ import { SLACK_CHAT, SLACK_CHAT_RE, SLACK_MESSAGE_RE, SLACK_TS_RE, SLACK_USER_RE
 export const SLACK_SPEC = WAKE_SPEC;
 
 const names = {
-  id: "slack", name: "Slack", nameZh: "Slack", cli: "Slack user token",
+  id: "slack", name: "Slack", nameZh: "Slack", cli: "slack-token",
   install: "save a user token (xoxp-…) of your own internal Slack app to ~/.config/shikigami/slack-token with mode 600 (docs/platforms.md, \"Slack\")",
-  login: "a new user token in ~/.config/shikigami/slack-token",
+  login: "(umask 077; pbpaste > ~/.config/shikigami/slack-token) with a new user token copied",
   idHint: "a Slack message id: <channel>/<ts>, e.g. C0123ABCD/1712345678.123456",
-  passThrough: "--channel <C…|D…|G…> | --user <U…>  --text <text>  (reply: --to <channel>/<ts> --text <text>)",
+  passThrough: "--channel <C…|D…|G…> | --user <U…>  --text <text>  (reply: --reply-to <channel>/<ts> --text <text>)",
 };
 
 async function selfIds(run: CliRun) {
@@ -27,7 +27,7 @@ export function sendFlags(args: string[]): { ok: true; flags: Map<string, string
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === "--dry-run") { dryRun = true; continue; }
-    if (!["--channel", "--user", "--text", "--to"].includes(a)) return { ok: false, error: "unknown flag " + a };
+    if (!["--channel", "--user", "--text", "--reply-to"].includes(a)) return { ok: false, error: "unknown flag " + a };
     const v = args[i + 1];
     if (v === undefined) return { ok: false, error: a + " needs a value" };
     flags.set(a.slice(2), v);
@@ -51,12 +51,12 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[]):
   let chat: string | undefined;
   let threadTs: string | null = null;
   if (kind === "reply") {
-    const target = splitSlackId(flags.get("to") ?? "");
-    if (target === null) return fail("--to <channel>/<ts> is required for reply");
+    const target = splitSlackId(flags.get("reply-to") ?? "");
+    if (target === null) return fail("--reply-to <channel>/<ts> is required for reply");
     chat = target.chat;
     // A reply to a reply goes into the same thread: the thread's root ts.
     const r = await slackChatSource(run).lookup("user", [slackId(target.chat, target.ts)]);
-    if (!r.ok) return fail("could not read " + flags.get("to") + ": " + (r.error.message || r.error.type), 1);
+    if (!r.ok) return fail("could not read " + flags.get("reply-to") + ": " + (r.error.message || r.error.type), 1);
     const m = r.value[0];
     threadTs = typeof m?.thread_id === "string" && SLACK_MESSAGE_RE.test(m.thread_id) ? m.thread_id.split("/")[1]! : target.ts;
   } else {
@@ -80,7 +80,9 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[]):
   const result = await run(call);
   const posted = slackJson(result);
   if (!posted.ok) {
-    if (result.code === null) return fail("timed out: the message may have been posted; it is not sent again. Check the channel, then watch it with shikigami slack watch <channel>/<ts>", 3);
+    // Only an answer from Slack ({"ok":false,...}) proves nothing was posted; a timeout, a dropped connection,
+    // a 5xx or a body that is not Slack's may all follow a post that went through.
+    if (result.code === null || posted.error.subtype === "") return fail("no answer from Slack (" + (posted.error.message || "timeout") + "): the message may have been posted; it is not sent again. Check the channel, then watch it with shikigami slack watch <channel>/<ts>", 3);
     return fail("chat.postMessage failed: " + posted.error.message + "; nothing was registered", 1);
   }
   const ts = typeof posted.value.ts === "string" ? posted.value.ts : "";
