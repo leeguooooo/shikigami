@@ -36,7 +36,7 @@ shikigami lark party new "Login API returns 500" --with client@example.com,backe
 
 ## 一次交接
 
-下班前，你让式神排查一个登录问题。回到电脑前，你想知道它查到了哪里。
+下班前交给式神查的登录问题，回来后怎么接着看？
 
 | 时机 | 你可以做什么 | 式神保留什么 |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ shikigami attend "$RUN_ID"
 shikigami background "$RUN_ID"
 ```
 
-把 `RUN_ID` 设为 `runs` 输出中的活动轮次 ID。Rex 控制台支持查看、暂停、恢复和取消。涉及宿主权限的提示仍需本人处理。
+把 `RUN_ID` 设为 `runs` 输出中的活动轮次 ID。在 Rex 里可以看进度，随时暂停或恢复，也可以取消这次运行。涉及宿主权限的提示仍需本人处理。
 
 ## 系统架构
 
