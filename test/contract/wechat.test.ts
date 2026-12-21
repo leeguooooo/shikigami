@@ -91,3 +91,13 @@ test("send: wechat-use 'submitted_unconfirmed' still finds the message in histor
   expect(process.exitCode).toBe(3);
   process.exitCode = 0;
 }, 20000);
+
+
+test("the wake note names send, since WeChat has no reply-to", () => {
+  const { wechatWake } = require("../../src/platforms/wechat/cli.ts");
+  for (const lang of ["en", "zh"] as const) {
+    const line = wechatWake(lang).L.onlyLark as string;
+    expect(line).toContain("shikigami wechat send");
+    expect(line).not.toContain("wechat reply");
+  }
+});
