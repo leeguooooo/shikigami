@@ -3,8 +3,8 @@
 // Agent party is an add-on to ocs, kept in src/party/. It builds on the core library (../lark.ts for
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
 // core command layer (../lark-cli.ts); what it needs from there comes in as PartyCore.
-import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { checkProfile, recentOwn, slopHits } from "./check.ts";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../i18n.ts";
 import { larkMessages } from "../i18n-lark.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../lan-autostart.ts";
@@ -47,8 +47,13 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const L: Text = { ...larkMessages(lang), ...partyMessages(lang) };
   const action = rest[0];
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
+  if (parsed.flags.has("as-is")) {
+    console.error("shikigami lark: --as-is disabled");
+    process.exitCode = 4;
+    return;
+  }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction"], join: ["to", "keep", "mention-only", "all", "reaction"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "as-is", "ask"], read: ["limit"], resume: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction"], join: ["to", "keep", "mention-only", "all", "reaction"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -191,10 +196,26 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if (!converted.ok) throw new Error(L.partyAmbiguous(converted.name, converted.candidates.map((u) => u.name + " " + u.id).join(", ")));
   if (converted.unknown.length > 0) console.error(L.partyUnknownNames(converted.unknown.join(", ")));
   const approvedReply = replyTo !== undefined && party(readState(env)).approved.includes(replyTo);
-  if (!parsed.flags.has("as-is")) {
-    const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply, slop: await slopHits(body, env), names: await selfNames(run, me, users) }, L);
-    if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  let slop: string[] | null = null;
+  try {
+    checkProfile(env);
+    const recent = await recentOwn(run, chat, me);
+    if (replyTo && recent.some(m => m.reply_to === replyTo && m.content?.trim() === body.trim())) {
+      console.error("shikigami lark: already replied with this text");
+      process.exitCode = 4;
+      return;
+    }
+    if (/\p{Script=Han}/u.test(body)) {
+      slop = await slopHits(body, env, recent.map(m => m.content!));
+      if (slop === null) throw new Error("Chinese messages require stop-slop >= 1.12.0 with --chat --history");
+    }
+  } catch (error) {
+    console.error("shikigami lark: not sent. " + (error instanceof Error ? error.message : "preflight failed"));
+    process.exitCode = 4;
+    return;
   }
+  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply, slop, names: await selfNames(run, me, users) }, L);
+  if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
   const budget = beginSend(chat, env);
   if (!budget.ok) { console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat)); process.exitCode = 1; return; }
   const content = JSON.stringify({ text: converted.text });
@@ -310,32 +331,7 @@ async function writeGuide(run: LarkRun, chat: string, title: string, L: Text, en
   }
 }
 
-/** The stop-slop-zh checker (github.com/leeguooooo/stop-slop-zh), when installed, on a Chinese message before it goes
- * to colleagues: AI-sounding wording comes back to the agent to rewrite. null when the checker is absent or fails. */
-export async function slopHits(text: string, env: NodeJS.ProcessEnv): Promise<string[] | null> {
-  if (!/[\u3400-\u9fff]/.test(text)) return null;
-  const bin = env.OCS_STOP_SLOP ?? "stop-slop";
-  if (bin === "off") return null;
-  const path = larkDir(env) + "/slop-" + String(process.pid) + ".txt";
-  try {
-    mkdirSync(larkDir(env), { recursive: true });
-    writeFileSync(path, text);
-    const out = await new Promise<string | null>((resolve) => {
-      let buf = "";
-      const child = spawn(bin, ["detect", path, "--json"], { stdio: ["ignore", "pipe", "ignore"] });
-      const timer = setTimeout(() => { child.kill(); resolve(null); }, 10_000);
-      child.stdout.on("data", (d: Buffer) => { buf += d.toString(); });
-      child.on("error", () => { clearTimeout(timer); resolve(null); });
-      child.on("close", (code) => { clearTimeout(timer); resolve(code === 0 ? buf : null); });
-    });
-    if (out === null) return null;
-    const items = (JSON.parse(out) as { items?: Array<{ level?: string; rule?: string; name?: string; hits?: Array<{ excerpt?: string }> }> }).items ?? [];
-    return items.filter((i) => (i.level === "A" || i.level === "B") && (i.hits?.length ?? 0) > 0)
-      .flatMap((i) => i.hits!.map((h) => "· " + String(i.name) + "：" + String(h.excerpt ?? "").replace(/\s+/g, " ")));
-  } catch { return null; } finally { try { unlinkSync(path); } catch { /* gone */ } }
-}
-
-/** Why `party send` (without --as-is) will not send `body`, every reason at once so the agent rewrites once: stop-slop
+/** Why `party send` will not send `body`, every reason at once so the agent rewrites once: stop-slop
  * hits, the user's own name (#130), and wording that commits the user (#129) unless it is an --ask or a reply to an
  * ask the user approved. Empty: send. */
 export function sendRefusals(body: string, o: { ask: boolean; approved: boolean; slop: string[] | null; names: ReadonlyArray<string> }, L: PartyMessages): string[] {

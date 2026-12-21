@@ -90,6 +90,7 @@ function fakeLark(extVersion = "0.1.1", extReply = '{"ok":true,"data":{"message_
     "#!/bin/sh",
     "printf '%s\\n' \"$*\" >> '" + log + "'",
     'case "$2" in',
+    "  +chat-messages-list) echo '{\"ok\":true,\"data\":{\"messages\":[]}}' ;;",
     "  chat.members) printf '%s' '" + members + "' ;;",
     "  +messages-reply|+messages-send) printf '%s' '" + refused + "'; exit 1 ;;",
     "  *) printf '%s' '{\"ok\":false,\"error\":{\"type\":\"x\"}}'; exit 1 ;;",
@@ -104,7 +105,9 @@ function fakeLark(extVersion = "0.1.1", extReply = '{"ok":true,"data":{"message_
   ].join("\n") + "\n");
   chmodSync(cli, 0o755);
   chmodSync(ext, 0o755);
-  const env = { OCS_HOME: join(dir, "home"), OCS_LARK_CLI: cli, OCS_LARK_EXT: ext, OCS_STOP_SLOP: "off", PATH: "/usr/bin:/bin" };
+  const checker = join(dir, "check");
+  writeFileSync(checker, "#!/bin/sh\ncat >/dev/null\necho '" + JSON.stringify({meta:{mode:"chat"},items:[{id:"IM3",flagged:false}]}) + "'\n", {mode:0o700});
+  const env = { HOME:dir, OCS_HOME: join(dir, "home"), OCS_LARK_CLI: cli, OCS_LARK_EXT: ext, OCS_STOP_SLOP: checker, PATH: "/usr/bin:/bin" };
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: null }, env);
   return { env, log, extLog };
 }
@@ -123,7 +126,7 @@ const core = { resolveOwner: () => "claude-aaaa0001", selfUser: async () => LEO,
 
 test("external group: plain @name through lark-cli-ext, and the output says nobody was notified and it is not a reply", async () => {
   const { env, extLog } = fakeLark();
-  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"], ["as-is", true]]);
+  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"]]);
   const { out } = await capture(() => partyCommand(["send", CHAT, "@Luis", "是这么设计的"], { positional: [], flags }, "en", env, core));
   const args = readFileSync(extLog, "utf8").split("\n");
   expect(args.slice(0, 5)).toEqual(["send-chat", "--chat", CHAT, "--text", "@Luis 是这么设计的"]);
@@ -136,7 +139,7 @@ test("external group: plain @name through lark-cli-ext, and the output says nobo
 
 test("external group without --reply-to or mentions: no false claims either way", async () => {
   const { env } = fakeLark();
-  const flags = new Map<string, string | true>([["as-is", true]]);
+  const flags = new Map<string, string | true>([]);
   const { out } = await capture(() => partyCommand(["send", CHAT, "hello"], { positional: [], flags }, "zh", env, core));
   expect(out).toContain("已经由 lark-cli-ext 发出 7400000000000000001");
   expect(out).not.toContain("没有通知到人");
@@ -164,7 +167,7 @@ const RICH_OK = '{"ok":true,"data":{"message_id":"7400000000000000002"},"mention
 
 test("lark-cli-ext 0.2.0: <at> tags and --reply-to go through, the output reports what it confirmed", async () => {
   const { env, extLog } = fakeLark("0.2.0", RICH_OK);
-  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"], ["as-is", true]]);
+  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"]]);
   const { out } = await capture(() => partyCommand(["send", CHAT, "@Luis", "收到"], { positional: [], flags }, "en", env, core));
   const args = readFileSync(extLog, "utf8").split("\n").filter((a) => a !== "");
   expect(args).toEqual(["send-chat", "--chat", CHAT, "--text", '<at user_id="' + KARL + '">Luis</at> 收到', "--reply-to", "om_parent0001", "--as", "user"]);
@@ -176,7 +179,7 @@ test("lark-cli-ext 0.2.0: <at> tags and --reply-to go through, the output report
 
 test("lark-cli-ext 0.2.0 that reports no reply target or fewer mentions: say so, never claim them", async () => {
   const { env } = fakeLark("0.2.0", '{"ok":true,"data":{"message_id":"7400000000000000003"}}');
-  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"], ["as-is", true]]);
+  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"]]);
   const { out } = await capture(() => partyCommand(["send", CHAT, "@Luis", "收到"], { positional: [], flags }, "en", env, core));
   expect(out).not.toContain("mentioned:");
   expect(out).toContain("did not confirm the @ of Luis");
@@ -186,7 +189,7 @@ test("lark-cli-ext 0.2.0 that reports no reply target or fewer mentions: say so,
 
 test("lark-cli-ext refusing the send (unresolved @ or om_): reported as failed, sent once, never retried with other flags", async () => {
   const { env, extLog } = fakeLark("0.2.0", '{"ok":false,"error":"om_ 查不到"}');
-  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"], ["as-is", true]]);
+  const flags = new Map<string, string | true>([["reply-to", "om_parent0001"]]);
   const { err } = await capture(() => partyCommand(["send", CHAT, "@Luis", "收到"], { positional: [], flags }, "en", env, core));
   expect(readFileSync(extLog, "utf8").split("\n").filter((a) => a === "send-chat").length).toBe(1);
   expect(err).toContain("lark-cli-ext could not send to this external chat: om_ 查不到");
@@ -196,7 +199,7 @@ test("lark-cli-ext refusing the send (unresolved @ or om_): reported as failed, 
 
 test("lark-cli-ext dying without an explicit ok:false: outcome unknown (exit 3), budget kept, never resent", async () => {
   const { env, extLog } = fakeLark("0.2.0", "Segmentation fault");
-  const flags = new Map<string, string | true>([["as-is", true]]);
+  const flags = new Map<string, string | true>([]);
   const { err } = await capture(() => partyCommand(["send", CHAT, "hi"], { positional: [], flags }, "en", env, core));
   expect(process.exitCode).toBe(3);
   expect(err).toContain("may have gone out. Do not send it again");
@@ -208,8 +211,24 @@ test("lark-cli-ext dying without an explicit ok:false: outcome unknown (exit 3),
 
 test("lark-cli-ext 0.2.0 reporting a different person: only names it reports back count", async () => {
   const { env } = fakeLark("0.2.0", '{"ok":true,"data":{"message_id":"7400000000000000004"},"mentions":[{"userId":"7009","name":"Someone"}]}');
-  const flags = new Map<string, string | true>([["as-is", true]]);
+  const flags = new Map<string, string | true>([]);
   const { out } = await capture(() => partyCommand(["send", CHAT, "@Luis", "hi"], { positional: [], flags }, "en", env, core));
   expect(out).not.toContain("mentioned: Luis");
   expect(out).toContain("did not confirm the @ of Luis");
+});
+
+test("reject overrides and missing checker before either transport or budget", async () => {
+  const { env, log, extLog } = fakeLark();
+  const saved = process.exitCode;
+  try {
+    for (const flag of ["as-is", "ask"]) {
+      const flags = new Map<string, string | true>([[flag, true]]);
+      const {err} = await capture(() => partyCommand(["send", CHAT, "准备好了"], {positional:[],flags}, "en", {...env, OCS_STOP_SLOP:"off"}, core));
+      expect(process.exitCode).toBe(4);
+      expect(err).toContain(flag === "as-is" ? "disabled" : "stop-slop");
+    }
+    expect(readFileSync(log,"utf8")).not.toContain("+messages-");
+    expect(await Bun.file(extLog).exists()).toBe(false);
+    expect(party(readState(env)).sends[CHAT] ?? 0).toBe(0);
+  } finally { process.exitCode = saved ?? 0; }
 });

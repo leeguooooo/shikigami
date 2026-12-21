@@ -274,17 +274,27 @@ test("group names carry the Agent Party mark once; titles drop it", () => {
   expect(partyGroupName("x".repeat(80)).length).toBe(60);
 });
 
-test("stop-slop flags AI wording in Chinese party messages; absent checker or English text passes", async () => {
-  const { slopHits } = await import("../../src/party/cli.ts");
+test("chat checker receives ordered history on stdin and requires IM3 support", async () => {
+  const { slopHits, recentOwn } = await import("../../src/party/check.ts");
   const dir = tempDir("ocs-slop-");
   const bin = dir + "/stop-slop";
-  writeFileSync(bin, "#!/bin/sh\ngrep -q 非常 \"$2\" && echo '{\"items\":[{\"level\":\"A\",\"name\":\"程度副词\",\"hits\":[{\"excerpt\":\"【非常】重要\"}]},{\"level\":\"C\",\"name\":\"句长\",\"hits\":[{\"excerpt\":\"x\"}]}]}' || echo '{\"items\":[]}'\n");
+  const report = { meta: {mode:"chat"}, items: [
+    { id:"IM3", level:"B", flagged:true, name:"重复预告", advice:"只说变化" },
+    { id:"F2", level:"F", flagged:true, name:"分号" },
+  ] };
+  writeFileSync(bin, "#!/bin/sh\n[ \"$3 $4 $5\" = '--chat --history -' ] || exit 1\ncat > '" + dir + "/prior'\necho '" + JSON.stringify(report) + "'\n");
   chmodSync(bin, 0o755);
   const env = { ...process.env, OCS_HOME: dir, OCS_STOP_SLOP: bin };
-  expect(await slopHits("这个非常重要", env)).toEqual(["· 程度副词：【非常】重要"]);
-  expect(await slopHits("看了日志，是 token 过期", env)).toEqual([]);
+  const mine = {sender:{id:"me"},chat_id:CHAT};
+  const messages = [{...mine,deleted:true,content:"deleted"}, {...mine,chat_id:"oc_else",content:"other"},
+    {sender:{id:"peer"},content:"peer"}, ...Array.from({length:12},(_,i)=>({...mine,content:String(11-i)}))];
+  const recent = await recentOwn(async () => ({code:0,stderr:"",stdout:JSON.stringify({ok:true,data:{messages}})}), CHAT, "me");
+  expect(await slopHits("新进展", env, recent.map(m => m.content!))).toEqual(["· IM3 重复预告：只说变化"]);
+  expect(JSON.parse(await Bun.file(dir+"/prior").text())).toEqual(["2","3","4","5","6","7","8","9","10","11"]);
   expect(await slopHits("this is very important", env)).toBeNull();
-  expect(await slopHits("这个非常重要", { ...env, OCS_STOP_SLOP: dir + "/missing" })).toBeNull();
+  expect(await slopHits("测试", { ...env, OCS_STOP_SLOP: dir + "/missing" })).toBeNull();
+  writeFileSync(bin,"#!/bin/sh\necho '{}'\n");
+  expect(await slopHits("测试",env)).toBeNull();
 });
 
 test("asks: only the user's own 👍 / 👎 decides; a decision wakes the asker once and the ask is gone", async () => {
