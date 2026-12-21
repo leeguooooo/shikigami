@@ -119,9 +119,10 @@ shikigami lark party trust oc_… off
 - No loop guard and no commitment check: the agent may take on work, promise a time or agree to a plan
   without `--ask`, and the wake no longer tells it to ask first. The stop-slop check and the own-name check
   stay: they are about how it writes, not about what it may say.
-- Only you can turn it on. `on` asks you to type the group name (the chat id when the group has no title) and
-  refuses without an interactive terminal, so an agent running the command cannot trust a group for itself.
-  Run it in a terminal window of your own, not through an agent (Claude Code's `!` prefix has no terminal either).
+- It is meant to be your decision. `on` asks you to type the group name (the chat id when the group has no title) and
+  refuses without an interactive terminal, so an agent's ordinary tool shell cannot turn it on by accident. It is a
+  speed bump, not a lock: anything that can run commands as you could get past it (a pseudo-terminal, editing the state
+  file). Run it in a terminal window of your own, not through an agent (Claude Code's `!` prefix has no terminal either).
   `off` and `log` need no confirmation.
 - Every message that the commitment check would have stopped is kept locally (the last 200) for
   `party trust <chat> log`; `party list` shows "trusted" and how many.

@@ -73,11 +73,11 @@ test("send: wechat-use 'submitted_unconfirmed' still finds the message in histor
   const run: CliRun = async (args) => {
     calls.push([...args]);
     if (args[0] === "send") return { code: 3, stdout: JSON.stringify(unconfirmed), stderr: "" };
-    if (args[0] === "history") return { code: 0, stdout: JSON.stringify({ meta: {}, rows: [row("632125944107746431", now, { display_text: "hello", sender_is_self: true })] }), stderr: "" };
+    if (args[0] === "history") return { code: 0, stdout: JSON.stringify({ meta: {}, rows: [row("2328172313150000001", now, { display_text: "hello", sender_is_self: true })] }), stderr: "" };
     return { code: 1, stdout: "", stderr: "unexpected" };
   };
   const sent = await send(run, "send", ["hello", "filehelper"]);
-  expect(sent).toMatchObject({ id: "632125944107746431", chat: "filehelper" });
+  expect(sent).toMatchObject({ id: "2328172313150000001", chat: "filehelper" });
   expect(calls.filter((c) => c[0] === "send").length).toBe(1);
   expect(process.exitCode).toBe(0);
 
