@@ -9,6 +9,9 @@ import { invoke } from "./invoke.ts";
 import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
+import { binaryStamp, cmdUpgrade, maybeNotice, runUpdateCheck, UPDATE_CHECK_COMMAND } from "./upgrade.ts";
+import { selfCommand } from "./idle.ts";
+import { spawnDetached } from "./detach.ts";
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
@@ -16,9 +19,15 @@ async function main() {
     console.log("shikigami " + version);
     return;
   }
+  if (cmd === UPDATE_CHECK_COMMAND) return runUpdateCheck();
+  if (cmd === "upgrade") {
+    process.exitCode = await cmdUpgrade(version, { check: args.includes("--check"), json: args.includes("--json") });
+    return;
+  }
+  maybeNotice(version, cmd, selfCommand());
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat …",
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat …",
     );
     return;
   }
@@ -185,6 +194,11 @@ async function main() {
         break;
       }
       let reason: "failed" | "completed" | "SIGTERM" | "SIGINT" = "failed";
+      // After `shikigami upgrade` (or use update) replaced the binary, serve hands over to the new one once no
+      // task is running: the lease ends as completed (not a failure, so the fuse is untouched), then the new
+      // binary starts serve and takes the lease.
+      const stamp = cmd === "serve" ? binaryStamp() : null;
+      let handoff = false;
       const stop = (signal: "SIGTERM" | "SIGINT") => {
         lease.finish(signal);
         process.exit(0);
@@ -204,6 +218,10 @@ async function main() {
             console.error(String(err));
           }
           if (cmd === "once") break;
+          if (stamp && binaryStamp() !== stamp && !s.one("select id from runs where ended is null")) {
+            handoff = true;
+            break;
+          }
           await Bun.sleep(20000);
         } while (true);
         reason = "completed";
@@ -211,6 +229,11 @@ async function main() {
         process.off("SIGTERM", stop);
         process.off("SIGINT", stop);
         lease.finish(reason);
+      }
+      if (handoff) {
+        const [bin, ...rest] = selfCommand();
+        spawnDetached(bin!, [...rest, "serve"], { stdio: "inherit", env: process.env }).unref();
+        console.error("shikigami: upgraded binary found; serve restarted with it");
       }
       break;
     }
