@@ -45,14 +45,15 @@ Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continu
 
 ## Quick start
 
-Install [Bun](https://bun.sh/). Until the first binary release, run from source. The following commands require no Lark account and send no messages.
+Install on macOS or Linux. The installer downloads a matching binary from [GitHub Releases](https://github.com/leeguooooo/shikigami/releases), verifies SHA-256 and creates the `shiki` alias if the name is available.
 
 ```sh
-git clone https://github.com/leeguooooo/shikigami.git
-cd shikigami
-bun install --frozen-lockfile --ignore-scripts
-bun src/cli.ts help
+curl -fsSL https://raw.githubusercontent.com/leeguooooo/shikigami/main/install.sh | sh
+shikigami --version
+shikigami help
 ```
+
+Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) while keeping your existing watches and group memberships.
 
 | Goal | Guide |
 | --- | --- |
@@ -63,9 +64,14 @@ bun src/cli.ts help
 | Recover after an interruption or verify a shutdown | [Operations](docs/operations.md#recovery-and-shutdown) |
 
 <details>
-<summary>Install from GitHub Releases</summary>
+<summary>Run from source with Bun</summary>
 
-Once binaries are available, run `sh install.sh` from the repository root. The installer downloads the archive for your platform from [Releases](https://github.com/leeguooooo/shikigami/releases), verifies SHA-256, and adds the `shiki` alias if the name is free.
+```sh
+git clone https://github.com/leeguooooo/shikigami.git
+cd shikigami
+bun install --frozen-lockfile --ignore-scripts
+bun src/cli.ts help
+```
 
 </details>
 

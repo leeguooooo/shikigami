@@ -26,6 +26,18 @@ that `--as user` is added when no `--as` is given and `--format json` is always 
 Needs [lark-cli](https://github.com/larksuite/cli) logged in (`lark-cli auth login`). macOS and Linux.
 Not on Windows yet: lark-cli is a `.cmd` shim there, and cmd.exe would re-parse the message text.
 
+## Migrate from OCS Lark
+
+Install [Shikigami](../README.md#quick-start) first. Keep the same user and `OCS_HOME`. The poller reads the existing `lark/state.json` in place, including watches, group membership, cursors and pending reactions. Do not copy an older snapshot over a running poller.
+
+1. Before upgrading OCS, run `ocs lark status --json` and `shikigami lark status --json`. Compare the watches and groups. If no old poller or login item exists, skip the shutdown steps.
+2. Save a private backup of the current login item and state directory. Run `ocs lark stop` and wait for its PID to exit. On macOS, unload the old job if still loaded with `launchctl bootout "gui/$(id -u)/com.leeguooooo.ocs.lark"`. On Linux, stop the old unit with `systemctl --user stop ocs-lark.service`.
+3. Run `ocs lark autostart off` with the old OCS binary. When upgrading after the split, `ocs lark` already forwards to Shikigami. Use the saved old binary for this step.
+4. If login startup was enabled, run `shikigami lark autostart on`. Start the new poller with `shikigami lark start`. Check `shikigami lark status --json` for a new PID, advancing `lastPoll`, and the original watches and groups. Leave idle installations stopped.
+5. Upgrade OCS. The old command forwards to Shikigami during the transition. Use `shikigami lark` in new scripts. Pi users can run `shikigami lark hook install pi` to keep the post-send reminder.
+
+For rollback, stop the new poller and unload its login item (`com.leeguooooo.shikigami.lark` or `shikigami-lark.service`). Run `shikigami lark autostart off`, restore the previous OCS binary, and restore its startup settings. Verify a single live poller before resuming work. The task controller and the Lark poller have separate startup commands.
+
 ## Deciding when to watch, and when to stop
 
 The agent decides; nobody has to tell it to.

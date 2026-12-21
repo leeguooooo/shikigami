@@ -45,16 +45,15 @@ shikigami background "$RUN_ID"
 
 ## 快速开始
 
-需要 [Bun](https://bun.sh/)。首个二进制版本发布前，从源码运行即可。以下命令不需要飞书登录，也不会发送消息。
+在 macOS 或 Linux 上安装。安装器会从 [GitHub Releases](https://github.com/leeguooooo/shikigami/releases) 下载与当前架构匹配的二进制，验证 SHA-256，并在命令名可用时创建 `shiki` 别名。
 
 ```sh
-git clone https://github.com/leeguooooo/shikigami.git
-cd shikigami
-bun install --frozen-lockfile --ignore-scripts
-bun src/cli.ts help
+curl -fsSL https://raw.githubusercontent.com/leeguooooo/shikigami/main/install.sh | sh
+shikigami --version
+shikigami help
 ```
 
-接下来按你的用途选择入口。
+之前使用 `ocs lark` 的用户请先阅读[轮询服务迁移指南](docs/lark.md#migrate-from-ocs-lark)。保留原来的状态目录，避免同时运行两个轮询进程。
 
 | 我想…… | 从这里开始 |
 | --- | --- |
@@ -64,9 +63,14 @@ bun src/cli.ts help
 | 查看当前授权范围、接入模型 | [执行边界](docs/configuration.zh-CN.md#执行边界) |
 
 <details>
-<summary>通过 GitHub Release 安装</summary>
+<summary>用 Bun 从源码运行</summary>
 
-发布后，在已克隆的仓库根目录执行 `sh install.sh`。安装器从 [Releases](https://github.com/leeguooooo/shikigami/releases) 下载对应架构的文件，校验 SHA-256，并在没有同名命令时创建 `shiki` 别名。
+```sh
+git clone https://github.com/leeguooooo/shikigami.git
+cd shikigami
+bun install --frozen-lockfile --ignore-scripts
+bun src/cli.ts help
+```
 
 </details>
 
