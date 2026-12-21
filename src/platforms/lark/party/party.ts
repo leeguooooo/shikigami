@@ -42,6 +42,9 @@ export interface PartyMember {
   all?: boolean;
   /** This group's hand-off reaction (`party join --reaction`, #138); unset = the global one. */
   reaction?: string;
+  /** When the user marked the group trusted (`party trust <chat> on`, confirmed in their own terminal): no loop guard,
+   * no commitment check, no "--ask and wait" in the wake. The stop-slop and own-name checks stay. */
+  trusted?: number;
 }
 
 export interface PartyState {
@@ -62,7 +65,12 @@ export interface PartyState {
   times: Record<string, number[]>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
   approved: string[];
+  /** Messages sent in a trusted group that the commitment check would have stopped, for the user to review. */
+  promises: PartyPromise[];
 }
+
+export interface PartyPromise { chat: string; id: string; at: number; text: string }
+const PROMISES_KEPT = 200;
 
 export interface PartyAsk { chat: string; id: string; owner: string; at: number; text: string }
 export const ASK_TTL_MS = 3 * 86_400_000;
@@ -132,7 +140,7 @@ export function verdict(reactions: Array<{ emoji?: string; by?: string }>, self:
 }
 
 export function emptyParty(): PartyState {
-  return { members: [], cursors: {}, polled: {}, sends: {}, pending: {}, sent: [], mine: [], asks: [], times: {}, approved: [] };
+  return { members: [], cursors: {}, polled: {}, sends: {}, pending: {}, sent: [], mine: [], asks: [], times: {}, approved: [], promises: [] };
 }
 
 export function party(state: LarkState): PartyState {
@@ -143,6 +151,8 @@ export function party(state: LarkState): PartyState {
   p.asks = (Array.isArray(p.asks) ? p.asks : []).filter((a) => typeof a === "object" && a !== null && typeof a.chat === "string" &&
     typeof a.id === "string" && typeof a.owner === "string" && typeof a.at === "number" && typeof a.text === "string");
   p.approved = (Array.isArray(p.approved) ? p.approved : []).filter((x) => typeof x === "string").slice(-50);
+  p.promises = (Array.isArray(p.promises) ? p.promises : []).filter((x) => typeof x === "object" && x !== null && typeof x.chat === "string" &&
+    typeof x.id === "string" && typeof x.at === "number" && typeof x.text === "string").slice(-PROMISES_KEPT);
   holder.party = p;
   return p;
 }
@@ -182,6 +192,8 @@ export interface PartyNoteText {
   answer: string;
   silent: string;
   only: string;
+  /** `only` for a trusted group: no "--ask and wait". */
+  onlyTrusted?: string;
   quoted: string;
   /** Header of the wake for a decided ask. */
   decided?: (yes: boolean, chat: string, id: string) => string;
@@ -229,7 +241,7 @@ export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind
     T.readFirst + " shikigami lark party read " + member.chat,
     T.answer + " shikigami lark party send " + member.chat + " --reply-to " + latest + " -- '…'",
     T.silent,
-    T.only,
+    member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
     "",
     T.quoted,
     ...shown.flatMap((lines) => ["", ...lines]),
@@ -254,7 +266,7 @@ export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeK
     T.readFirst + " shikigami lark party read " + member.chat,
     T.answer + " shikigami lark party send " + member.chat + " --reply-to " + String(message.message_id) + " -- '…'",
     T.silent,
-    T.only,
+    member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
     "",
     T.quoted,
     ...content.split("\n").map((line) => "> " + line),
@@ -472,7 +484,9 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
     const member: PartyMember = { chat: input.chat, owner: input.owner, joined: old?.joined ?? now, active: now, tenant: input.tenant ?? old?.tenant ?? null,
       ...(input.title !== undefined ? { title: input.title } : old?.title !== undefined ? { title: old.title } : {}),
       ...(input.keep === true ? { keep: true } : {}), ...(input.mentionOnly === true ? { mentionOnly: true } : {}), ...(input.all === true ? { all: true } : {}),
-      ...(input.reaction !== undefined ? { reaction: input.reaction } : {}) };
+      ...(input.reaction !== undefined ? { reaction: input.reaction } : {}),
+      // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
+      ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     p.members = [...p.members.filter((m) => m !== old), member];
     if (p.cursors[input.chat] === undefined) p.cursors[input.chat] = input.cursor;
     return { member, previous: old !== undefined && old.owner !== input.owner ? old.owner : null };
@@ -493,28 +507,38 @@ export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
   updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; });
 }
 
-/** Take one send from the loop-guard budget before lark-cli runs; refused at LOOP_LIMIT. */
-/** Sends counted against the loop guard now (an --all group counts only the last hour). */
+/** The loop guard counts per rolling hour in a standing group (--keep) or an --all group: those answer people all day
+ * while the user stays quiet (#5). A short-lived party counts "in a row until the user speaks". */
+export const hourlyGuard = (member: PartyMember | undefined): boolean => member?.all === true || member?.keep === true;
+
+/** Sends counted against the loop guard now (an hourly group counts only the last hour). */
 export function sendCount(p: PartyState, member: PartyMember, now = Date.now()): number {
-  return member.all === true ? (p.times[member.chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS).length : p.sends[member.chat] ?? 0;
+  return hourlyGuard(member) ? (p.times[member.chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS).length : p.sends[member.chat] ?? 0;
 }
 
-export function beginSend(chat: string, env: NodeJS.ProcessEnv, now = Date.now()): { ok: true } | { ok: false; count: number } {
-  return updateState(env, (state) => {
+export type SendBudget = { ok: true } | { ok: false; count: number; hourly: boolean; resumes: number | null };
+
+/** Take one send from the loop-guard budget before lark-cli runs; refused at LOOP_LIMIT. A trusted group has no limit. */
+export function beginSend(chat: string, env: NodeJS.ProcessEnv, now = Date.now()): SendBudget {
+  return updateState(env, (state): SendBudget => {
     const p = party(state);
     const member = p.members.find((m) => m.chat === chat);
-    if (member?.all === true) {
-      // A support group answers people all day: the limit is per rolling hour, not "in a row until the user speaks".
+    if (member?.trusted !== undefined) {
+      p.sends[chat] = (p.sends[chat] ?? 0) + 1;
+      p.pending[chat] = now;
+      return { ok: true };
+    }
+    if (hourlyGuard(member)) {
       const recent = (p.times[chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS);
       p.times[chat] = recent;
-      if (recent.length >= LOOP_LIMIT) return { ok: false as const, count: recent.length };
+      if (recent.length >= LOOP_LIMIT) return { ok: false as const, count: recent.length, hourly: true, resumes: Math.min(...recent) + ALL_WINDOW_MS };
       p.times[chat] = [...recent, now];
       p.sends[chat] = recent.length + 1;
       p.pending[chat] = now;
       return { ok: true as const };
     }
     const count = p.sends[chat] ?? 0;
-    if (count >= LOOP_LIMIT) return { ok: false as const, count };
+    if (count >= LOOP_LIMIT) return { ok: false as const, count, hourly: false, resumes: null };
     p.sends[chat] = count + 1;
     p.pending[chat] = now;
     return { ok: true as const };
@@ -533,6 +557,22 @@ export function endSend(chat: string, outcome: { id: string } | "failed" | "unkn
     const m = p.members.find((x) => x.chat === chat);
     if (m !== undefined) m.active = now;
   });
+}
+
+/** Mark a joined group trusted (now) or not (null). Null when this machine has not joined it. */
+export function setTrusted(chat: string, on: boolean, env: NodeJS.ProcessEnv, now = Date.now()): PartyMember | null {
+  return updateState(env, (state) => {
+    const m = party(state).members.find((x) => x.chat === chat);
+    if (m === undefined) return null;
+    if (on) m.trusted = m.trusted ?? now;
+    else delete m.trusted;
+    return { ...m };
+  });
+}
+
+/** Keep a sent message the commitment check would have stopped, so the user can see what was promised for them. */
+export function recordPromise(promise: PartyPromise, env: NodeJS.ProcessEnv): void {
+  updateState(env, (state) => { const p = party(state); p.promises = [...p.promises, promise].slice(-PROMISES_KEPT); });
 }
 
 export interface GroupUser { id: string; name: string }

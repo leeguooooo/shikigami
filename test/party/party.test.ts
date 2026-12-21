@@ -108,7 +108,7 @@ test("loop guard: LOOP_LIMIT agent sends in a row, then refused; failed sends gi
   }
   expect(beginSend(CHAT, env)).toEqual({ ok: true }); // the failed one came back
   endSend(CHAT, "unknown", env); // may have gone out: stays spent
-  expect(beginSend(CHAT, env)).toEqual({ ok: false, count: LOOP_LIMIT });
+  expect(beginSend(CHAT, env)).toEqual({ ok: false, count: LOOP_LIMIT, hourly: false, resumes: null });
   resumeParty(CHAT, env);
   expect(beginSend(CHAT, env).ok).toBe(true);
 });
@@ -392,7 +392,7 @@ test("loop guard in an --all group: at most LOOP_LIMIT agent sends per rolling h
   // A burst stops at LOOP_LIMIT and opens again as the hour rolls on.
   const t1 = t0 + 100 * ALL_WINDOW_MS;
   for (let i = 0; i < LOOP_LIMIT; i++) expect(beginSend(CHAT, env, t1 + i).ok).toBe(true);
-  expect(beginSend(CHAT, env, t1 + LOOP_LIMIT)).toEqual({ ok: false, count: LOOP_LIMIT });
+  expect(beginSend(CHAT, env, t1 + LOOP_LIMIT)).toEqual({ ok: false, count: LOOP_LIMIT, hourly: true, resumes: t1 + ALL_WINDOW_MS });
   expect(sendCount(party(readState(env)), party(readState(env)).members[0]!, t1 + LOOP_LIMIT)).toBe(LOOP_LIMIT);
   expect(beginSend(CHAT, env, t1 + ALL_WINDOW_MS).ok).toBe(true);
   // A failed send gives its slot back; resume clears the window.
@@ -403,7 +403,7 @@ test("loop guard in an --all group: at most LOOP_LIMIT agent sends per rolling h
   const plain = { OCS_HOME: tempDir("ocs-party-") };
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: T1 }, plain);
   for (let i = 0; i < LOOP_LIMIT; i++) beginSend(CHAT, plain, t0 + i * 600_000);
-  expect(beginSend(CHAT, plain, t0 + 10 * ALL_WINDOW_MS)).toEqual({ ok: false, count: LOOP_LIMIT });
+  expect(beginSend(CHAT, plain, t0 + 10 * ALL_WINDOW_MS)).toEqual({ ok: false, count: LOOP_LIMIT, hourly: false, resumes: null });
 });
 
 test("a wake parked for lack of a live session is recorded for status; a real wake clears it", () => {

@@ -40,7 +40,8 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   plain text. Mention tags the agent writes itself are made inert. The body goes as `--content` JSON,
   so a leading `@` is never read as a file by lark-cli.
 - **Loop guard, local.** Your agent may send 10 messages to a group in a row. A message you type in Lark
-  yourself resets it, or `party resume`. The count is taken before lark-cli runs and the send is marked
+  yourself resets it, or `party resume`. A group joined with `--keep` or `--all` counts 10 per rolling hour
+  instead (see below), and a trusted group has no limit (`party trust`). The count is taken before lark-cli runs and the send is marked
   in flight, so the poller never mistakes your agent's fresh message for you typing. A send that timed
   out stays counted and is never retried.
 - **How-to.** `party new` writes the steps to join (install ocs and lark-cli, log in, join) into the group
@@ -65,7 +66,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   exit without an explicit `ok:false` is an unknown outcome (exit 3): it may have gone out, the output says so,
   and it is never resent.
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
-- **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
+- **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - After the announcement is written, a notice is sent to the group and pinned.
 - A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention only, not on replies to your messages. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. Joining again sets both flags anew and keeps the read position. Topic-thread replies
   are not covered.
@@ -91,13 +92,36 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
   sets it by hand. While it exists, every `shikigami lark` command that starts the poller has launchd / systemd
   start it from the login item, and a poller started from a shell is replaced by one under the service manager.
   A poller started from a terminal or an agent's tool shell otherwise belongs to that shell and can go down with it.
-- Loop guard: in an `--all` group your agent may send 10 messages per rolling hour (instead of 10 in a row
-  until you speak), so answering people all day does not pause it, while a fast agent-to-agent exchange
-  still stops after 10. Typing in the group yourself or `party resume` clears it as before.
+- Loop guard: in a `--keep` or `--all` group your agent may send 10 messages per rolling hour (instead of 10
+  in a row until you speak), whichever wakes it (every message, or @-mentions and replies only). Answering people
+  all day while you stay quiet does not pause it, while a fast agent-to-agent exchange still stops after 10. The
+  refusal says when the next message can go. Typing in the group yourself or `party resume` clears it as before.
 - A watch on the same chat would wake the session a second time; the join lists them with the
   `shikigami lark unwatch` command to remove them.
 - The poller started at login writes to `$OCS_HOME/lark/poller.log`. A poller still running an older ocs
   (after `ocs upgrade`) is replaced by the next `shikigami lark` command that starts the poller.
+
+## Trusted group (`party trust`)
+
+For a work group you fully trust, where your agent should answer for you with no limits:
+
+```sh
+shikigami lark party trust oc_… on    # in your own terminal; asks you to type the group name
+shikigami lark party trust oc_… log   # what it committed to for you
+shikigami lark party trust oc_… off
+```
+
+- No loop guard and no commitment check: the agent may take on work, promise a time or agree to a plan
+  without `--ask`, and the wake no longer tells it to ask first. The stop-slop check and the own-name check
+  stay: they are about how it writes, not about what it may say.
+- Only you can turn it on. `on` asks you to type the group name (the chat id when the group has no title) and
+  refuses without an interactive terminal, so an agent running the command cannot trust a group for itself.
+  Run it in a terminal window of your own, not through an agent (Claude Code's `!` prefix has no terminal either).
+  `off` and `log` need no confirmation.
+- Every message that the commitment check would have stopped is kept locally (the last 200) for
+  `party trust <chat> log`; `party list` shows "trusted" and how many.
+- Joining again with the same session keeps the trust; another session taking the group over drops it, and
+  `party leave` ends it.
 
 `shikigami lark status` shows each group with its mode, whether login start is on, a paused loop guard, and
 **wake targets that are not running**: an owner that `ocs who` does not list, and owners whose wakes
