@@ -19,7 +19,7 @@
   <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
 </p>
 
-式神是运行在你电脑上的 AI 工作分身。它用你已登录的飞书或 Lark 账号跟进消息和任务，通过 [OCS](https://github.com/leeguooooo/open-cross-session) 调度开发会话。你可以让任务在后台跑，也可以打开 Rex 查看进度、暂停或继续，同一轮工作无需重新启动。
+式神是运行在你电脑上的 AI 工作分身。它用你已登录的飞书或 Lark 账号跟进消息和任务，钉钉和微信的回复也能通过同一套适配层接入，通过 [OCS](https://github.com/leeguooooo/open-cross-session) 调度开发会话。你可以让任务在后台跑，也可以打开 Rex 查看进度、暂停或继续，同一轮工作无需重新启动。
 
 > [!NOTE]
 > **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
@@ -45,11 +45,11 @@ shikigami background "$RUN_ID"
 
 ## 系统架构
 
-[![式神系统架构。飞书任务经授权与调度交给 OCS，Rex 接入同一轮次，核验结果经发件箱写回。独立的回复轮询服务唤醒原会话。](docs/assets/architecture.zh-CN.svg)](docs/assets/architecture.zh-CN.svg)
+[![式神系统架构。飞书或钉钉的任务经平台适配、授权与调度交给 OCS，Rex 接入同一轮次，核验结果经发件箱写回。每个聊天平台各有一个回复轮询服务，负责唤醒原会话。](docs/assets/architecture.zh-CN.svg)](docs/assets/architecture.zh-CN.svg)
 
-**同一账号，两条路径。** 任务控制器调度新工作并核验结果。回复轮询服务用 `ocs dm` 唤醒原会话，游标单独保存在 `$OCS_HOME/lark`，与任务数据库分开。
+**同一账号，两条路径。** 任务控制器调度新工作并核验结果。回复轮询服务用 `ocs dm` 唤醒原会话，游标单独保存在 `$OCS_HOME/<平台>`，与任务数据库分开。
 
-- **飞书负责交互。** [lark-cli](https://github.com/larksuite/cli) 使用当前账号的用户授权。默认无需注册新的飞书应用。
+- **平台负责交互。** 每个平台是一层适配，调用平台自己的命令行工具，用你的账号授权：飞书用 [lark-cli](https://github.com/larksuite/cli)，钉钉用 [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)，微信用 wechat-use。飞书默认无需注册新应用。
 - **式神负责交接。** 本地 SQLite 记录事件、授权、轮次、待发通知和审计日志。服务重启后按运行 ID 核对进度，无法确认的轮次保留现场。
 - **OCS 负责执行。** 通过命令行接入 Codex、Claude Code 或 Pi。执行端需支持托管轮次，可用 `ocs capabilities` 检查。仓库自带的隔离执行脚本面向 macOS。
 
@@ -68,7 +68,9 @@ shikigami help
 | 我想…… | 从这里开始 |
 | --- | --- |
 | 用一条自己的飞书任务验证轮询 | [配置影子模式](docs/configuration.zh-CN.md#先验证读取) |
-| 等同事回复后唤醒原来的开发会话 | [消息跟进](docs/lark.md) |
+| 等同事回复后唤醒原来的开发会话 | [飞书消息跟进](docs/lark.md) · [钉钉和微信](docs/platforms.zh-CN.md#回复唤醒) |
+| 用钉钉待办派发任务 | [平台接入](docs/platforms.zh-CN.md#钉钉) |
+| 接入新的聊天或任务平台 | [接入新平台](docs/platforms.zh-CN.md#接入新平台) |
 | 在支持群里处理提及和回复 | [群协作](docs/party.md) |
 | 查看当前授权范围、接入模型 | [执行边界](docs/configuration.zh-CN.md#执行边界) |
 

@@ -2,7 +2,7 @@
 
 A Lark / Feishu group to work through one issue with colleagues, where each person's agent answers as
 them. Built on `shikigami lark` ([lark.md](./lark.md)): the same poller, delivery rules and lark-cli login.
-The code lives in `src/party/`, apart from the core ocs commands.
+The code lives in `src/platforms/lark/party/`, apart from the core ocs commands. Agent party is Lark only (capability `party`).
 
 A Lark group to work through one issue with colleagues. Each person takes part as themselves, and
 their AI agent, if they bring one, speaks as them too: nothing marks a message as written by an agent.

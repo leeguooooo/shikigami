@@ -45,6 +45,17 @@ shikigami runs
 
 Look for the task in `tasks` with state `pending_auth`. On a fresh setup, `runs` returns an empty array. This exercise neither calls a model nor posts a comment. An empty `testTasks` array skips all tasks in shadow mode. You can complete the test task manually in Lark.
 
+## Choosing a platform
+
+Lark is the default. To take tasks from DingTalk todos instead, set `platform` and, if `dws` is not on `PATH`, its absolute path. `owner` is then your DingTalk `userId` (`dws contact user get-self`).
+
+| Setting | Behavior |
+| --- | --- |
+| `platform` | `lark` (default) or `dingtalk`. WeChat has no tasks, so it is wake-only and never a value here. |
+| `dws` | Absolute path of the DingTalk CLI. `OCS_DWS_CLI` overrides it. |
+
+The database remembers its platform. Starting the same `SHIKIGAMI_HOME` with a different `platform` stops with an error, because task ids from one platform mean nothing on another. Use one `SHIKIGAMI_HOME` per platform, as you already do per account and mode. What differs on DingTalk is listed in [Platforms](platforms.md#dingtalk).
+
 ## Tasks and group messages
 
 In live mode, Shikigami follows open tasks assigned to you whose titles start with `[Shikigami]`. It skips subtasks, recurring tasks, tasks with reminders and completed tasks. The first matching rule selects the project from the title and description. Changing the task content invalidates previous approval.
