@@ -2,19 +2,19 @@
 
 [首页](../README.zh-CN.md) · [English](platforms.md) · [配置](configuration.zh-CN.md)
 
-式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。Slack 没有这样的工具，它的适配层用你自己的用户 token 直接调 Web API。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
+式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。Slack 和 Telegram 没有这样的工具：Slack 用你自己的用户 token 直接调 Web API，Telegram 通过 [GramJS](https://github.com/gram-js/gramjs) 用你的账号走 MTProto。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
 
-| | 飞书 | 钉钉 | 微信 | Slack |
-| --- | --- | --- | --- | --- |
-| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token |
-| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 |
-| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 |
-| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` |
-| 话题内回复 | 支持 | 支持 | 不支持 | 支持 |
-| 交接表情 | 支持 | 不支持 | 不支持 | 不支持 |
-| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 |
-| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 |
+| | 飞书 | 钉钉 | 微信 | Slack | Telegram |
+| --- | --- | --- | --- | --- | --- |
+| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 |
+| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 |
+| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 |
+| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
+| 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 |
+| 交接表情 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 |
 
 ## 回复唤醒
 
@@ -24,6 +24,7 @@
 shikigami dingtalk send -- --group cidXXXX --text "帮忙看下构建？" --yes
 shikigami wechat send -- --recipient "Alice" --text "帮忙看下构建？"
 shikigami slack send -- --channel C0123ABCD --text "帮忙看下构建？"
+shikigami telegram send -- --chat @alice --text "帮忙看下构建？"
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -65,6 +66,22 @@ Slack 只做回复唤醒，用你本人的身份：适配层用用户 token，�
 - 发送超时可能已经发出去了：报告为结果未知，不会重发。
 
 适配层按 Slack Web API 文档编写。维护者没有在真实工作区跑过，留给使用 Slack 的人验证和改进。欢迎直接提 PR，在 PR 里写明哪些步骤在真实账号上跑过，参考[参与开发](../CONTRIBUTING.zh-CN.md)。
+
+## Telegram
+
+Telegram 只做回复唤醒，用你本人的账号，通过 [GramJS](https://github.com/gram-js/gramjs) 走 MTProto（Telegram 客户端用的协议）。机器人 token 不行：机器人读不到没把它拉进去的会话，别人回复的也是你，不是机器人。
+
+1. 在 <https://my.telegram.org> → API development tools 拿到 `api_id` 和 `api_hash`。
+2. 在你自己的终端里运行 `shikigami telegram login`。它会问 api id 和 hash（也可以设 `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`）、手机号、登录验证码和两步验证密码，然后写入 `~/.config/shikigami/telegram.json`，权限 600。想放别处就设 `OCS_TELEGRAM_SESSION_FILE`。在 agent 里运行会直接拒绝：验证码和密码要你自己输。
+3. 这个文件等于你账号的完整登录，别外传。不用了可以在 Telegram → 设置 → 设备 里结束它。
+
+- 会话是 Telegram 带标记的 peer ID：个人（`777000111`）、群（`-123…`）、频道或超级群（`-100…`）。消息号写成 `<会话>/<编号>`，因为消息编号只在同一个会话里唯一。`send` 也接受 `--chat @用户名`。
+- `send -- --chat <ID|@用户名> --text …`；`reply -- --reply-to <会话>/<编号> --text …` 引用那条消息回复。
+- 引用了你那条消息的回复才算回复。一对一聊天里对方之后发的每条都算；`--wide` 收群里的所有消息。论坛话题按整个群读：话题里的普通消息不算引用了话题的第一条。
+- 会话字符串里没有各个会话的 access hash，所以每个进程第一次遇到不认识的会话时，会读一次你的会话列表。
+- 发送时没收到 Telegram 的应答，消息可能已经发出：报告为结果未知，不会重发。
+
+适配层按 GramJS 和 Telegram API 文档编写。维护者没有在真实账号上跑过，留给使用 Telegram 的人验证和改进。欢迎直接提 PR，在 PR 里写明哪些步骤在真实账号上跑过，参考[参与开发](../CONTRIBUTING.zh-CN.md)。
 
 ## 接入新平台
 

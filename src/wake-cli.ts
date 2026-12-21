@@ -134,7 +134,7 @@ export function platformAutostartPlan(id: string, env: NodeJS.ProcessEnv, platfo
     label: "com.leeguooooo.shikigami." + id,
     args: [id, "serve"],
     unit: "shikigami-" + id + ".service",
-    description: "Shikigami " + (id === "lark" ? "Lark" : id === "dingtalk" ? "DingTalk" : id === "wechat" ? "WeChat" : id === "slack" ? "Slack" : id) + " poller",
+    description: "Shikigami " + (id === "lark" ? "Lark" : id === "dingtalk" ? "DingTalk" : id === "wechat" ? "WeChat" : id === "slack" ? "Slack" : id === "telegram" ? "Telegram" : id) + " poller",
     windows: null,
     log: wakePollerLogPath(env, id),
     restartOnFailure: true,
