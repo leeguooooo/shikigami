@@ -55,8 +55,29 @@ export class User {
     }
     if (head.toString().includes("lark-cli-ext"))
       throw Error("Cannot use external fallback shim");
-    const user = invoke(this.config.lark, ["auth", "status", "--json"])
-      .identities?.user;
+    const identity = () =>
+      invoke(config.lark, ["auth", "status", "--json"]).identities?.user;
+    let user = identity();
+    // auth status can report a renewable session without renewing it.
+    // Ask the official CLI for one read, then verify the owner again before any write.
+    if (
+      config.owner &&
+      user?.openId === config.owner &&
+      user?.status === "needs_refresh"
+    ) {
+      const read = invoke(config.lark, [
+        "task",
+        "tasks",
+        "list",
+        "--page-size",
+        "1",
+        "--as",
+        "user",
+      ]);
+      if (read.ok !== true || read.identity !== "user")
+        throw Error("User session refresh failed");
+      user = identity();
+    }
     if (
       user?.status !== "ready" ||
       !this.config.owner ||
