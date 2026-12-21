@@ -39,7 +39,7 @@ Your organization's admin has to allow the DingTalk CLI first; dws is still in i
 - **Todos have no followers.** Adding a follower only logs a line.
 - **Messages carry a send time, not a sequence number.** Two messages can share a position, so the poller re-reads the last one and skips what it has already handled.
 
-The adapter follows the dws message contract (`im.message-list.v1`) and the 1.0.73 command schema. Todo output fields are not documented, so [`normalize.ts`](../src/platforms/dingtalk/normalize.ts) accepts the spellings seen so far. It has not been run against a real DingTalk account yet. Please report what `dws todo +get-my-tasks --format json` prints if a task is missed.
+The adapter follows the dws message contract (`im.message-list.v1`) and the 1.0.73 command schema. Todo output fields are not documented, so [`normalize.ts`](../src/platforms/dingtalk/normalize.ts) accepts the spellings seen so far. The maintainers have not run it against a real DingTalk account; verifying and improving it is left to DingTalk users. If a task is missed, please report what `dws todo +get-my-tasks --format json` prints, with private content removed. Pull requests are welcome: say which steps you ran on a real account (see [Contributing](../CONTRIBUTING.md)).
 
 ## WeChat
 

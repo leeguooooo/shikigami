@@ -39,7 +39,7 @@ dws 还在共创阶段，要先由组织管理员开通命令行权限，再用 
 - **待办没有关注人。** 添加关注人只记一行日志。
 - **消息只有发送时间，没有序号。** 两条消息可能同一时刻，轮询时会重读最后一条，已处理的跳过。
 
-适配层按 dws 的消息契约（`im.message-list.v1`）和 1.0.73 的命令 schema 编写。待办输出的字段没有文档，[`normalize.ts`](../src/platforms/dingtalk/normalize.ts) 兼容目前见过的几种写法。还没在真实钉钉账号上跑过。漏了任务时，请把 `dws todo +get-my-tasks --format json` 的输出（去掉隐私内容）发给我们。
+适配层按 dws 的消息契约（`im.message-list.v1`）和 1.0.73 的命令 schema 编写。待办输出的字段没有文档，[`normalize.ts`](../src/platforms/dingtalk/normalize.ts) 兼容目前见过的几种写法。维护者没有在真实钉钉账号上跑过，留给使用钉钉的人验证和改进。漏了任务时，请把 `dws todo +get-my-tasks --format json` 的输出（去掉隐私内容）发给我们。欢迎直接提 PR，在 PR 里写明哪些步骤在真实账号上跑过，参考[参与开发](../CONTRIBUTING.zh-CN.md)。
 
 ## 微信
 
