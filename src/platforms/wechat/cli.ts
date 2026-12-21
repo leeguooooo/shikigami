@@ -24,21 +24,28 @@ function target(args: string[]): { text: string; recipient: string } | null {
  * wechat-use sends in the background and reports no message id, so find it: `sent --in` gives the chat id,
  * then that chat's history gives our row with the same text.
  */
-async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promise<Sent | null> {
+export async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promise<Sent | null> {
   if (kind === "reply") { console.error("WeChat has no reply-to in wechat-use send; use shikigami wechat send"); return null; }
   const t = target(args);
   const started = Math.floor(Date.now() / 1000) - 5;
   const result = await run(["send", ...args, "--json"]);
   process.stdout.write(result.stdout);
   if (result.stderr !== "") process.stderr.write(result.stderr);
-  if (result.code !== 0) { console.error("wechat-use failed; nothing was registered"); process.exitCode = result.code ?? 1; return null; }
+  let out: Record<string, unknown> = {};
+  try {
+    const v = JSON.parse(result.stdout);
+    if (isObject(v)) out = v;
+  } catch { /* no JSON: decided by the exit code alone */ }
+  // "submitted_unconfirmed" exits non-zero, yet the message usually went out (filehelper always ends here).
+  // Look for it in history like a confirmed send; it is never sent again either way.
+  const submitted = out.submitted === true || out.sent === true;
+  if (result.code !== 0 && !submitted) { console.error("wechat-use failed; nothing was registered"); process.exitCode = result.code ?? 1; return null; }
   if (args.includes("--dry-run") || t === null) return null;
   let resolved: string | null = null;
-  try {
-    const out = JSON.parse(result.stdout) as Record<string, unknown>;
-    const v = out.resolved_wxid ?? out.wxid ?? out.chat_id;
-    if (typeof v === "string" && WECHAT_CHAT_RE.test(v)) resolved = v;
-  } catch { /* fall back to sent --in */ }
+  const diagnostic = isObject(out.diagnostic) ? out.diagnostic : {};
+  for (const v of [out.resolved_wxid, out.wxid, out.chat_id, diagnostic.wxid]) {
+    if (typeof v === "string" && WECHAT_CHAT_RE.test(v)) { resolved = v; break; }
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
     await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     // A nickname can look like an id ("backend"): only trust what wechat-use resolved.
@@ -47,9 +54,13 @@ async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promis
     const h = await history(run, chat, started);
     if (!h.ok) continue;
     const mine = h.value.messages.filter((m) => m.sender?.id === WECHAT_SELF && String(m.content).trim() === t.text.trim()).pop();
-    if (mine !== undefined) return { id: String(mine.message_id), chat, as: "user", position: Number(mine.message_position), thread: null };
+    if (mine !== undefined) {
+      if (result.code !== 0) { console.error("wechat-use could not confirm delivery, but the message is in WeChat's history"); process.exitCode = 0; }
+      return { id: String(mine.message_id), chat, as: "user", position: Number(mine.message_position), thread: null };
+    }
   }
-  console.error("sent, but could not find the message in WeChat's history yet; nothing was registered");
+  if (result.code !== 0) process.exitCode = result.code ?? 1;
+  console.error("sent, but could not find the message in WeChat's history yet; nothing was registered. Do not resend.");
   return null;
 }
 

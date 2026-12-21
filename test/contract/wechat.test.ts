@@ -63,3 +63,31 @@ test("wechat · own rows are marked, quotes become reply_to, recalls are deleted
   expect(WECHAT_CHAT.capabilities.tasks).toBeFalse();
   expect(WECHAT_CHAT.ids.chat.test("wxid_abcd1234")).toBeTrue();
 });
+
+
+test("send: wechat-use 'submitted_unconfirmed' still finds the message in history, and never sends twice", async () => {
+  const { send } = await import("../../src/platforms/wechat/cli.ts");
+  const now = Math.floor(Date.now() / 1000);
+  const calls: string[][] = [];
+  const unconfirmed = { ok: false, sent: true, submitted: true, status: "submitted_unconfirmed", diagnostic: { wxid: "filehelper" } };
+  const run: CliRun = async (args) => {
+    calls.push([...args]);
+    if (args[0] === "send") return { code: 3, stdout: JSON.stringify(unconfirmed), stderr: "" };
+    if (args[0] === "history") return { code: 0, stdout: JSON.stringify({ meta: {}, rows: [row("632125944107746431", now, { display_text: "hello", sender_is_self: true })] }), stderr: "" };
+    return { code: 1, stdout: "", stderr: "unexpected" };
+  };
+  const sent = await send(run, "send", ["hello", "filehelper"]);
+  expect(sent).toMatchObject({ id: "632125944107746431", chat: "filehelper" });
+  expect(calls.filter((c) => c[0] === "send").length).toBe(1);
+  expect(process.exitCode).toBe(0);
+
+  const failed: CliRun = async (args) => {
+    calls.push([...args]);
+    return { code: 3, stdout: JSON.stringify({ ok: false, sent: false, submitted: false }), stderr: "" };
+  };
+  calls.length = 0;
+  expect(await send(failed, "send", ["hello", "filehelper"])).toBeNull();
+  expect(calls.map((c) => c[0])).toEqual(["send"]);
+  expect(process.exitCode).toBe(3);
+  process.exitCode = 0;
+}, 20000);
