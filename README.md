@@ -1,6 +1,6 @@
 # 式神 Shikigami
 
-式神用当前登录的 Lark 用户收任务、写评论和跟进群消息。已有的「Claude Code Agent」只用来辨认任务指派。无需创建应用或提供机器人密钥。
+式神用你当前登录的 Lark 账号收任务、写评论和跟进群消息，通过 OCS 调用你配置的开发工具。默认无需创建应用或提供机器人密钥。
 
 ## 安装
 
@@ -17,8 +17,8 @@ sh install.sh
 
 ## 使用
 
-建任务，指派给已有的 Claude Code Agent。控制器只看当前用户有权读取的任务。
-本人核对任务后按评论提示回复 `/启动 <摘要> query`。支持 query、code、pr、deploy-test、device。
+默认情况下，在飞书里创建一个由你本人负责的任务，标题以 `[式神]` 开头，例如 `[式神] 排查登录失败`。式神只轮询当前账号可见的任务。影子模式还需将任务 GUID 加入 `testTasks`，且不会发送评论。
+正式运行时，核对任务后按评论提示回复 `/启动 <摘要> query`。支持 query、code、pr、deploy-test、device。
 修改正文会撤销原确认。其他人的指令只记入事件并提醒本人。
 
 - `/继续 <摘要> query 补充问题` 在当前轮结束后处理。能核实上一轮的会话就续跑，否则将历史作为数据交给新一轮。
@@ -33,13 +33,12 @@ sh install.sh
 
 将配置写入权限为 0700 的 ~/.shikigami 目录下的 config.json，文件权限设为 0600。
 owner 取自 `lark-cli auth status --json` 的 identities.user.openId。
-lark 指向官方 CLI，避免自动外发的包装器。agentId 填已有负责人的 app ID，只用作成员过滤条件。未填时只识别本人负责、标题以 [式神] 开头的任务。
+lark 指向官方 CLI，避免自动外发的包装器。
 
 ```json
 {
   "owner": "ou_replace",
   "lark": "/opt/homebrew/bin/lark-cli",
-  "agentId": "cli_existing_assignee",
   "rules": [
     {
       "match": "验收",
@@ -52,6 +51,8 @@ lark 指向官方 CLI，避免自动外发的包装器。agentId 填已有负责
   "groups": []
 }
 ```
+
+可选的 `agentId` 用于兼容已有的应用指派流程。配置后，正式运行时只接收该应用担任负责人的任务，群内新建的任务也会指派给它，你本人作为关注人。这个字段不决定由哪个模型执行任务。
 
 也可用 projectRules 指向现有 project-rules.json。规则按顺序匹配。groups 逐条配置 id、external 和 since（ISO 时间）。只接收以 [式神] 开头的需求。直接授权须在 grants 中按发送人 open_id、项目绝对路径和操作数组登记。默认仅本人。外部群需求不自动加入外部联系人，外发必须审批。
 
