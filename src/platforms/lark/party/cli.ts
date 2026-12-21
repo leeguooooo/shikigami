@@ -58,7 +58,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction"], join: ["to", "keep", "mention-only", "all", "reaction"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -73,6 +73,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const mentionOnly = parsed.flags.has("mention-only");
   const all = parsed.flags.has("all");
   if (all && mentionOnly) throw new Error(L.partyAllMentionOnly);
+  // --bots: messages from any bot or app wake like people's; --from-app: only these apps (#8).
+  const fromApp = parsed.flags.get("from-app");
+  if (parsed.flags.has("bots") && fromApp !== undefined) throw new Error(L.partyBotsBoth);
+  if (fromApp === true || (typeof fromApp === "string" && !fromApp.split(",").every((x) => /^cli_[A-Za-z0-9]{6,32}$/.test(x.trim())))) throw new Error(L.partyBadApp);
+  const bots: "all" | string[] | undefined = parsed.flags.has("bots") ? "all" : typeof fromApp === "string" ? [...new Set(fromApp.split(",").map((x) => x.trim()))] : undefined;
   const reaction = flag("reaction");
   if (reaction !== undefined) checkReaction(reaction, L);
   if (action !== "new") {
@@ -136,7 +141,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const chat = String(created.data.chat_id ?? "");
     if (!CHAT_ID_RE.test(chat)) throw new Error(L.partyCreateFailed("no chat_id"));
     const users = await groupUsers(run, chat, L);
-    const { member } = joinParty({ chat, owner, cursor: -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, title, keep, all, reaction }, env);
+    const { member } = joinParty({ chat, owner, cursor: -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, title, keep, all, reaction, bots }, env);
     await writeGuide(run, chat, title, L, env);
     console.log(L.partyCreated(title, chat, invite.map((u) => u.name).join(", ") || "-", owner));
     if (typeof created.data.share_link === "string") console.log("  " + created.data.share_link);
@@ -153,7 +158,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const listed = parseLarkJson(await run(["im", "+chat-messages-list", "--chat-id", chat, "--as", "user", "--order", "desc", "--page-size", "1", "--no-reactions", "--format", "json"]));
     if (!listed.ok) throw new Error(L.lookupFailed(chat, listed.error.message || listed.error.type));
     const top = Number(((listed.data.messages as LarkMessage[] | undefined) ?? [])[0]?.message_position);
-    const { member, previous } = joinParty({ chat, owner, cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction }, env);
+    const { member, previous } = joinParty({ chat, owner, cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction, bots }, env);
     if (previous !== null) console.error(L.partyTakenOver(previous));
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
@@ -469,7 +474,7 @@ export function checkReaction(emoji: string, L: Pick<Text, "badReaction" | "answ
 
 export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0): string {
   return [m.chat, m.title ?? "", "→ " + m.owner, m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
-    m.reaction !== undefined ? L.partyReaction(m.reaction) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
+    m.bots !== undefined ? L.partyBotsTag(m.bots) : "", m.reaction !== undefined ? L.partyReaction(m.reaction) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
     m.trusted !== undefined ? L.partyTrustedTag + (promises > 0 ? "  " + L.partyPromisesTag(promises) : "")
       : sends >= LOOP_LIMIT ? L.partyLoopPaused(LOOP_LIMIT, hourlyGuard(m)) : L.partyLoop(sends, LOOP_LIMIT)].filter((s) => s !== "").join("  ");
 }

@@ -96,6 +96,11 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
   in a row until you speak), whichever wakes it (every message, or @-mentions and replies only). Answering people
   all day while you stay quiet does not pause it, while a fast agent-to-agent exchange still stops after 10. The
   refusal says when the next message can go. Typing in the group yourself or `party resume` clears it as before.
+- Bots and apps do not wake the session unless you let them in. `--bots` (on `new` / `join`) lets every bot
+  and app message through the same way as people's; `--from-app cli_a1b2c3,cli_d4e5f6` lets in only those apps,
+  so another bot posting in the group does not wake the session. Your own app (lark-cli's `appId`) is always
+  ignored, so the agent's own bot messages cannot wake it in a loop. A group fed by a webhook bot that posts a card
+  per user report: `party join oc_… --to claude-… --all --keep --from-app cli_…`.
 - A watch on the same chat would wake the session a second time; the join lists them with the
   `shikigami lark unwatch` command to remove them.
 - The poller started at login writes to `$OCS_HOME/lark/poller.log`. A poller still running an older ocs
