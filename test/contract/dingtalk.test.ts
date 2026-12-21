@@ -86,6 +86,14 @@ test("dingtalk · a permission error is not a deleted task", () => {
   expect((error as Error).message).not.toContain("Task unavailable");
 });
 
+test("dingtalk · the digest of a mapped todo is pinned (a mapping change would void pending /start and /approve codes)", async () => {
+  const { snapshot } = await import("../../src/policy.ts");
+  const { toTask } = await import("../../src/platforms/dingtalk/normalize.ts");
+  const task = toTask({ taskId: "todo001", subject: "[Shikigami] repo", description: "d", executorIds: [OWNER], creatorId: OWNER, done: false, modifiedTime: 1764554400000 })!;
+  expect(snapshot(task)).toBe(snapshot(toTask({ taskId: "todo001", subject: "[Shikigami] repo", description: "d", executorIds: [OWNER], creatorId: OWNER, done: false, modifiedTime: 1764554400000 })!));
+  expect(snapshot(task)).toMatchSnapshot();
+});
+
 test("dingtalk · times: naive text is UTC+8, seconds become milliseconds", () => {
   expect(toMs("2026-12-01 10:00:00")).toBe(Date.parse("2026-12-01T02:00:00Z"));
   expect(toMs(1764554400)).toBe(1764554400000);
