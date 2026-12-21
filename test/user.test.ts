@@ -283,3 +283,31 @@ test("user-side comment image upload is scoped to a matching task, cleans up and
   ]);
   expect(calls.at(-1)).toBe("done");
 });
+import { TaskNotFound } from "../src/lark-user.ts";
+test("unavailable tasks do not block other work or trigger replays, connection loss is not deletion", () => {
+  const { s, api, start } = harness();
+  const old = { ...task, guid: "missing" };
+  s.observe(old);
+  s.comment(old.guid, {
+    ...start,
+    id: "old-start",
+    content: "/启动 " + snapshot(old).slice(0, 16) + " query",
+  });
+  const get = api.task.bind(api);
+  api.task = (id: string) => {
+    if (id === old.guid) throw Error("offline");
+    return get(id);
+  };
+  expect(() => s.poll()).toThrow("offline");
+  expect(s.task(old.guid)?.state).toBe("queued");
+  api.task = (id: string) => {
+    if (id === old.guid) throw new TaskNotFound();
+    return get(id);
+  };
+  api.comments = [start];
+  s.exec("update tasks set poll=0");
+  s.tick();
+  expect(s.task(old.guid)?.state).toBe("cancelled");
+  expect(s.task(task.guid)?.state).toBe("running");
+  expect(s.all("select * from queue where task=?", old.guid)).toHaveLength(0);
+});

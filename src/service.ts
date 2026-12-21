@@ -11,21 +11,45 @@ import {
   answerScope,
   questionProject,
 } from "./policy.ts";
-import { invoke } from "./lark-user.ts";
+import { invoke, TaskNotFound } from "./lark-user.ts";
 
 export class Service extends Engine {
+  private lookup(id: string): any {
+    try {
+      return this.api.task(id);
+    } catch (error) {
+      if (!(error instanceof TaskNotFound)) throw error;
+      if (this.task(id)?.state !== "cancelled" && this.task(id)) {
+        this.atomic(() => {
+          this.stop(id);
+          this.exec(
+            "update outbox set state='obsolete' where task=? and state='pending'",
+            id,
+          );
+          this.audit(id, "unavailable", "1470404");
+          this.notify(
+            id,
+            "任务无法访问，已停止派发 " + id,
+            "private",
+            "missing:" + id,
+          );
+        });
+      }
+      return { guid: id, status: "unavailable" };
+    }
+  }
   poll() {
     const now = Date.now(),
       shadow = this.cfg.shadow !== false;
     const list = shadow
-      ? (this.cfg.testTasks ?? []).map((id) => this.api.task(id))
+      ? (this.cfg.testTasks ?? []).map((id) => this.lookup(id))
       : this.api.list("items", "task", "tasks", "list", "--page-size", "100");
     const seen = new Set<string>();
     for (const t of list) {
       if (!eligible(t, this.cfg) && !this.task(t.guid)) continue;
       if (this.task(t.guid)?.state === "done" && t.status === "done") continue;
       seen.add(t.guid);
-      this.observe(shadow ? t : this.api.task(t.guid));
+      this.observe(shadow ? t : this.lookup(t.guid));
     }
     for (const t of this.all(
       "select * from tasks where state!='cancelled' and poll<=?",
@@ -34,7 +58,7 @@ export class Service extends Engine {
       if (t.id.startsWith("question:")) continue;
       if (shadow && !this.cfg.testTasks?.includes(t.id)) continue;
       if (!seen.has(t.id) && t.state !== "done")
-        this.observe(this.api.task(t.id));
+        this.observe(this.lookup(t.id));
       if (this.task(t.id)?.state === "cancelled" || now - t.updated > 30 * day)
         continue;
       for (const c of this.api.list(
@@ -132,7 +156,7 @@ export class Service extends Engine {
       }
       const p = JSON.parse(a.body);
       if (!this.cfg.executor || !actionValid(p.action)) continue;
-      const current = this.api.task(a.task);
+      const current = this.lookup(a.task);
       if (
         !eligible(current, this.cfg) ||
         snapshot(current) !== p.digest ||
@@ -170,7 +194,7 @@ export class Service extends Engine {
         x.kind === "complete" &&
         (!task ||
           task.state !== "done" ||
-          snapshot(this.api.task(x.task)) !== task.digest)
+          snapshot(this.lookup(x.task)) !== task.digest)
       )
         continue;
       if (
@@ -426,7 +450,7 @@ export class Service extends Engine {
           this.stop(row.id);
         continue;
       }
-      const current = this.api.task(row.id);
+      const current = this.lookup(row.id);
       if (!eligible(current, this.cfg) || snapshot(current) !== row.digest)
         this.observe(current);
     }

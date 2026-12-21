@@ -2,6 +2,11 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { openSync, closeSync, readSync } from "node:fs";
 import type { Config } from "./policy.ts";
+export class TaskNotFound extends Error {
+  constructor() {
+    super("Lark task unavailable (1470404)");
+  }
+}
 export function invoke(bin: string, args: string[], input?: string) {
   const r = spawnSync(bin, args, {
     input,
@@ -10,7 +15,19 @@ export function invoke(bin: string, args: string[], input?: string) {
     maxBuffer: 8 * 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  if (r.status !== 0)
+  if (r.status !== 0) {
+    if (args[0] === "task" && args[1] === "tasks" && args[2] === "get") {
+      for (const output of [r.stdout, r.stderr]) {
+        let payload;
+        try {
+          payload = JSON.parse(output);
+        } catch {
+          continue;
+        }
+        if (payload?.ok === false && payload.error?.code === 1470404)
+          throw new TaskNotFound();
+      }
+    }
     throw Error(
       "Command failed: " +
         bin +
@@ -20,6 +37,7 @@ export function invoke(bin: string, args: string[], input?: string) {
         (r.status ?? "unknown") +
         ")",
     );
+  }
   return JSON.parse(r.stdout);
 }
 export class User {
@@ -50,6 +68,14 @@ export class User {
   call(...args: string[]) {
     this.check();
     const r = invoke(this.config.lark, [...args, "--as", "user"]);
+    if (
+      args[0] === "task" &&
+      args[1] === "tasks" &&
+      args[2] === "get" &&
+      r.ok === false &&
+      r.error?.code === 1470404
+    )
+      throw new TaskNotFound();
     if (!r.ok || r.identity !== "user") throw Error("Expected user response");
     return r.data;
   }
