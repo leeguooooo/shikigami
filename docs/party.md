@@ -130,7 +130,8 @@ shikigami lark party trust oc_… off
 `shikigami lark status` shows each group with its mode, whether login start is on, a paused loop guard, and
 **wake targets that are not running**: an owner that `ocs who` does not list, and owners whose wakes
 `ocs dm` parked because no session was live (stored in that address's DM channel, nobody has seen them).
-Rebind with `party join <oc_chat> --to <address>`.
+Rebind with `party join <oc_chat> --to <address>`. With the on-call service installed, you are also
+[asked in Lark](oncall.md#when-a-groups-agent-is-gone) and can stop or hand over with a tap.
 
 For each live Claude wake target it also shows **how big its context is** (the last model call in its own
 transcript): every wake re-reads that much. Over 100k tokens it suggests binding the group to a fresh

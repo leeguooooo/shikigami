@@ -23,7 +23,7 @@ import {
   liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { partyTitle, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
+import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
@@ -102,7 +102,11 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
   if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
-  if (sub === "oncall" && !parsed.flags.size) return oncall(rest);
+  if (sub === "oncall" && !parsed.flags.size) return oncall(rest, {
+    members: () => party(readState(env)).members,
+    leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null,
+    transfer: (chat, owner, to) => transferParty(chat, owner, to, env),
+  });
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],

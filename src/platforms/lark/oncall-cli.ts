@@ -12,15 +12,16 @@ import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
 import { Desk, home } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
+import type { PartyActions } from "./oncall-absent.ts";
 
 const label = "com.leeguooooo.shikigami.oncall";
 const xml = (x: string) =>
   "<string>" +
   x.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") +
   "</string>";
-export async function oncall(args: string[]) {
+export async function oncall(args: string[], party?: PartyActions) {
   process.umask(0o077);
-  const desk = new Desk();
+  const desk = new Desk(undefined, undefined, party);
   const [op, ...rest] = args;
   if (op === "serve") return desk.serve();
   if (op === "supervise") {

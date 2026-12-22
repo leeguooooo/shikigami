@@ -515,6 +515,15 @@ export function leaveParty(chat: string, env: NodeJS.ProcessEnv): PartyMember | 
   });
 }
 
+/** Another session takes the group over with everything but trust, which was given to the old one. False when it is no longer `from`'s. */
+export function transferParty(chat: string, from: string, to: string, env: NodeJS.ProcessEnv): boolean {
+  const p = party(readState(env));
+  const old = p.members.find((m) => m.chat === chat);
+  if (old === undefined || old.owner !== from) return false;
+  joinParty({ ...old, owner: to, cursor: p.cursors[chat] ?? -1, takeover: true }, env);
+  return true;
+}
+
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
   updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; const c=control(state);if(c)c.held=c.held.filter(x=>x!==chat); });
 }
