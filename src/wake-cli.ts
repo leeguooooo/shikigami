@@ -145,7 +145,7 @@ export function platformAutostartPlan(id: string, env: NodeJS.ProcessEnv, platfo
 }
 
 /** Lower-cased addresses `ocs who` lists as live (ids, names, workspace aliases); null when it could not tell. */
-export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>): Promise<Map<string, string> | null> {
+export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>, pids?: Map<string, number>): Promise<Map<string, string> | null> {
   const command = "ocs", args: string[] = [];
   return new Promise((resolve) => {
     let out = "";
@@ -164,7 +164,7 @@ export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<strin
         const map = new Map<string, string>();
         for (const e of entries) {
           const id = String(e.id ?? e.target ?? "");
-          for (const key of ["id", "name", "workspaceAlias", "address","target","threadId"]) if (typeof e[key] === "string") { const k=(e[key] as string).toLowerCase(); map.set(k,id); if(typeof e.cwd==="string")projects?.set(k,e.cwd); }
+          for (const key of ["id", "name", "workspaceAlias", "address","target","threadId"]) if (typeof e[key] === "string") { const k=(e[key] as string).toLowerCase(); map.set(k,id); if(typeof e.cwd==="string")projects?.set(k,e.cwd); if(Number.isSafeInteger(e.pid)&&(e.pid as number)>0)pids?.set(k,e.pid as number); }
         }
         finish(map);
       } catch { finish(null); }

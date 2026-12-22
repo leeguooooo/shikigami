@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
 import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
+import { showScreen } from "./oncall-screen.ts";
 import type { PartyActions } from "./oncall-absent.ts";
 
 const label = "com.leeguooooo.shikigami.oncall";
@@ -23,7 +24,11 @@ export async function oncall(args: string[], party?: PartyActions) {
   process.umask(0o077);
   const desk = new Desk(undefined, undefined, party);
   const [op, ...rest] = args;
-  if (op === "serve") return desk.serve();
+  if (op === "serve") {
+    const serving = desk.serve();
+    showScreen(desk);
+    return serving;
+  }
   if (op === "supervise") {
     const rex = rest[0];
     if (!rex || !existsSync(rex)) throw Error("Rex unavailable");

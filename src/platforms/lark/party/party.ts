@@ -283,12 +283,12 @@ export interface PartyPollDeps {
   onError?: (error: LarkError) => Promise<void>;
 }
 
-export interface PartyReport { delivered: number; failed: number; members: number; errors: string[] }
+export interface PartyReport { delivered: number; failed: number; members: number; errors: string[]; /** Groups Lark would not let us read. */ unread: string[] }
 
 /** One round over every group this machine has joined. */
 export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
   const { env, now } = deps;
-  const report: PartyReport = { delivered: 0, failed: 0, members: 0, errors: [] };
+  const report: PartyReport = { delivered: 0, failed: 0, members: 0, errors: [], unread: [] };
   const expired = updateState(env, (state) => {
     const p = party(state);
     const gone = p.members.filter((m) => m.keep !== true && now() - m.active > PARTY_IDLE_MS);
@@ -309,7 +309,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     const listedAt = now();
     const parsed = parseLarkJson(await deps.run(["im", "+chat-messages-list", "--chat-id", chat, "--start", new Date(from).toISOString(),
       "--as", "user", "--order", "asc", "--page-all", "--page-limit", "5", "--no-reactions", "--format", "json"]));
-    if (!parsed.ok) { report.errors.push(parsed.error.type + ": " + parsed.error.message); await deps.onError?.(parsed.error); continue; }
+    if (!parsed.ok) { report.unread.push(chat); report.errors.push(parsed.error.type + ": " + parsed.error.message); await deps.onError?.(parsed.error); continue; }
     const listed = (parsed.data.messages as LarkMessage[] | undefined) ?? [];
     const partial = parsed.data.has_more === true;
     const lastRead = Math.max(...listed.map((m) => larkTime(m.create_time)).filter((t): t is number => t !== null), 0);

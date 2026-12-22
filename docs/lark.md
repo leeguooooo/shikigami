@@ -140,6 +140,16 @@ interval, last error), `poller.log`. `OCS_LARK_CLI` overrides the lark-cli path;
 
 When a session in the Rex terminal follows a chat, its Rex tab takes the group's name, or the other person's name in a direct chat. A session with a single tab takes the name too. A session with several tabs is treated as one project and keeps its own name, so you can keep a project's chats together as tabs. This happens on `lark watch`, `send`, `reply`, `party new` and `party join`. With several chats, the latest one wins. With `--to`, another session follows the chat, so nothing is renamed. Without Rex nothing happens.
 
+The tab of a session that follows a [Party group](party.md) also shows its state, checked once a minute by the poller:
+
+| Mark | Meaning |
+| --- | --- |
+| 🟢 | Follows a group. |
+| 🔴 | Cut off: for about three minutes the session has not been running, or Lark has refused to let us read the group. |
+| ⚪ | No longer follows a group, because it was handed over or left. |
+
+The mark goes in front of the name you gave the tab. A tab still called `Window …` takes the group's name. After ⚪ the tab is not touched again until its session follows a group. If the poller itself stops, the marks stay as they were.
+
 ## Learning how you write
 
 Agents reply better in your voice when they have seen what you typed yourself. Their own replies go out under your account too, so Shikigami keeps the two apart.
