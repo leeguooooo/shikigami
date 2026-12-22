@@ -40,6 +40,7 @@ Send yourself `Shikigami` in Lark and tap a reaction below the menu: ☕ for a p
 | `Shikigami status` | Shows who is covered and what is waiting for you |
 | `Shikigami take back` | Stops everywhere and sends a handoff report |
 
+- **It looks at what was waiting.** Handing over one person or group opens a session in Rex. It checks the messages you had not answered and drafts replies for you to approve.
 - **Step in at any time.** Speak in a chat and it is yours again. A draft that has not been sent is cancelled.
 - **It stops when unsure.** It can leave a message unanswered. If it cannot handle a message or confirm delivery, it pauses that chat until you look.
 - **Groups keep their agent.** A group followed by a coding session is still answered by that session. With all chats covered, on-call steps in if the session goes offline. Once it has been closed for about half an hour, Shikigami asks whether to choose another.

@@ -109,34 +109,30 @@ test("only a left press counts, and wrapped or scrolled lines keep their buttons
   expect(hit("1\n  [x]\n3\n4", buttons, { column: 4, row: 1 }, 10, 4)).toEqual(target);
 });
 
-test("a button goes to the session's tab, a copy of the draft session, or the Lark chat", async () => {
-  const run = "20ae196b-0000-4000-8000-000000000000", session = "01a2980b-0000-7000-8000-000000000000";
+test("a button goes to the session's tab or the Lark chat", async () => {
   let calls: string[] = [], fail = "";
+  const none = async () => null;
   const fake: Exec = async (...c) => {
     const line = c.join(" ");
     calls.push(line);
     if (fail !== "" && line.includes(fail)) return null;
-    if (line.startsWith("rex block inspect")) return JSON.stringify({ session_id: "session:1", block: { window_id: "window:1" } });
-    if (line.startsWith("ocs status")) return JSON.stringify({ host: "codex", session, cwd: "/work" });
-    if (line.startsWith("rex run")) return JSON.stringify({ window_id: "window:2", block_ids: [B(2)] });
-    return "";
+    return line.startsWith("rex block inspect") ? JSON.stringify({ session_id: "session:1", block: { window_id: "window:1" } }) : "";
   };
-  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("ok");
+  expect(await jump({ kind: "pane", block: B(1) }, none, fake)).toBe("ok");
   expect(calls.slice(1)).toEqual(["rex window focus window:1 -s session:1", "rex do session.select session_id=session:1 window_id=window:1"]);
   fail = "session.select";
-  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("blocked");
+  expect(await jump({ kind: "pane", block: B(1) }, none, fake)).toBe("blocked");
   fail = "inspect";
-  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("gone");
-  fail = ""; calls = [];
-  expect(await jump({ kind: "run", run, name: "小林" }, fake)).toBe("ok");
-  expect(calls).toContain("rex run --json --interactive --cwd /work -- codex fork " + session);
-  expect(await jump({ kind: "run", run, name: "小林" }, fake)).toBe("ok");
-  expect(calls.filter((c) => c.startsWith("rex run"))).toHaveLength(1); // the second click returns to the same tab
+  expect(await jump({ kind: "pane", block: B(1) }, none, fake)).toBe("gone");
+  fail = "";
+  expect(await jump({ kind: "session", chat: "oc_1", name: "小林" }, async () => B(2), fake)).toBe("ok");
+  expect(calls).toContain("rex block inspect " + B(2) + " -s " + B(2) + " --json");
+  expect(await jump({ kind: "session", chat: "oc_1", name: "小林" }, none, fake)).toBe("gone");
   calls = [];
-  expect(await jump({ kind: "chat", chat: "oc_1" }, fake)).toBe("ok");
+  expect(await jump({ kind: "chat", chat: "oc_1" }, none, fake)).toBe("ok");
   expect(calls[0]).toMatch(/^open lark:\/\/applink\.(larksuite\.com|feishu\.cn)\/client\/chat\/open\?openChatId=oc_1$/);
   fail = "lark:"; calls = [];
-  expect(await jump({ kind: "chat", chat: "oc_1" }, fake)).toBe("ok");
+  expect(await jump({ kind: "chat", chat: "oc_1" }, none, fake)).toBe("ok");
   expect(calls[1]).toStartWith("open https://applink.");
-  expect(await jump({ kind: "chat", chat: "-a Calculator" }, fake)).toBe("gone");
+  expect(await jump({ kind: "chat", chat: "-a Calculator" }, none, fake)).toBe("gone");
 });

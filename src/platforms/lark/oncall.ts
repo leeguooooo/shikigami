@@ -1,3 +1,4 @@
+import { textHash } from "./sent-log.ts";
 import { appropriateLanguage } from "./oncall-policy.ts";
 import { menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
@@ -108,12 +109,6 @@ export class Desk {
       state,
       run,
     ]);
-  }
-  /** The latest run that drafted for a chat, as long as its event is kept. */
-  lastRun(chat: string): string | undefined {
-    return this.db
-      .query<{ run: string }, [string]>("select run from events where chat=? and run!='' order by rowid desc limit 1")
-      .get(chat)?.run;
   }
   plan(): Plan {
     return this.get<Plan>("plan")!;
@@ -275,6 +270,14 @@ export class Desk {
           this.set("alert:" + t.chat, null);
         }
         this.set("plan", next);
+        // One chat handed over: the service opens a session for what is already waiting there.
+        if (t && action === "start" && !this.get("drill"))
+          this.set("open:" + t.chat, { name: t.name, at: now() });
+        else
+          this.db.run("delete from local where k like 'open:%' and (? or k=?)", [
+            t ? 0 : 1,
+            "open:" + t?.chat,
+          ]);
         if (!t) {
           this.db.run(
             "delete from local where k like 'room:%' or k like 'alert:%'",
@@ -489,7 +492,14 @@ export class Desk {
       ? messages.filter((m) => assignment.ids.includes(m.message_id!))
       : messages.slice(0, cut);
     const m = fresh[0];
-    const action = classify(fresh, p.owner, t, r.own);
+    // What the chat's own session sent is not the owner speaking.
+    const said = this.get<string[]>("said:" + t.chat) ?? [];
+    const own = said.length
+      ? fresh
+          .filter((x) => x.sender?.id === p.owner && said.includes(textHash(x.content || "")))
+          .map((x) => x.message_id!)
+      : [];
+    const action = classify(fresh, p.owner, t, [...r.own, ...own]);
     if (!m && !r.run) {
       if (r.status === "discovered") this.save(p, r, "idle");
       return;
