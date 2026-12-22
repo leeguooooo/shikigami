@@ -506,7 +506,10 @@ test("party wake notes tell the agent to speak as the user and to --ask, and sta
     const single = partyNote(msg(1), m, "mention", T);
     const batch = partyBatchNote([1, 2, 3, 4, 5].map((i) => ({ message: msg(i), kind: "mention" as const })), m, T);
     const small = partyBatchNote([1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ message: say("om_" + "z".repeat(30) + String(i).padStart(2, "0"), i, KARL, big(300), at(LEO)), kind: "mention" as const })), m, T);
-    for (const note of [single, batch, small]) {
+    // How the budget fills depends on message sizes: sweep them, one fixed size can miss the worst case.
+    const sweep = [2, 3, 5, 10].flatMap((n) => [100, 200, 270, 300, 350, 390, 700, 1100].map((len) =>
+      partyBatchNote(Array.from({ length: n }, (_, i) => ({ message: say("om_" + "z".repeat(30) + String(i).padStart(2, "0"), i, KARL, "a".repeat(len), at(LEO)), kind: "mention" as const })), m, T)));
+    for (const note of [single, batch, small, ...sweep]) {
       expect(Buffer.byteLength(note)).toBeLessThan(4096);
       expect(note).toContain("--ask");
     }

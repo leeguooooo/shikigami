@@ -195,7 +195,7 @@ export interface PartyNoteText {
 }
 
 /** Room for quoted text in one batched note: the whole note has to stay under the 4096-byte inline limit. */
-const BATCH_BYTES = 2600;
+const BATCH_BYTES = 2300;
 const BATCH_ITEM_BYTES = 1200;
 
 function clip(text: string, bytes: number): string {
