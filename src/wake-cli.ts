@@ -14,14 +14,15 @@ import {
 import { acquireLock } from "./store.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
 import { pollerService, type PollerService } from "./poller-service.ts";
-import { claudeContextTokens } from "./claude-context.ts";
+import { claudeContext } from "./claude-context.ts";
 import type { ChatError, ChatPlatform, CliRun, Identity, Message } from "./platforms/types.ts";
 
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}$/;
 const DURATION_RE = /^(\d{1,4})(m|h|d)$/;
 const UNIT = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 const IDLE_EXIT_MS = 30 * 60_000;
-/** Above this, status suggests a fresh session for the group: every wake re-reads the whole context. */
+/** Grown this much since its first model call, status suggests a fresh session for the group: every wake re-reads the
+ * whole context, and a fresh session starts again near where this one started (#13). */
 const CONTEXT_WARN_TOKENS = 100_000;
 /** Per platform: ensurePoller calls in one process queue up (the file lock is per process and would spin on itself). */
 const ensureQueues = new Map<string, Promise<unknown>>();
@@ -78,7 +79,7 @@ export interface WakeText extends NoteText {
   autostartUnsupported: string;
   statusAutostart: (state: "on" | "stale" | "off", needed: boolean) => string;
   statusWhoFailed: string;
-  statusContext: (owner: string, tokens: number, big: boolean) => string;
+  statusContext: (owner: string, tokens: number, big: boolean, start?: number | null) => string;
   statusOwnerGone: (owner: string, gone: boolean, held: { count: number; since: string } | null) => string;
   authFailed: (detail: string) => string;
 }
@@ -274,15 +275,16 @@ function writePoller(record: PollerRecord, env: NodeJS.ProcessEnv): void {
     const parked = state.parked ?? {};
     // How much each live Claude wake target re-reads on every wake (read-only; nothing when unknown).
     const contexts: Record<string, number> = {};
+    const contextStarts: Record<string, number | null> = {};
     for (const owner of owners) {
       const id = running?.get(owner.toLowerCase()) ?? "";
       const m = /^claude-([0-9a-f]{8})$/.exec(id);
-      const tokens = m === null ? null : claudeContextTokens(m[1]!, env);
-      if (tokens !== null) contexts[owner] = tokens;
+      const context = m === null ? null : claudeContext(m[1]!, env);
+      if (context !== null) { contexts[owner] = context.now; contextStarts[owner] = context.start; }
     }
     if (json) {
       console.log(JSON.stringify({ poller, watches: live.length, autostart, ...extra.json,
-        notRunning: running === null ? null : missing, parked, contexts }));
+        notRunning: running === null ? null : missing, parked, contexts, contextStarts }));
       return;
     }
     console.log(poller === null ? L.pollerOff : L.pollerUp(poller.pid) + (poller.lastError ? " — " + poller.lastError : ""));
@@ -293,7 +295,11 @@ function writePoller(record: PollerRecord, env: NodeJS.ProcessEnv): void {
     for (const w of live) console.log(watchLine(w));
     for (const line of extra.lines) console.log(line);
     if (running === null && owners.length > 0) console.log(L.statusWhoFailed);
-    for (const [owner, tokens] of Object.entries(contexts)) console.log(L.statusContext(owner, tokens, tokens >= CONTEXT_WARN_TOKENS));
+    for (const [owner, tokens] of Object.entries(contexts)) {
+      const start = contextStarts[owner] ?? null;
+      // Unknown start (a transcript cut off at the head): fall back to the size itself.
+      console.log(L.statusContext(owner, tokens, tokens - (start ?? 0) >= CONTEXT_WARN_TOKENS, start));
+    }
     for (const owner of owners) {
       const gone = missing.includes(owner);
       const held = parked[owner];

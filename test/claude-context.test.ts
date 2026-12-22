@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { claudeContextTokens, lastContextTokens } from "../src/claude-context.ts";
+import { claudeContext, claudeContextTokens, firstContextTokens, lastContextTokens } from "../src/claude-context.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 
 autoCleanupTempDirs();
@@ -30,6 +30,16 @@ test("finds the one transcript for claude-<8hex>; none or two matches show nothi
   expect(claudeContextTokens("../../x", env)).toBeNull();
   writeFileSync(join(root, "p2", "32509db2-0000-4ac2-b487-f45f36fa9725.jsonl"), usage({ input_tokens: 7 }) + "\n");
   expect(claudeContextTokens("32509db2", env)).toBeNull(); // ambiguous
+});
+
+test("the start is the first model call, so the growth since then shows (#13)", () => {
+  const root = tempDir("ocs-ctx-");
+  mkdirSync(join(root, "p1"));
+  const lines = [JSON.stringify({ type: "user" }), usage({ input_tokens: 3, cache_creation_input_tokens: 81600, cache_read_input_tokens: 13600 }),
+    usage({ input_tokens: 1, cache_read_input_tokens: 271000 })];
+  expect(firstContextTokens(lines)).toBe(95203);
+  writeFileSync(join(root, "p1", "22222222-e18f-4ac2-b487-f45f36fa9725.jsonl"), lines.join("\n") + "\n");
+  expect(claudeContext("22222222", { OCS_CLAUDE_PROJECTS_DIR: root })).toEqual({ now: 271001, start: 95203 });
 });
 
 test("a symlinked transcript is not followed", () => {
