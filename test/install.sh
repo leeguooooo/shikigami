@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 export PATH="$tmp:$PATH" SHIKIGAMI_INSTALL_DIR="$tmp/bin" SOURCE="$tmp"
 cp "$1" shikigami
-tar czf fixture.tar.gz shikigami
+tar cf - shikigami | gzip -1 > fixture.tar.gz
 cat >gh <<'SH'
 #!/bin/sh
 set -eu

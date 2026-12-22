@@ -2,31 +2,131 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to finish
+        type: string
+        required: true
+      source_run:
+        description: Earlier tag build with completed platform artifacts
+        type: string
+        required: true
 permissions:
   contents: read
+  actions: read
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_run }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "v$(jq -r .version package.json)" = "$TAG"
+          sha=$(git rev-parse HEAD)
+          api="repos/$GITHUB_REPOSITORY/actions"
+          # Only trust this repository's main push checks for this exact commit.
+          mac=""
+          for _ in {1..9}; do
+            checks=$(gh api "$api/workflows/ci.yml/runs?event=push&branch=main&head_sha=$sha")
+            job=$(jq -r '.workflow_runs[0].id // empty' <<<"$checks")
+            if [ -z "$job" ]; then break; fi
+            state=$(jq -r '.workflow_runs[0].status' <<<"$checks")
+            if [ "$state" = completed ]; then
+              if jq -e '.workflow_runs[0].conclusion == "success"' <<<"$checks" >/dev/null &&
+                 gh api "$api/runs/$job/artifacts" | jq -e 'any(.artifacts[]; .name=="shikigami-macos-preview" and (.expired|not))' >/dev/null; then
+                mac=$job
+              fi
+              break
+            fi
+            sleep 5
+          done
+          previous='[]'
+          if [ -n "$SOURCE" ]; then
+            [[ "$SOURCE" =~ ^[0-9]+$ ]]
+            gh api "$api/runs/$SOURCE" | jq -e --arg sha "$sha" --arg tag "$TAG" '
+              .head_sha==$sha and .head_branch==$tag and .event=="push" and .path==".github/workflows/release.yml"' >/dev/null
+            previous=$(gh api "$api/runs/$SOURCE/jobs" | jq -c '[.jobs[]|select(.conclusion=="success")|.name]')
+          fi
+          matrix='[]'
+          for pair in macos-15:darwin-arm64 macos-15-intel:darwin-x64 ubuntu-24.04:linux-x64 ubuntu-24.04-arm:linux-arm64; do
+            runner=${pair%:*}
+            target=${pair#*:}
+            reuse=""
+            if jq -e --arg name "build ($runner, $target)" 'index($name)!=null' <<<"$previous" >/dev/null; then
+              reuse=$SOURCE
+            elif [ "$target" = darwin-arm64 ]; then
+              reuse=$mac
+            fi
+            if [ -n "$reuse" ]; then runner=ubuntu-24.04; fi
+            matrix=$(jq -c --arg runner "$runner" --arg target "$target" --arg reuse "$reuse" '.+[{runner:$runner,target:$target,reuse:$reuse}]' <<<"$matrix")
+          done
+          echo "matrix={\"include\":$matrix}" >> "$GITHUB_OUTPUT"
   build:
+    needs: plan
+    name: build (${{ matrix.runner }}, ${{ matrix.target }})
     strategy:
-      matrix:
-        include:
-          - { runner: macos-15, target: darwin-arm64 }
-          - { runner: macos-15-intel, target: darwin-x64 }
-          - { runner: ubuntu-24.04, target: linux-x64 }
-          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bunx tsc --noEmit
-      - run: bun test
-      - run: |
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - if: matrix.reuse != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ matrix.reuse }}
+          SOURCE: ${{ inputs.source_run }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          asset="$TARGET"
+          if [ "$REUSE" != "$SOURCE" ]; then asset=shikigami-macos-preview; fi
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE/artifacts" |
+            jq -ce --arg name "$asset" '.artifacts[]|select(.name==$name and (.expired|not))')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(jq -r .id <<<"$artifact")/zip" > retrieved.zip
+          digest=$(jq -r .digest <<<"$artifact")
+          echo "${digest#sha256:}  retrieved.zip" | sha256sum --check
+          if [ "$asset" = shikigami-macos-preview ]; then
+            unzip retrieved.zip shikigami
+            file shikigami | grep -E 'Mach-O.*arm64'
+            chmod 755 shikigami
+            tar czf "shikigami-$TARGET.tar.gz" shikigami
+            sha256sum "shikigami-$TARGET.tar.gz" > "shikigami-$TARGET.tar.gz.sha256"
+          else
+            unzip retrieved.zip "shikigami-$TARGET.tar.gz" "shikigami-$TARGET.tar.gz.sha256"
+            sha256sum -c "shikigami-$TARGET.tar.gz.sha256"
+          fi
+      - if: matrix.reuse == ''
+        uses: oven-sh/setup-bun@v2
+      - if: matrix.reuse == ''
+        run: bun install --frozen-lockfile --ignore-scripts
+      - if: matrix.reuse == '' && matrix.target == 'linux-x64'
+        run: bunx tsc --noEmit
+      - if: matrix.reuse == ''
+        run: bun test
+      - if: matrix.reuse == ''
+        run: |
           bun build --compile --minify src/cli.ts --outfile shikigami
           if [ "$(uname)" = Darwin ]; then
             codesign --force -s - shikigami
             codesign --verify shikigami
           fi
-          test "$(./shikigami --version)" = "shikigami ${GITHUB_REF_NAME#v}"
+          test "$(./shikigami --version)" = "shikigami ${TAG#v}"
           ./shikigami help
           sh test/install.sh "$PWD/shikigami"
           file=shikigami-${{ matrix.target }}.tar.gz
@@ -36,29 +136,34 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: shikigami-*.tar.gz*
+          compression-level: 0
+          if-no-files-found: error
   release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
       - run: |
           for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-            file="shikigami-$target.tar.gz"
+            file=shikigami-$target.tar.gz
             test -s "$file"
             test "$(sha256sum "$file" | cut -d' ' -f1)" = "$(awk 'NR==1 {print $1}' "$file.sha256")"
           done
           set -- shikigami-*.tar.gz*
           test "$#" = 8
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/$TAG.md"
           if [ -f "$notes" ]; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag -R "$GITHUB_REPOSITORY" --notes-file "$notes" "$@"
+            gh release create "$TAG" --verify-tag -R "$GITHUB_REPOSITORY" --notes-file "$notes" "$@"
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag -R "$GITHUB_REPOSITORY" --generate-notes "$@"
+            gh release create "$TAG" --verify-tag -R "$GITHUB_REPOSITORY" --generate-notes "$@"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
