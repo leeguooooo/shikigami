@@ -226,6 +226,7 @@ export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: N
 }
 
 export interface PollDeps {
+  allowWatch?: (state:WakeState,watch:Watch,message:Message,ids:PollDeps["selfIds"])=>boolean;
   env: NodeJS.ProcessEnv;
   /** Runs the platform's CLI; the platform's ChatSource is built on it unless `source` is given. */
   run: CliRun;
@@ -323,7 +324,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   const deliverOne = async (message: Message, watch: Watch, inThread: boolean): Promise<"done" | "retry"> => {
     const id = String(message.message_id);
     const go = updateState(env, platform, (state) => {
-      if (state.handled.includes(id) || state.inflight.includes(id)) return false;
+      if (state.handled.includes(id) || state.inflight.includes(id) || deps.allowWatch?.(state,watch,message,deps.selfIds)===false) return false;
       state.inflight.push(id);
       return true;
     });

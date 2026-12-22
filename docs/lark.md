@@ -136,3 +136,40 @@ watched messages are told once an hour, and polling resumes by itself after `lar
 `$OCS_HOME/lark/state.json` (watches, cursors, handled ids), `state.lock`, `poller.json` (pid,
 interval, last error), `poller.log`. `OCS_LARK_CLI` overrides the lark-cli path; otherwise PATH,
 `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` are searched.
+
+## Rex session and tab names
+
+When a session in the Rex terminal follows a chat, its Rex tab takes the group's name, or the other person's name in a direct chat. A session with a single tab takes the name too. A session with several tabs is treated as one project and keeps its own name, so you can keep a project's chats together as tabs. This happens on `lark watch`, `send`, `reply`, `party new` and `party join`. With several chats, the latest one wins. With `--to`, another session follows the chat, so nothing is renamed. Without Rex nothing happens.
+
+## Learning how you write
+
+Agents reply better in your voice when they have seen what you typed yourself. Their own replies go out under your account too, so Shikigami keeps the two apart.
+
+```sh
+shikigami lark style samples oc_example --days 30          # one chat
+shikigami lark style samples --direct --days 30            # your recent direct chats, up to 30
+shikigami lark style stats oc_example --direct --days 30   # counts only, no text
+```
+
+`samples` prints JSON with what the other side said and what you typed back. When you typed again within ten minutes of an agent's message, with nobody in between, the pair is listed under `corrections`. Ask your agent to learn from it with [stop-slop-zh](https://github.com/leeguooooo/stop-slop-zh), which shows you what it found and saves a preference only after you confirm it. Replies then pick it up from `chat-style.md`.
+
+- **Read-only.** Only the chats you name, or your direct chats with `--direct`, are read. Nothing is stored. The output goes to the model of the session that runs the command.
+- **Who wrote it.** Every send through Shikigami is recorded in `$OCS_HOME/lark/agent-sent.jsonl` as an ID, a time and a hash of the text. The [reminder hook](#reminder-hook) also records what an agent sends with lark-cli directly. `basis: "recorded"` means the message was typed after the log began. `"filtered"` is older and rests on the text alone.
+- **When unsure, leave it out.** Unrecorded messages that are long, formatted, flagged by stop-slop or repeated as a template are dropped.
+- **Private data.** Sender names, mentions, IDs, links and secrets are replaced. Names in running text and business details are not recognised, so do not commit or share the output.
+
+`stats` counts agent replies and how many you followed up, by week. A falling share suggests replies need less fixing. A follow-up can also be new information, so read it as a trend.
+
+## Cover a direct conversation
+
+From a trusted Git project on the machine where you use Lark, run:
+
+```sh
+shikigami lark cover ou_example --for 30m
+```
+
+This foreground command **sends replies as your signed-in user**. It covers one existing direct conversation, starting after its latest message. Use a test contact first. Press Ctrl+C to end coverage. Sending a message yourself ends coverage on the next conversation check. An in-flight send cannot be recalled. The default duration is 15 minutes.
+
+The command uses OCS and Codex in your current project and home directory. It does not need the isolated task worker. Incoming text goes to your model for drafting. Use only with trusted contacts. Chinese drafts require stop-slop 1.12 or later. The model can return silence, and uncertain delivery stops the command without resending. To deliberately include a specific unanswered message at startup, add `--reply-to om_example`. It must still be the most recent message from that contact, with a prior message available as a cursor.
+
+For a trusted external contact, opt in with `--external "Exact display name"`. This requires lark-cli-ext and Chrome signed into the same account. Only an explicit external-chat refusal permits the fallback. The name must match the incoming sender and a single external search result. Verify the account and contact first. An external send is checked against the conversation before the next turn.

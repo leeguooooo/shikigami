@@ -21,9 +21,13 @@
 
 半夜，同事在飞书里说「登录又报 500 了」。如果还缺请求 ID，式神就问一句「把报错那次的 request ID 发我下」。同事接着说「找到了，刚才连错环境了」，那就不用回了。
 
-我们希望你睡觉时也有人值班。同事照常在原来的对话里找你。你说一句「今晚帮我盯着登录联调群」，式神就按你平时的习惯跟进。你回来接手时，能看到查到了什么、还有什么要你拍板。**一句话接管某个人、一个群或整个 IM，都是我们要做的功能。**
+[在 Mac 上装好值班服务](docs/oncall.md)后，打开飞书的「发给自己」，说一句 `式神 接管小林` 或 `式神 接管群 登录联调`。想让它看整个飞书，发 `式神 接管整个 IM`。
+
+你在群里一开口，这个群就交还给你。发 `式神 我回来了`，式神会停止全部代答，告诉你哪些对话已回复，哪些还等你处理。
 
 现在，式神在你的电脑上用已登录的账号跟进指定会话。[OCS](https://github.com/leeguooooo/open-cross-session) 负责开发会话，你可以随时打开 Rex 查看进度，再切回后台。中文回复会提示会话先看上下文，再按 [stop-slop-zh 和本机偏好](docs/configuration.zh-CN.md#聊天风格) 起草。
+
+记不住指令，给自己发 `式神` 就行。点[最新菜单](docs/oncall.md#tap-to-choose)下方的 ☕ 选人、🎉 选群、🔥 选整个 IM。核对后点 ✅ 确认。点 📢 可以换语言。
 
 > [!NOTE]
 > **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
@@ -73,6 +77,8 @@ shikigami --version
 shikigami help
 ```
 
+Mac 上的[值班服务](docs/oncall.md)从 v0.4.0 起支持群代理掉线后由全局值班接手。配置好 OCS、Codex 和飞书 CLI 后，在可信的 Git 项目目录里运行 `shikigami lark oncall install`。给自己发「式神」打开菜单，选定范围后才开始代答。
+
 升级用 `shikigami upgrade`（`--check` 只查不改）。正在运行的 `shikigami serve` 会在没有任务运行时自动换成新版。0.2.0 之前的版本没有 `upgrade`，需要重跑一次上面的安装命令。想每天自动升级 shikigami 和你装的其他工具，用 [use 管理器](https://github.com/leeguooooo/plugins/blob/main/docs/use-manager.md) 的 `use auto enable`（默认关闭）。
 
 之前使用 `ocs lark` 的用户请先阅读[轮询服务迁移指南](docs/lark.md#migrate-from-ocs-lark)。保留原来的状态目录，避免同时运行两个轮询进程。
@@ -107,6 +113,7 @@ bun src/cli.ts help
 | `shikigami pause` / `resume` | 暂停或恢复新任务派发 |
 | `shikigami cancel <run-id>` | 取消指定轮次 |
 | `shikigami stop-all` | 暂停派发并逐一核对活动进程 |
+| `shikigami report` | 让 AI [反馈式神自己的问题](CONTRIBUTING.zh-CN.md#ai-反馈) |
 
 > [!IMPORTANT]
 > 飞书消息以你的身份发出。手动发送命令会真实发送，即使任务服务正在影子模式运行。自动流程中的外部发送和生产操作需要单独批准。急停返回的 `unverified` 非空时，仍有进程需要核对。

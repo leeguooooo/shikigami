@@ -21,12 +21,14 @@
 
 A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
 
-Our goal is **24/7 on-call coverage** without changing how teammates reach you. Tell Shikigami “Cover the login team chat tonight.” It should follow the conversation in your voice and leave you the findings and open decisions when you return. Handing off a person, a group, or your whole inbox in one sentence is on the roadmap.
+**On call from one Mac.** After [setting up the receiver](docs/oncall.md), send yourself `Shikigami cover Alex`, `Shikigami cover group Login QA`, or `Shikigami cover all` in Lark. A message from you hands that conversation back. Send yourself `Shikigami take back` to stop everywhere and see the handoff report.
 
 Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
 
+To open the [tap menu](docs/oncall.md#tap-to-choose), send yourself `Shikigami`. Tap ☕ for a person, 🎉 for a group or 🔥 for all chats, then confirm the scope. Use 📢 to change the menu language.
+
 > [!NOTE]
-> **Developer preview.** Start in shadow mode with one test task. Automatic dispatch requires a configured worker. Shikigami does not take over your entire inbox.
+> **Developer preview.** Start in shadow mode with one test task. Task dispatch requires a configured worker. On-call chat coverage is separate and sends real messages when activated. Try a [two-account drill](docs/oncall.md#rehearse-with-a-second-account) first.
 
 If the client and backend teams need to debug together, [join an existing Lark group](docs/party.md) or create one. Running this command creates a private group and invites the people listed.
 
@@ -73,6 +75,8 @@ shikigami --version
 shikigami help
 ```
 
+For [on-call coverage](docs/oncall.md) on macOS, use v0.4.0 or later for automatic group fallback. With OCS, Codex and Lark CLI ready, run `shikigami lark oncall install` from a trusted Git checkout. Send yourself `Shikigami` to open the menu. Coverage starts only when you select a scope.
+
 To upgrade, run `shikigami upgrade` (`--check` only looks). A running `shikigami serve` switches to the new binary once no task is running. Versions before 0.2.0 have no `upgrade`: rerun the install line once. For daily upgrades of shikigami and the other tools you installed, use the [use manager](https://github.com/leeguooooo/plugins/blob/main/docs/use-manager.md) (`use auto enable`, off by default).
 
 Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) while keeping your existing watches and group memberships.
@@ -108,6 +112,7 @@ bun src/cli.ts help
 | `shikigami pause` / `resume` | Suspend or resume new dispatches |
 | `shikigami cancel <run-id>` | Cancel one run |
 | `shikigami stop-all` | Pause dispatch and check each active process group |
+| `shikigami report` | Let the agent [report friction](CONTRIBUTING.md#reports-from-agents) in Shikigami itself |
 
 > [!IMPORTANT]
 > Messages go out under your identity. Manual send commands still send real messages when the task service is in shadow mode. Automated external sends and production operations require separate approval. After an emergency stop, check any IDs listed in `unverified`.

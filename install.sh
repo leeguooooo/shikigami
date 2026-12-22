@@ -43,7 +43,15 @@ mkdir -p "$dest"
 stage=$(mktemp "$dest/.shikigami.XXXXXXXX")
 trap 'rm -rf "$tmp"; rm -f "$stage"' EXIT
 install -m 755 shikigami "$stage"
+upgrading=0
+if [ -x "$dest/shikigami" ]; then upgrading=1; fi
 mv -f "$stage" "$dest/shikigami"
+if [ "$upgrading" = 1 ] && [ "$os" = darwin ] && [ "${SHIKIGAMI_REFRESH:-1}" = 1 ]; then
+  if "$dest/shikigami" --version | awk '$1=="shikigami" {split($2,v,"."); ok=(v[1]+0>0 || v[2]+0>=4)} END {exit !ok}'; then
+    SHIKIGAMI_NO_UPDATE_CHECK=1 "$dest/shikigami" lark _refresh ||
+      echo 'Installed. Check running services with shikigami lark status and shikigami lark oncall status.' >&2
+  fi
+fi
 if command -v shiki >/dev/null 2>&1 || [ -e "$dest/shiki" ] || [ -L "$dest/shiki" ]; then
   echo 'shiki already exists. Run shikigami.'
 else

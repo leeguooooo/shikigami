@@ -23,7 +23,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   messages wakes the session that joined the group on this machine. With `--all` (on `new` / `join`)
   every message in the group wakes it, under the same filters below (not your own, not apps, not other
   tenants, not system messages). One session per group and machine;
-  a later `join` takes it over. Your own messages, whether you typed them or your agent sent them,
+  a different owner requires `join --takeover`. Your own messages, whether you typed them or your agent sent them,
   never wake you. Apps and people from another tenant do not wake you; @all does not.
 - **Anyone in the group can wake your agent**, and it answers as you. Keep the group private and to the
   people on the issue. The wake quotes their text as data, says how to read earlier messages if it
@@ -53,8 +53,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   The value must be a Lark [emoji_type](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce)
   (case matters) and not one that already means an answer on an ask (THUMBSUP, OK, DONE, CheckMark, ThumbsDown, No,
   CrossMark, OneSecond); anything else is refused on the spot. The poller reads the setting every round, no restart.
-  Hand-off reactions in use are never read as the user's answer on an ask. Joining again without `--reaction`
-  drops the group's own one, like the other flags.
+  Hand-off reactions in use are never read as the user's answer on an ask. When changing options, repeat the reaction you want to keep.
 - **External groups.** The open API refuses to post in an external group (230027 and friends), so
   `party send` falls back to [lark-cli-ext](https://github.com/leeguooooo/lark-cli-ext), which posts through
   the Lark web gateway. ocs first asks `lark-cli-ext --version` (nothing is sent). From 0.2.0 the mention tags
@@ -68,7 +67,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
 - **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - After the announcement is written, a notice is sent to the group and pinned.
-- A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention only, not on replies to your messages. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. Joining again sets both flags anew and keeps the read position. Topic-thread replies
+- A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention only, not on replies to your messages. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. A plain rejoin by the same session preserves settings and the read position. Topic-thread replies
   are not covered.
 
 ## Standing support group (`--all --keep`)
@@ -84,7 +83,7 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
   combined with `--mention-only`.
 - `--keep`: the membership never expires for lack of activity; only `party leave` ends it. `party new`
   takes both flags too.
-- `new` / `join` set the flags exactly as given: joining again without them turns them off.
+- `new` / `join` set the flags exactly as given: repeat the flags you want to keep when changing options. A plain rejoin keeps the existing settings.
 - While a `--keep` membership exists, the poller starts at login: a LaunchAgent
   `~/Library/LaunchAgents/com.leeguooooo.shikigami.lark.plist` on macOS, a systemd user unit
   `shikigami-lark.service` on Linux. It runs `shikigami lark serve` (RunAtLoad, no KeepAlive, so `shikigami lark stop`
@@ -101,8 +100,7 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
   so another bot posting in the group does not wake the session. Your own app (lark-cli's `appId`) is always
   ignored, so the agent's own bot messages cannot wake it in a loop. A group fed by a webhook bot that posts a card
   per user report: `party join oc_… --to claude-… --all --keep --from-app cli_…`.
-- A watch on the same chat would wake the session a second time; the join lists them with the
-  `shikigami lark unwatch` command to remove them.
+- Party takes priority over a matching ordinary watch. Unrelated watched replies still follow their own route.
 - The poller started at login writes to `$OCS_HOME/lark/poller.log`. A poller still running an older ocs
   (after `ocs upgrade`) is replaced by the next `shikigami lark` command that starts the poller.
 
@@ -132,7 +130,8 @@ shikigami lark party trust oc_… off
 `shikigami lark status` shows each group with its mode, whether login start is on, a paused loop guard, and
 **wake targets that are not running**: an owner that `ocs who` does not list, and owners whose wakes
 `ocs dm` parked because no session was live (stored in that address's DM channel, nobody has seen them).
-Rebind with `party join <oc_chat> --to <address>`.
+Rebind with `party join <oc_chat> --to <address>`. With the on-call service installed, you are also
+[asked in Lark](oncall.md#when-a-groups-agent-is-gone) and can stop or hand over with a tap.
 
 For each live Claude wake target it also shows **how big its context is** (the last model call in its own
 transcript): every wake re-reads that much, and how big it was at its first model call. A fresh session already
@@ -146,3 +145,16 @@ context has grown 100k tokens past that start, not at a fixed size. When the sta
 Before drafting, read stop-slop-zh and your private chat-style.md if configured. Before delivery, the CLI checks that the optional profile is readable and nonempty. It never passes the profile to the detector. The host must verify that the authoring agent read it. The CLI looks at the latest 50 group messages, keeps up to ten of your own text or post messages, and refuses an identical reply to the same parent. This is a snapshot, not a lock across concurrent writers.
 
 Chinese drafts require stop-slop 1.12.0 or newer on PATH. The CLI passes prior text via stdin to `detect --chat --history -` and removes its private draft file after checking. A failed lookup or missing compatible checker stops delivery. The same checks apply before the external fallback. Use `--ask` for a decision, not to skip writing checks.
+
+### After an approval
+
+A thumbs-up to `--ask` covers the action described in that question. For an actual change, record the requester, owner, original message link and approved scope in the team's existing tracker. Use a Lark task if that is where the team tracks work. Link the result (PR, deployment or configuration version) and note what was verified. Reuse an existing record for the same request. Keep the record within the original audience and permissions. Ordinary questions need no extra record. A thumbs-down stops the proposed action. This is guidance in the wake message. Shikigami does not create a task automatically.
+
+
+## Transferring a group
+
+Run `shikigami lark party list` to see the current owner. A second session cannot silently replace it. To explicitly transfer, use `shikigami lark party join oc_example --to claude-example --takeover --keep`. Repeat your desired flags. A transfer resets trust. For a known external collaborator, `--allow-peer ou_example` admits just that verified group member across the tenant boundary. It does not turn on bot wakes.
+
+When [global coverage](oncall.md) is active, the local group session gets matching messages first. Two consecutive successful OCS roster checks must find the owner absent before global coverage can answer in its place. If the roster cannot be read, delivery waits. Remote addresses and receivers that do not appear in the local roster are not automatically delegated.
+
+The poller reserves incoming IDs before waking a session or handing a batch to the receiver. The fallback uses the last observed project directory when available, without inheriting the session's trust. Recovery restores the original route for the next message. Already claimed messages are never replayed to the returning agent. Both processes must use the same local OCS home and compatible binaries. Different computers do not share this lock.

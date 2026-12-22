@@ -1,3 +1,4 @@
+import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // `shikigami lark party …` (docs/party.md): the agent party commands.
 //
 // Agent party is an add-on to ocs, kept in src/platforms/lark/party/. It builds on the core library (src/wake.ts and ../chat.ts for
@@ -6,6 +7,7 @@
 import { checkProfile, recentOwn, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
+import { reportMessages } from "../../../report.ts";
 import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
 import { pollerLogPath, readState, updateState } from "../../../wake.ts";
@@ -25,6 +27,8 @@ export interface PartyCore {
   resolveOwner: (explicit: string | undefined) => string;
   /** The logged-in user's open_id (lark-cli auth status). */
   selfUser: (run: LarkRun) => Promise<string | undefined>;
+  /** This session now follows the chat (its Rex session is named after it). */
+  followed?: (run: LarkRun, chat: string) => Promise<void>;
   /** Make sure the poller runs and say so. */
   reportPoller: () => Promise<void>;
   /** The poller's login item for this OCS_HOME; null when the platform has none. */
@@ -58,7 +62,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -147,6 +151,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if (typeof created.data.share_link === "string") console.log("  " + created.data.share_link);
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    await core.followed?.(run, chat);
+    console.error(reportMessages(lang).hint);
     return;
   }
 
@@ -154,15 +160,26 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if (action === "join") {
     if (rest.length !== 2) throw new Error(L.usage);
     const owner = core.resolveOwner(flag("to"));
+    const current=party(readState(env)).members.find(m=>m.chat===chat);
+    if(current && current.owner!==owner&&!parsed.flags.has("takeover"))
+      throw Error(lang==="zh"?"该群已由 "+current.owner+" 代理，未改动。确认转交后加 --takeover。":"Already assigned to "+current.owner+". No changes. Use --takeover to explicitly transfer.");
+    if(current&&current.owner===owner&&!["allow-peer","keep","mention-only","all","reaction","bots","from-app"].some(k=>parsed.flags.has(k))){
+      console.error(lang==="zh"?"该会话已在代理此群，保留原设置。":"Already assigned to this session. Existing settings preserved.");
+      await core.reportPoller();await core.followed?.(run, chat);return;
+    }
     const users = await groupUsers(run, chat, L);
+    const allowPeer=flag("allow-peer");
+    if(allowPeer&&(!/^ou_\w+$/.test(allowPeer)||allowPeer===me||!users.some(x=>x.id===allowPeer)))throw Error("Expected one current group member open_id");
     const listed = parseLarkJson(await run(["im", "+chat-messages-list", "--chat-id", chat, "--as", "user", "--order", "desc", "--page-size", "1", "--no-reactions", "--format", "json"]));
     if (!listed.ok) throw new Error(L.lookupFailed(chat, listed.error.message || listed.error.type));
     const top = Number(((listed.data.messages as LarkMessage[] | undefined) ?? [])[0]?.message_position);
-    const { member, previous } = joinParty({ chat, owner, cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction, bots }, env);
+    const { member, previous } = joinParty({ chat, owner, allowPeer,takeover:parsed.flags.has("takeover"), cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction, bots }, env);
     if (previous !== null) console.error(L.partyTakenOver(previous));
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    await core.followed?.(run, chat);
+    console.error(reportMessages(lang).hint);
     return;
   }
 
@@ -248,8 +265,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: await selfNames(run, me, users) }, L);
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  const snap=readState(env),ctrl=control(snap);
+  if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
+  if(replyTo&&!reserveReply(env,chat,me,replyTo))throw Error("Another owner has already claimed this reply");
   const budget = beginSend(chat, env);
-  if (!budget.ok) { console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
+  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
     ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
@@ -284,6 +304,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   const viaExt = ext !== null;
   if (result.ok && (MESSAGE_ID_RE.test(id) || viaExt)) {
+    if(viaExt)updateState(env,state=>{const c=control(state);if(c)c.out[chat]={at:Date.now(),hash:digest(converted.text)}});
+    if(replyTo)settleReply(env,replyTo,false);
     endSend(chat, { id }, env);
     // In a trusted group nothing stops a commitment: keep it so the user can see what was promised for them.
     if (trusted && !approvedReply && commitmentHits(body).length > 0) recordPromise({ chat, id, at: Date.now(), text: body }, env);
@@ -312,6 +334,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   // Timed out or no id: it may have gone out. Keep the budget spent and never resend.
   const unknown = raw.code === null || result.ok || extUnknown;
+  if(replyTo)settleReply(env,replyTo,!unknown);
   endSend(chat, unknown ? "unknown" : "failed", env);
   if (!extUnknown) console.error(L.sendFailed + " " + (result.ok ? "no message_id" : result.error.message || result.error.type));
   process.exitCode = unknown ? 3 : 1;
@@ -320,12 +343,38 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
 /** How to take part: the group announcement (one text block per line; the page block id is the chat id).
  * Without the announcement scopes, a pinned message instead. A CJK title gets the Chinese steps. */
 async function writeGuide(run: LarkRun, chat: string, title: string, L: Text, env: NodeJS.ProcessEnv): Promise<void> {
-  const guideText = partyMessages("zh").partyGuide(title, chat);
+  const guideText = partyMessages(/\p{Script=Han}/u.test(title) ? "zh" : "en").partyGuide(title, chat);
   const existing = parseLarkJson(await run(["api", "GET", "/open-apis/docx/v1/chats/" + chat + "/announcement/blocks", "--as", "user"]));
   const firstLine = guideText.split("\n")[0]!.replace(/^## /, "");
-  type Run = { elements?: Array<{ text_run?: { content?: string } }> };
-  if (existing.ok && ((existing.data.items as Array<{ text?: Run; heading2?: Run }> | undefined) ?? [])
-    .some((b) => (b.heading2 ?? b.text)?.elements?.[0]?.text_run?.content === firstLine)) { console.error(L.partyAnnounced); return; }
+  if (existing.ok && Array.isArray(existing.data.items)) {
+    const rows = existing.data.items.filter(b => b.block_type !== 1);
+    const lines = rows.map(b => (b.heading2 ?? b.text ?? b.ordered ?? b.bullet)?.elements?.[0]?.text_run?.content);
+    const start = lines.findIndex(line => line === firstLine || line === partyMessages("zh").partyGuide(title, chat).split("\n")[0]!.slice(3));
+    if (start >= 0) {
+      // Update legacy command lines only. Never repost a notice or replace custom paragraphs.
+      const desired = partyMessages(lines[start].startsWith("这是") ? "zh" : "en")
+        .partyGuide(title, chat).split("\n").map(line => line.replace(/^(## |· |\d+\. )/, ""));
+      const changes = rows.slice(start, start + desired.length).flatMap((row, i) => {
+        const old = lines[start + i];
+        if (!old || (row.ordered ?? row.bullet ?? row.text)?.elements?.length !== 1) return [];
+        const key = /^(安装 ocs：|Install ocs:)/.test(old) ? "shikigami/main/install.sh"
+          : old.startsWith("建议装上 stop-slop") ? "stop-slop-zh/main/install.sh"
+          : old.startsWith("有人 @你 或回复你的消息，ocs ") ? "shikigami lark config reaction"
+          : old.includes("ocs lark party join " + chat) ? "shikigami lark party join "
+          : old.includes("ocs lark party leave " + chat) ? "shikigami lark party leave " : null;
+        const value = key && desired.find(line => line.includes(key));
+        if (!value || value === old) return [];
+        return [{block_id: row.block_id, update_text_elements: {elements: [{text_run: {content: value}}]}}];
+      });
+      if (changes.length) {
+        const updated = parseLarkJson(await run(["api", "PATCH", "/open-apis/docx/v1/chats/" + chat + "/announcement/blocks/batch_update",
+          "--as", "user", "--data", JSON.stringify({requests: changes})]));
+        if (!updated.ok) throw Error("Could not update the existing group announcement");
+      }
+      console.error(L.partyAnnounced);
+      return;
+    }
+  }
   // "## " lines become headings, "· " bullets, "1. " numbered steps; plain text blocks if the rich ones are refused.
   const block = (line: string, rich: boolean) => {
     const el = (content: string) => ({ elements: [{ text_run: { content: content === "" ? " " : content } }] });
@@ -490,8 +539,8 @@ function afterJoin(member: PartyMember, L: Text, env: NodeJS.ProcessEnv, core: P
       console.error(L.autostartOn(enableAutostart(plan)));
     }
   }
-  if (member.all === true) {
-    // Any watch on the same chat would wake the session a second time (a --wide one for every message).
+  {
+    // A matching Party delivery takes priority over ordinary watches.
     const dupes = readState(env).watches.filter((w) => w.chat === member.chat && w.expires > Date.now()).map((w) => w.id);
     if (dupes.length > 0) console.error(L.partyWideDupes(dupes));
   }

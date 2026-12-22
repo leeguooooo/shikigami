@@ -112,6 +112,8 @@ Verify real model access, production controls and shared resources separately be
 
 A wake asks the session to check recent messages before drafting and again before sending. For Chinese it requests stop-slop-zh and, if accessible, `~/.config/stop-slop-zh/chat-style.md`. Keep only preferences you want the model to see there. The wake carries the path only. Isolated workers cannot read your personal home directory by default.
 
+To bring replies closer to your own voice, let a session [learn from what you typed](lark.md#learning-how-you-write). Messages sent by agents are left out, and a preference is saved only after you confirm it.
+
 Automatic group answers require a separate worker field, `reply` (text or `null` for silence). `summary` stays internal. Delivery checks the last 30 minutes of messages within the group's configured time window. The original question must still be the latest message with the same author and text. Even unrelated new activity holds the draft for review.
 
 Chinese automatic answers and [Lark party sends](party.md) require stop-slop 1.12.0 or later. The checker receives up to ten of your recent text messages from that group. A failed check or an A/B flag prevents delivery. Ordinary wakes guide drafting and leave manual sends alone.

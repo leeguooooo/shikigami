@@ -5,6 +5,7 @@ import type { Config } from "../../policy.ts";
 import { invoke } from "../../invoke.ts";
 import { TaskNotFound, type Capabilities, type Comment, type Message, type SendTarget, type Task, type TaskPlatform, type BrowserSettings } from "../types.ts";
 import { reference, sourceText, images, transfer } from "./source.ts";
+import { recordSent } from "./sent-log.ts";
 import { exportComment, hasImage } from "./comment-images.ts";
 
 /** Lark's "task not found or no permission" code. */
@@ -161,7 +162,7 @@ export class User implements TaskPlatform {
     this.call("task", "+followers", "--add", users.join(","), "--task-id", task, "--idempotency-key", key);
   }
   sendText(to: SendTarget, text: string, key: string) {
-    this.call(
+    const sent = this.call(
       "im",
       "+messages-send",
       ...("user" in to ? ["--user-id", to.user] : ["--chat-id", to.chat]),
@@ -170,6 +171,7 @@ export class User implements TaskPlatform {
       "--idempotency-key",
       key,
     );
+    recordSent(process.env, { ids: [String(sent?.message_id ?? sent?.data?.message_id ?? "")], text });
   }
   listChat(chat: string, since: string): Iterable<Message> {
     return this.list("messages", "im", "+chat-messages-list", "--chat-id", chat, "--start", since, "--order", "asc", "--no-reactions");

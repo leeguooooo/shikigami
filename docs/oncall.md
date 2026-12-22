@@ -1,0 +1,88 @@
+# On call from one Mac
+
+Use v0.4.0 or later for priority routing and offline fallback. For a [new installation](../README.md#quick-start), run the installer first. From v0.2.0 or v0.3.0 run `shikigami upgrade`. For earlier versions, rerun the installer. Verify the version with `shikigami --version`.
+
+If you already have the macOS service installed, **do not reinstall the login item**. The installer refreshes matching running processes and preserves the current scope. Check `shikigami lark status --json` and `shikigami lark oncall status` after upgrading. Custom service managers can set `SHIKIGAMI_REFRESH=0` and restart their own processes.
+
+After signing into Lark CLI and Codex, run the following once from a trusted Git checkout on your Mac. Installing or upgrading the binary alone never enables automatic replies.
+
+```sh
+shikigami lark oncall install
+```
+
+Keep the Mac awake, signed in and online. Sign into Lark CLI as yourself and send a note to yourself once so the conversation exists. OCS and Codex run as your user in the installation directory. Chinese replies require stop-slop. External conversations also require lark-cli-ext and the matching Lark account in Chrome. On macOS Rex runs the receiver in your user session when available. The login item watches the receiver. Reinstalling puts it back on standby.
+
+## Tap to choose
+
+Send yourself `Shikigami` or `式神` once. Use the reactions immediately **below the newest menu message**. The symbols in its text are a legend. Tap an existing reaction once to remove it. The receiver reads the change and posts the next step. Wait for the reactions to load before choosing.
+
+| Tap | Action |
+| --- | --- |
+| ☕ | Choose a direct chat |
+| 🎉 | Choose a group |
+| 🔥 | Cover all on the home menu, or advance a page in a list |
+| 👋 | Hand all conversations back |
+| 📌 | Refresh the home menu |
+| 📢 | Choose English, Chinese, Japanese or Spanish for the menu and alerts |
+
+Recent chats appear five at a time. Each has its own reaction. Chats with separate Party or reply listeners remain on their existing route. Review the target and action, then tap ✅ to confirm within two minutes or ❌ to cancel. A stale selection cannot change coverage. Only the newest menu works. If you delete it or remove multiple reactions, send yourself the name again.
+
+The menu uses the signed-in user's reactions in the private self-chat. It needs no new app or public callback. Contacts receive only the drafted reply. Its language follows the latest substantive question, regardless of the menu language. If the receiver detects an obvious mismatch it holds the draft for review.
+
+## When a group's agent is gone
+
+If the session following a [Party group](party.md) has been closed for about half an hour, the receiver asks you in your self-chat what to do. Tap one of the reactions:
+
+| Tap | Action |
+| --- | --- |
+| 👋 | Stop following. You stay in the Lark group and nothing is posted there. |
+| 🎉 | Choose an online session to take over. Sessions in the same project come first. The group's settings are kept, except `party trust`. |
+| ☕ | Leave it as it is, with no more reminders for that session. |
+
+Nothing changes until you tap. An unanswered reminder comes back after a day. The check needs the on-call service installed. It also runs on standby and does not turn on automatic replies. Sessions on other computers are not checked.
+
+## Send a private message to yourself
+
+| Message | Effect |
+| --- | --- |
+| `Shikigami cover Alex` | Cover one direct chat by exact contact name. |
+| `Shikigami cover group Login QA` | Add an existing group by exact title. |
+| `Shikigami cover all` | Replace the selection with Lark-wide discovery, including new conversations. |
+| `Shikigami take back group Login QA` | Leave that group to you while continuing elsewhere. |
+| `Shikigami status` | Show scope and conversations awaiting you. |
+| `Shikigami take back` | End coverage and return a short handoff report. |
+
+Chinese examples include `式神 接管小林`, `式神 接管群 登录联调`, `式神 接管整个 IM`, `式神 接管状态` and `式神 我回来了`. The same phrases work after `shikigami lark oncall` in a terminal. Only commands from your own private self-chat control the receiver. Wait for confirmation before leaving.
+
+Send an ordinary message in a covered conversation to reclaim just that conversation. The receiver checks for new activity before sending, cancels a pending draft when you step in and leaves the chat on hold until explicitly covered again. A send already in transit can still arrive. To hand all conversations back from a terminal, run `shikigami lark oncall off`. To remove the login item, run `shikigami lark oncall uninstall`.
+
+## See who is covered
+
+Forgot the commands? Send just `Shikigami` or `式神` to yourself for the current scope and a short menu. You can also ask `Shikigami who are you covering?` or `式神现在接管了哪些群？`. Questions only display information.
+
+Send a status request to yourself in Lark, or run `shikigami lark oncall status` for JSON. The `coverage` object separates direct chats, groups, chats back with you, items awaiting review and independent Party or reply listeners. A conversation with both listeners appears once. A listener keeps its own routing even when on-call coverage is off. During global coverage, speaking yourself pauses the Party route in that group. Use `shikigami lark party resume oc_example` to restore it. An explicit per-chat exclusion takes precedence until you re-enable that chat. Under global coverage the names are conversations discovered since activation. New chats can still arrive. For long lists ask for the next page with `Shikigami status 2`.
+
+| Language | Help | Status | Cover a group | Cover all | Take back |
+| --- | --- | --- | --- | --- | --- |
+| English | Shikigami help | Shikigami status | Shikigami cover group QA | Shikigami cover all | Shikigami take back |
+| 中文 | 式神 帮助 | 式神 状态 | 式神 接管群 QA | 式神 接管整个 IM | 式神 我回来了 |
+| 日本語 | Shikigami ヘルプ | Shikigami 状況 | Shikigami 対応 グループ QA | Shikigami 対応 すべて | Shikigami 解除 |
+| Español | Shikigami ayuda | Shikigami estado | Shikigami cubrir grupo QA | Shikigami cubrir todo | Shikigami retomar |
+
+Control replies use the language of the command. The latest recognized self-chat command also sets the language for review alerts. Contact and group names keep their original spelling. When drafting a reply to a colleague, the model is asked to follow the sender’s language independently.
+
+## Scope and operating limits
+
+- This is **live automatic messaging** from your account. Use only with conversations whose contents you are authorized to process with your model. It runs in your current environment. Choose a trusted checkout and review the host's tool permissions. The prompt asks for a draft only. Do not rely on a prompt to enforce access controls.
+- Full coverage uses Lark message search with overlapping time windows. Search visibility, indexing delays, service quotas and connectivity affect delivery. Existing [Party groups](party.md#transferring-a-group) take priority, with global fallback for offline local owners. Independent watches keep their own routing. Separate foreground cover commands should be stopped before starting service coverage.
+- The receiver handles new user text, with up to three draft runs and a ten-send limit per chat in a rolling hour. A model can choose silence. Unsupported messages, ambiguous delivery and other review cases pause that chat for owner attention. A handoff report contains up to twelve recent chat statuses. Inspect the original conversation for details.
+- No application registration, second computer or separate worker account is required. The service cannot operate during sleep, a closed-lid suspension, logout or expired authentication. It does not guarantee an incident resolution, run deployments, or page a second person.
+- `shikigami lark oncall status` shows the last poll, heartbeat, active scope, held chats, recent events and healthy minutes observed in the past 24 hours. A healthy minute means at least one successful control check with a recent poll. It does not prove a message was delivered in that minute. Local records are under `~/.shikigami/oncall`. Event metadata expires after seven days. OCS and your model host keep their own histories.
+
+## Rehearse with a second account
+
+```sh
+shikigami lark oncall install drill ou_test_contact oc_direct_chat oc_two_person_group
+```
+
+During a drill, even `cover all` uses a sender filter and only permits the two specified conversations. Before drafting or sending to the test group the receiver checks both people and rejects additional members or bots. Test a direct question, a group question, a manual reply during drafting, a follow-up and a restart. Verify delivery on the other account. End with `take back`. To leave drill mode, run the ordinary install command and confirm standby before choosing a live scope.

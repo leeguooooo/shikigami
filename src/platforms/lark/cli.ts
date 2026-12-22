@@ -1,3 +1,6 @@
+import {refresh} from "./refresh.ts";
+import {oncall} from "./oncall-cli.ts";
+import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
 import { readFileSync } from "node:fs";
@@ -8,22 +11,26 @@ import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
   CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner, DEFAULT_HANDOFF_REACTION, handoffReaction,
-  larkHookContext, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
+  chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
 } from "./chat.ts";
+import { inRex, nameRexSession } from "../../rex.ts";
+import { recordSent } from "./sent-log.ts";
+import { styleCommand } from "./style.ts";
 import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
 import type { AutostartPlan } from "../../lan-autostart.ts";
 import type { PollerService } from "../../poller-service.ts";
 import {
-  cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
+  liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { LOOP_LIMIT, party, pollParty, sendCount } from "./party/party.ts";
+import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
+import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -45,7 +52,27 @@ function larkWake(lang: Lang): WakeCli {
         "--data", JSON.stringify({ reaction_type: { emoji_type: emoji ?? handoffReaction(readState(env)) } }), "--format", "json"]));
       if (!r.ok) stamp("reaction on " + messageId + " failed: " + (r.error.message || r.error.type));
     },
+    allowWatch: (state,w,msg,ids)=>{
+      const me=[ids.user].flat()[0];
+      if(!me)return true;
+      const p=party(state),m=p.members.find(x=>x.chat===w.chat);
+      if(held(state,w.chat,me))return false;
+      // Party wins only on matching messages. Keep thread-only watches.
+      return !m||!!msg.thread_message_position||!wakesUs(msg,m,me,new Set(p.mine),[ids.bot].flat()[0]);
+    },
     round: async (c) => {
+      const me=[c.ids.user].flat()[0],snapshot=readState(c.env);
+      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me))){
+        const projects=new Map<string,string>();
+        const live=await liveAddresses(c.env,projects);
+        updateState(c.env,s=>{
+          for(const m of party(s).members)if(covered(s,m.chat,me)){
+            const previous=control(s)?.health[m.chat]?.state;
+            const h=probe(s,m,live,Date.now(),projects.get(m.owner.toLowerCase()));
+            if(h&&previous!==h.state)c.log("party: "+m.owner+" "+h.state+" in "+m.chat);
+          }
+        });
+      }
       const report = await pollParty({
         env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0], react: (id, emoji) => c.react(id, "user", emoji),
         text: partyNoteText(lang),
@@ -74,20 +101,28 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const W = wakeCommands(larkWake(lang));
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
+  if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
+  if (sub === "oncall" && !parsed.flags.size) return oncall(rest, {
+    members: () => party(readState(env)).members,
+    leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null,
+    transfer: (chat, owner, to) => transferParty(chat, owner, to, env),
+  });
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
-    send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
-    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
-    party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
+    cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [], style: ["days", "limit", "direct"],
+    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
+  if (sub === "cover" && rest.length === 1) return cover(rest[0]!, flag("for"), flag("reply-to"), flag("external"));
   if (sub === "hook") return hook(rest, L, env);
   if (sub === "config") return config(rest, L, partyMessages(lang), env);
   if (process.platform === "win32" && !["list", "status", "unwatch"].includes(sub)) throw new Error(L.windows);
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,
+    followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env),
     reportPoller: () => W.reportPoller(L, env),
     autostartPlan: () => larkAutostartPlan(env),
   });
@@ -127,8 +162,19 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const bin = larkCliPath(env);
   if (bin === null) throw new Error(L.noCli);
   const run = larkCliRunner(bin, env);
+  if (sub === "style") {
+    // An own message in the wake state got there by being registered, which only an agent's send does.
+    const state = readState(env);
+    const known = new Set([...party(state).sent, ...state.handled, ...state.watches.map((w) => w.id)]);
+    console.log(JSON.stringify(await styleCommand(rest, parsed.flags, lang, env, run, (await selfIds(run)).user, known), null, 1));
+    return;
+  }
   const owner = W.resolveOwner(flag("to"), L, env);
   const ttl = parseTtl(flag("for"), L);
+  const overlap=(chat:string)=>{
+    const bound=party(readState(env)).members.find(m=>m.chat===chat);
+    if(bound) console.error(lang==="zh"?"此群已由 "+bound.owner+" 代理。重叠的消息只交给群代理。":"Group assigned to "+bound.owner+". Party handles overlapping messages once.");
+  };
 
   if (sub === "watch") {
     const id = rest[0];
@@ -139,9 +185,11 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
     if (!result.ok) throw new Error(L.lookupFailed(id, result.error.message || result.error.type));
     const message = ((result.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
     if (message === undefined || typeof message.chat_id !== "string" || !CHAT_ID_RE.test(message.chat_id)) throw new Error(L.lookupFailed(id, "not found"));
+    overlap(message.chat_id);
     await W.watch({ id, chat: message.chat_id, as, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once"),
       thread: typeof message.thread_id === "string" && THREAD_ID_RE.test(message.thread_id) ? message.thread_id : null,
       position: Number.isFinite(Number(message.message_position)) ? Number(message.message_position) : null }, L, env);
+    await nameAfterChat(run, message.chat_id, flag("to"), env, as);
     return;
   }
 
@@ -166,7 +214,16 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   if (!MESSAGE_ID_RE.test(id) || !CHAT_ID_RE.test(chat)) { console.error(L.lookupFailed(id, "lark-cli returned no message_id/chat_id")); process.exitCode = 1; return; }
   // Chat-wide is opt-in: as the user, a direct chat is that person's whole conversation with them.
   const sentAs = parsedResult.identity === "bot" || parsedResult.identity === "user" ? parsedResult.identity : as;
+  overlap(chat);
   await W.watch({ id, chat, as: sentAs, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") }, L, env);
+  await nameAfterChat(run, chat, flag("to"), env, sentAs);
+}
+
+/** In Rex, the calling session takes the name of the chat it now follows. With --to another session follows it, so nothing changes here. */
+async function nameAfterChat(run: LarkRun, chat: string, to: string | undefined, env: NodeJS.ProcessEnv, as: LarkIdentity = "user"): Promise<void> {
+  if (to !== undefined || !inRex(env)) return;
+  const name = await chatName(run, as, chat, async () => (await selfIds(run))[as]).catch(() => null);
+  if (name !== null) nameRexSession(partyTitle(name) || name, env);
 }
 
 /** `shikigami lark hook` (PostToolUse, stdin JSON) or `hook install|uninstall`. The hook itself never fails the tool call. */
@@ -175,6 +232,8 @@ function hook(rest: string[], L: ReturnType<typeof larkMessages>, env: NodeJS.Pr
     if (process.platform === "win32") return;
     try {
       const input = JSON.parse(readFileSync(0, "utf8")) as unknown;
+      const sends = larkHookSends(input);
+      if (sends !== null && sends.as === "user") recordSent(env, { ids: sends.ids });
       const watched = new Set(readState(env).watches.map((w) => w.id));
       const context = larkHookContext(input, watched, { reminder: L.reminder });
       if (context !== null) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: context } }));

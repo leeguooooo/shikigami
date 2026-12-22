@@ -205,7 +205,7 @@ test("batched note: newest quoted whole first, older ones beyond the budget coun
 test("membership: one session per group (a later join takes over), ends after 7 idle days, survives watch pruning", async () => {
   const { env, deps, tick } = machine(LEO, []);
   expect(joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 5, tenant: T1 }, env).previous).toBeNull();
-  expect(joinParty({ chat: CHAT, owner: "codex-bbbb0002", cursor: 99, tenant: T1 }, env, 1_000_000).previous).toBe("claude-aaaa0001");
+  expect(joinParty({ chat: CHAT, owner: "codex-bbbb0002", takeover:true, cursor: 99, tenant: T1 }, env, 1_000_000).previous).toBe("claude-aaaa0001");
   expect(party(readState(env)).cursors[CHAT]).toBe(5);
   await pollOnce({ ...deps, text: { replied: () => "", replyHint: "", quoted: "", onlyLark: "", stop: () => "", ended: "" }, selfIds: {} });
   expect(party(readState(env)).members.map((m) => m.owner)).toEqual(["codex-bbbb0002"]);
@@ -506,7 +506,10 @@ test("party wake notes tell the agent to speak as the user and to --ask, and sta
     const single = partyNote(msg(1), m, "mention", T);
     const batch = partyBatchNote([1, 2, 3, 4, 5].map((i) => ({ message: msg(i), kind: "mention" as const })), m, T);
     const small = partyBatchNote([1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ message: say("om_" + "z".repeat(30) + String(i).padStart(2, "0"), i, KARL, big(300), at(LEO)), kind: "mention" as const })), m, T);
-    for (const note of [single, batch, small]) {
+    // How the budget fills depends on message sizes: sweep them, one fixed size can miss the worst case.
+    const sweep = [2, 3, 5, 10].flatMap((n) => [100, 200, 270, 300, 350, 390, 700, 1100].map((len) =>
+      partyBatchNote(Array.from({ length: n }, (_, i) => ({ message: say("om_" + "z".repeat(30) + String(i).padStart(2, "0"), i, KARL, "a".repeat(len), at(LEO)), kind: "mention" as const })), m, T)));
+    for (const note of [single, batch, small, ...sweep]) {
       expect(Buffer.byteLength(note)).toBeLessThan(4096);
       expect(note).toContain("--ask");
     }
@@ -573,4 +576,59 @@ test("party send refusals: every reason at once; --ask and an approved reply may
   expect(sendRefusals("好，我来改，今天给你", { ask: false, approved: true, slop: null, names: ["leo"] }, L)).toEqual([]);
   expect(sendRefusals("好，我来改，今天给你", { ask: false, approved: false, slop: null, names: ["leo"] }, L).length).toBe(1);
   expect(sendRefusals("看了日志，是 token 过期", { ask: false, approved: false, slop: [], names: ["leo"] }, L)).toEqual([]);
+});
+
+import {control,publish,probe} from "../../src/platforms/lark/routing.ts";
+test("a duplicate owner cannot overwrite an existing routing policy",()=>{
+ const {env}=machine(LEO,[]);
+ const m=joinParty({chat:CHAT,owner:"a",cursor:4,tenant:T1,all:true,keep:true},env).member;
+ expect(()=>joinParty({chat:CHAT,owner:"b",cursor:20,tenant:T1},env)).toThrow("Already assigned");
+ expect(party(readState(env)).members).toEqual([m]);
+ expect(party(readState(env)).cursors[CHAT]).toBe(4);
+});
+test("Party priority, uncertain probe, confirmed outage, recovery, handback and duplicate suppression",async()=>{
+ const inbox=[say("om_live001",1,KARL,"first")];
+ const {env,deps,woken}=machine(LEO,inbox);
+ const m=joinParty({chat:CHAT,owner:"local",cursor:0,tenant:T1,all:true},env,deps.now()).member;
+ const plan={owner:LEO,epoch:"g",allSince:1,targets:{},excluded:[]};
+ publish(env,plan,undefined,deps.now());
+ const check=(live:boolean|null)=>updateState(env,s=>probe(s,m,live===null?null:new Map(live?[[m.owner,m.owner]]:[]),deps.now()));
+ check(true);await pollParty(deps);
+ expect(woken).toHaveLength(1);
+ inbox.push(say("om_offline01",2,KARL,"second"));
+ check(null);await pollParty(deps);
+ expect(party(readState(env)).cursors[CHAT]).toBe(1);
+ check(false);await pollParty(deps);
+ expect(control(readState(env))!.jobs).toEqual({});
+ check(false);await pollParty(deps);
+ expect(control(readState(env))!.jobs[CHAT]?.ids).toEqual(["om_offline01"]);
+ expect(woken).toHaveLength(1);
+ check(true);await pollParty(deps);
+ expect(woken).toHaveLength(1);
+ inbox.push(say("om_back001",3,KARL,"third"));
+ await pollParty(deps);await pollParty(deps);
+ expect(woken).toHaveLength(2);
+ expect(woken[1]!.text).toContain("third");
+ expect(woken[1]!.text).not.toContain("second");
+ updateState(env,s=>{s.handled.push("om_watched")});
+ inbox.push(say("om_watched",4,KARL,"already woken"));
+ await pollParty(deps);expect(woken).toHaveLength(2);
+ inbox.push(say("om_human001",5,LEO,"I am here"),say("om_after001",6,KARL,"new question"));
+ await pollParty(deps);
+ expect(control(readState(env))!.held).toContain(CHAT);
+ expect(woken).toHaveLength(2);
+ publish(env,{...plan,epoch:"g2",excluded:[CHAT]},undefined,deps.now());
+ inbox.push(say("om_blocked",7,KARL,"blocked"));await pollParty(deps);
+ expect(woken).toHaveLength(2);
+});
+import {reserveReply,settleReply} from "../../src/platforms/lark/routing.ts";
+test("only a definite rejection unlocks a reply for another attempt",()=>{
+ const {env}=machine(LEO,[]);
+ const take=()=>reserveReply(env,CHAT,LEO,"om_parent");
+ expect(take()).toBeTrue();
+ expect(take()).toBeFalse();
+ settleReply(env,"om_parent",true);
+ expect(take()).toBeTrue();
+ settleReply(env,"om_parent",false);
+ expect(take()).toBeFalse();
 });

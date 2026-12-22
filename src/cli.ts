@@ -10,6 +10,7 @@ import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
 import { binaryStamp, cmdUpgrade, maybeNotice, runUpdateCheck, UPDATE_CHECK_COMMAND } from "./upgrade.ts";
+import { cmdReport, reportMessages, reportNotice } from "./report.ts";
 import { selfCommand } from "./idle.ts";
 import { spawnDetached } from "./detach.ts";
 
@@ -25,9 +26,14 @@ async function main() {
     return;
   }
   maybeNotice(version, cmd, selfCommand());
+  if (cmd === "report") {
+    process.exitCode = cmdReport(args, { version, lang: detectLang() });
+    return;
+  }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram …",
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | report … | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram …\n\n" +
+        reportMessages(detectLang()).hint,
     );
     return;
   }
@@ -244,4 +250,7 @@ async function main() {
 main().catch((e) => {
   console.error(String(e));
   process.exitCode = 1;
+}).then(() => {
+  const notice = reportNotice(process.argv.slice(2), process.exitCode, process.stderr.isTTY === true, detectLang());
+  if (notice !== null) console.error(notice);
 });
