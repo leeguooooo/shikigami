@@ -11,8 +11,8 @@ permissions:
   contents: read
 jobs:
   test:
-    # Pull requests get a native Linux smoke test. Main also signs the Mac preview.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || 'macos-15' }}
+    # Linux only: hosted Apple silicon runners queue for minutes. The release builds and checks the Mac versions.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -20,13 +20,4 @@ jobs:
       - run: bunx tsc --noEmit
       - run: bun test
       - run: bun build --compile --minify src/cli.ts --outfile shikigami
-      - if: runner.os == 'macOS'
-        run: codesign --force -s - shikigami && codesign --verify shikigami
       - run: sh test/install.sh "$PWD/shikigami"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          name: shikigami-macos-preview
-          path: shikigami
-          compression-level: 1
-          retention-days: 2

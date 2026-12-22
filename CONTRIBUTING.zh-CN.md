@@ -49,4 +49,4 @@ bun test test/engine.test.ts
 - 新增命令或调整权限时同步中英文首页与相关指南。
 - 新平台放在 `src/platforms/<id>/`，要通过共用的契约测试。见[接入新平台](docs/platforms.zh-CN.md#接入新平台)。
 
-[CI](.github/workflows/ci.yml) 会检查类型、运行 Bun 测试、构建 macOS 二进制并验证安装器。请在 Pull Request 中区分模拟测试、真实账号和设备的验证结果。
+[CI](.github/workflows/ci.yml) 会检查类型、运行 Bun 测试、在 Linux 上构建二进制并验证安装器，Mac 和 Windows 版在发版时构建。请在 Pull Request 中区分模拟测试、真实账号和设备的验证结果。

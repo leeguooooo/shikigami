@@ -37,22 +37,6 @@ jobs:
           test "v$(jq -r .version package.json)" = "$TAG"
           sha=$(git rev-parse HEAD)
           api="repos/$GITHUB_REPOSITORY/actions"
-          # Only trust this repository's main push checks for this exact commit.
-          mac=""
-          for _ in {1..9}; do
-            checks=$(gh api "$api/workflows/ci.yml/runs?event=push&branch=main&head_sha=$sha")
-            job=$(jq -r '.workflow_runs[0].id // empty' <<<"$checks")
-            if [ -z "$job" ]; then break; fi
-            state=$(jq -r '.workflow_runs[0].status' <<<"$checks")
-            if [ "$state" = completed ]; then
-              if jq -e '.workflow_runs[0].conclusion == "success"' <<<"$checks" >/dev/null &&
-                 gh api "$api/runs/$job/artifacts" | jq -e 'any(.artifacts[]; .name=="shikigami-macos-preview" and (.expired|not))' >/dev/null; then
-                mac=$job
-              fi
-              break
-            fi
-            sleep 5
-          done
           previous='[]'
           if [ -n "$SOURCE" ]; then
             [[ "$SOURCE" =~ ^[0-9]+$ ]]
@@ -61,14 +45,13 @@ jobs:
             previous=$(gh api "$api/runs/$SOURCE/jobs" | jq -c '[.jobs[]|select(.conclusion=="success")|.name]')
           fi
           matrix='[]'
-          for pair in macos-15:darwin-arm64 macos-15-intel:darwin-x64 ubuntu-24.04:linux-x64 ubuntu-24.04-arm:linux-arm64; do
+          # Apple silicon runners queue for minutes, Intel ones do not: both Mac versions are built there.
+          for pair in macos-15-intel:darwin-arm64 macos-15-intel:darwin-x64 ubuntu-24.04:linux-x64 ubuntu-24.04-arm:linux-arm64; do
             runner=${pair%:*}
             target=${pair#*:}
             reuse=""
             if jq -e --arg name "build ($runner, $target)" 'index($name)!=null' <<<"$previous" >/dev/null; then
               reuse=$SOURCE
-            elif [ "$target" = darwin-arm64 ]; then
-              reuse=$mac
             fi
             if [ -n "$reuse" ]; then runner=ubuntu-24.04; fi
             matrix=$(jq -c --arg runner "$runner" --arg target "$target" --arg reuse "$reuse" '.+[{runner:$runner,target:$target,reuse:$reuse}]' <<<"$matrix")
@@ -90,45 +73,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REUSE: ${{ matrix.reuse }}
-          SOURCE: ${{ inputs.source_run }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          asset="$TARGET"
-          if [ "$REUSE" != "$SOURCE" ]; then asset=shikigami-macos-preview; fi
           artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE/artifacts" |
-            jq -ce --arg name "$asset" '.artifacts[]|select(.name==$name and (.expired|not))')
+            jq -ce --arg name "$TARGET" '.artifacts[]|select(.name==$name and (.expired|not))')
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(jq -r .id <<<"$artifact")/zip" > retrieved.zip
           digest=$(jq -r .digest <<<"$artifact")
           echo "${digest#sha256:}  retrieved.zip" | sha256sum --check
-          if [ "$asset" = shikigami-macos-preview ]; then
-            unzip retrieved.zip shikigami
-            file shikigami | grep -E 'Mach-O.*arm64'
-            chmod 755 shikigami
-            tar czf "shikigami-$TARGET.tar.gz" shikigami
-            sha256sum "shikigami-$TARGET.tar.gz" > "shikigami-$TARGET.tar.gz.sha256"
-          else
-            unzip retrieved.zip "shikigami-$TARGET.tar.gz" "shikigami-$TARGET.tar.gz.sha256"
-            sha256sum -c "shikigami-$TARGET.tar.gz.sha256"
-          fi
+          unzip retrieved.zip "shikigami-$TARGET.tar.gz" "shikigami-$TARGET.tar.gz.sha256"
+          sha256sum -c "shikigami-$TARGET.tar.gz.sha256"
       - if: matrix.reuse == ''
         uses: oven-sh/setup-bun@v2
       - if: matrix.reuse == ''
         run: bun install --frozen-lockfile --ignore-scripts
       - if: matrix.reuse == '' && matrix.target == 'linux-x64'
         run: bunx tsc --noEmit
-      - if: matrix.reuse == ''
+      - if: matrix.reuse == '' && matrix.target != 'darwin-arm64'
         run: bun test
       - if: matrix.reuse == ''
         run: |
-          bun build --compile --minify src/cli.ts --outfile shikigami
+          bun build --compile --minify --target=bun-${{ matrix.target }} src/cli.ts --outfile shikigami
           if [ "$(uname)" = Darwin ]; then
             codesign --force -s - shikigami
             codesign --verify shikigami
           fi
-          test "$(./shikigami --version)" = "shikigami ${TAG#v}"
-          ./shikigami help
-          sh test/install.sh "$PWD/shikigami"
+          if [ "${{ matrix.target }}" = darwin-arm64 ]; then
+            # An Intel Mac cannot run it; the apple-silicon job does once it is published.
+            file shikigami | grep -E 'Mach-O.*arm64'
+          else
+            test "$(./shikigami --version)" = "shikigami ${TAG#v}"
+            ./shikigami help
+            sh test/install.sh "$PWD/shikigami"
+          fi
           file=shikigami-${{ matrix.target }}.tar.gz
           tar czf "$file" shikigami
           shasum -a 256 "$file" > "$file.sha256"
@@ -206,3 +183,23 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+  apple-silicon:
+    # After publishing, so its queue holds up nobody. A failure here means the release needs a fix.
+    needs: release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun test
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'shikigami-darwin-arm64.tar.gz*'
+          shasum -a 256 -c shikigami-darwin-arm64.tar.gz.sha256
+          tar xzf shikigami-darwin-arm64.tar.gz
+          test "$(./shikigami --version)" = "shikigami ${TAG#v}"
+          sh test/install.sh "$PWD/shikigami"

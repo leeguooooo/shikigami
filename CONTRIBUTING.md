@@ -49,4 +49,4 @@ bun test test/engine.test.ts
 - Update both READMEs and the relevant guides when commands or permissions change.
 - New platforms go in `src/platforms/<id>/` and must pass the shared contract tests. See [Writing a platform](docs/platforms.md#adding-a-platform).
 
-[CI](.github/workflows/ci.yml) checks types, runs the Bun test suite, builds the macOS binary and exercises the installer. In your pull request, separate simulated tests from real-account or device verification.
+[CI](.github/workflows/ci.yml) checks types, runs the Bun test suite, builds the binary on Linux and exercises the installer; the Mac and Windows versions are built at release. In your pull request, separate simulated tests from real-account or device verification.
