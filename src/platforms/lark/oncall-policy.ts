@@ -3,7 +3,8 @@ import type { LarkMessage } from "./chat.ts";
 export type Scope = "person" | "group" | "all";
 export type Intent =
   | { action: "start" | "stop"; scope: Scope; name: string }
-  | { action: "status" };
+  | { action: "status"; page?: number }
+  | { action: "help" };
 
 export function intent(input: string): Intent {
   const line = input
@@ -11,31 +12,48 @@ export function intent(input: string): Intent {
     .replace(/^(?:式神|shikigami)[，,:： ]*/i, "")
     .replace(/[。！!]+$/, "")
     .trim();
-  if (/^(?:status|值班状态|接管状态)$/i.test(line)) return { action: "status" };
+  if (/^(?:help|帮助|ヘルプ|ayuda|[?？])$/i.test(line))
+    return { action: "help" };
+  const page = line.match(
+    /^(?:status|状态|值班状态|接管状态|状況|estado)(?:\s+([1-9]\d{0,5}))?$/i,
+  );
+  if (page)
+    return page[1]
+      ? { action: "status", page: Number(page[1]) }
+      : { action: "status" };
   if (
-    /^(?:我回来了|全部接回|交还全部|我来接手|我来接管|全部交还|停止值班|停止接管|take back|off)$/i.test(
+    /^(?:我回来了|全部接回|交还全部|我来接手|我来接管|全部交还|停止值班|停止接管|take back|解除|retomar|off)$/i.test(
       line,
     )
   )
     return { action: "stop", scope: "all", name: "" };
   const match = line.match(
-    /^(?:请|帮我|替我)?(接管|盯着|值守|停止接管|我来接手|交还|take over |cover |take back )\s*(.+)$/i,
+    /^(?:请|帮我|替我)?(接管|盯着|值守|停止接管|我来接手|交还|take over |cover |take back |対応 |解除 |cubrir |retomar )\s*(.+)$/i,
   );
   if (!match)
     throw Error("Use: 接管 小林 / 接管群 Team / 接管整个 IM / 我回来了");
-  const action = /^(?:停止接管|我来接手|交还|take back)/i.test(match[1]!)
+  const action = /^(?:停止接管|我来接手|交还|take back|解除|retomar)/i.test(
+    match[1]!,
+  )
     ? "stop"
     : "start";
   const target = match[2]!.trim();
   if (
     /^(?:(?:整个|全部|所有|全|all\s+)?\s*(?:IM|飞书|Lark|消息|会话)|everything|all)$/i.test(
       target,
-    )
+    ) ||
+    (match[1]!.trim().match(/^(cubrir|retomar)$/i) && /^todo$/i.test(target)) ||
+    (/^(対応|解除)/.test(match[1]!) && target === "すべて")
   )
     return { action, scope: "all", name: "" };
-  const group = /^(?:群聊|群组|群|group\s+|oc_)|群$/i.test(target);
+  const group = /^(?:群聊|群组|群|グループ\s+|grupo\s+|group\s+|oc_)|群$/i.test(
+    target,
+  );
   const name = target
-    .replace(/^(?:群聊|群组|群|联系人|私聊|group\s+|person\s+|@)\s*/i, "")
+    .replace(
+      /^(?:群聊|群组|群|联系人|私聊|グループ\s+|grupo\s+|group\s+|person\s+|@)\s*/i,
+      "",
+    )
     .trim();
   if (!name) throw Error("Name required");
   return { action, scope: group ? "group" : "person", name };
@@ -54,6 +72,7 @@ export type Plan = {
   allSince: number;
   targets: Record<string, Target>;
   excluded: string[];
+  exceptions?: Record<string, Target>;
 };
 export type Drill = { peer: string; direct: string; group: string };
 export function permitted(p: Plan, t: Target, d?: Drill) {
@@ -85,13 +104,16 @@ export function transition(
       excluded: [],
     };
   const targets = { ...p.targets };
+  const exceptions = { ...p.exceptions };
+  delete exceptions[target.chat];
   const excluded = p.excluded.filter((c) => c !== target.chat);
   if (action === "start") targets[target.chat] = target;
   else {
     delete targets[target.chat];
     excluded.push(target.chat);
+    exceptions[target.chat] = target;
   }
-  return { ...p, epoch, targets, excluded };
+  return { ...p, epoch, targets, excluded, exceptions };
 }
 export function classify(
   fresh: LarkMessage[],

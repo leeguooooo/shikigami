@@ -142,3 +142,120 @@ test("no draft while children are running or cancelled", () => {
     "review",
   );
 });
+
+import {
+  coverage,
+  render,
+  language,
+  copy,
+  routes,
+} from "../src/platforms/lark/oncall-view.ts";
+test("show typed selection, discovered rooms, handback, review and distinct listeners", () => {
+  const selected = transition(
+    transition(p, "start", t, 1, "a"),
+    "start",
+    g,
+    1,
+    "b",
+  );
+  const own = coverage(selected, [], []);
+  expect(own.mode).toBe("selected");
+  expect(own.people[0]?.name).toBe(t.name);
+  expect(own.groups[0]?.name).toBe(g.name);
+  const all = transition(selected, "start", undefined, 3, "c");
+  const less = transition(all, "stop", t, 4, "d");
+  const seen = coverage(less, [{ target: g, status: "review" }], []);
+  expect(seen.mode).toBe("all");
+  expect(seen.manual[0]?.name).toBe(t.name);
+  expect(seen.review[0]?.name).toBe(g.name);
+  const listeners = routes(
+    {
+      party: { members: [{ chat: g.chat, title: g.name }] },
+      watches: [
+        { chat: g.chat, expires: 8 },
+        { chat: t.chat, expires: 1 },
+      ],
+    } as any,
+    5,
+  );
+  expect(listeners).toHaveLength(1);
+  expect(listeners[0]?.watch).toBeTrue();
+  const v = coverage(
+    all,
+    [
+      { target: g, status: "delivered" },
+      { target: t, status: "handoff" },
+    ],
+    listeners,
+  );
+  expect(v.manual[0]?.name).toBe(t.name);
+  expect(v.groups).toHaveLength(0);
+  expect(v.separate).toHaveLength(1);
+});
+test("localized controls preserve foreign names and distinguish scope words", () => {
+  for (const [line, lang] of [
+    ["Shikigami cover group Team A", "en"],
+    ["式神 接管群 Team A", "zh"],
+    ["Shikigami 対応 グループ Team A", "ja"],
+    ["Shikigami cubrir grupo Team A", "es"],
+  ] as const) {
+    expect(language(line)).toBe(lang);
+    expect(intent(line)).toEqual({
+      action: "start",
+      scope: "group",
+      name: "Team A",
+    });
+    for (const example of copy[lang].help.split("\n").slice(1))
+      expect(() => intent(example)).not.toThrow();
+  }
+  expect(intent("Shikigami cubrir todo")).toMatchObject({ scope: "all" });
+  expect(intent("Shikigami cover Todo")).toMatchObject({ scope: "person" });
+  expect(intent("Shikigami 対応 すべて")).toMatchObject({ scope: "all" });
+  expect(intent("式神 状态 2")).toEqual({ action: "status", page: 2 });
+});
+test("status pagination never drops a name", () => {
+  const rooms = Array.from({ length: 55 }, (_, i) => ({
+    target: { ...t, name: "Contact-" + i + "!", chat: "oc_" + i },
+    status: "delivered",
+  }));
+  const v = coverage(transition(p, "start", undefined, 1, "a"), rooms, []);
+  const pages = [1, 2, 3].map((page) =>
+    render(
+      { coverage: v, online: true, error: null, drill: false },
+      "en",
+      page,
+    ),
+  );
+  for (const r of rooms)
+    expect(pages.filter((page) => page.includes(r.target.name))).toHaveLength(
+      1,
+    );
+  expect(pages[0]).toContain("Shikigami status 2");
+});
+test("self chat help and errors follow the command language without changing coverage", async () => {
+  const api = new OncallApi(p.owner);
+  const desk = new Desk(api, tempDir("desk-lang-"));
+  desk.set("plan", p);
+  desk.set("self", "oc_self");
+  let answer = "";
+  api.get = async (...args: string[]) => {
+    answer = args[args.indexOf("--text") + 1]!;
+  };
+  for (const [i, line] of [
+    "Shikigami help",
+    "Shikigami invalid",
+    "式神 帮助",
+    "Shikigami ayuda",
+    "Shikigami ヘルプ",
+  ].entries()) {
+    api.self = async () => [
+      { ...msg("id" + i, p.owner, line), chat_id: "oc_self" },
+    ];
+    await desk.control();
+    expect(answer).toBe(
+      line.endsWith("invalid") ? copy.en.invalid : copy[language(line)].help,
+    );
+    expect(desk.plan()).toEqual(p);
+  }
+  desk.db.close();
+});

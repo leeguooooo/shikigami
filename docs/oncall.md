@@ -23,6 +23,19 @@ Chinese examples include `式神 接管小林`, `式神 接管群 登录联调`,
 
 Send an ordinary message in a covered conversation to reclaim just that conversation. The receiver checks for new activity before sending, cancels a pending draft when you step in and leaves the chat on hold until explicitly covered again. A send already in transit can still arrive. To hand all conversations back from a terminal, run `shikigami lark oncall off`. To remove the login item, run `shikigami lark oncall uninstall`.
 
+## See who is covered
+
+Send a status request to yourself in Lark, or run `shikigami lark oncall status` for JSON. The `coverage` object separates direct chats, groups, chats back with you, items awaiting review and independent Party or reply listeners. A conversation with both listeners appears once. A listener keeps its own routing even when on-call coverage is off. Under global coverage the names are conversations discovered since activation. New chats can still arrive. For long lists ask for the next page with `Shikigami status 2`.
+
+| Language | Help | Status | Cover a group | Cover all | Take back |
+| --- | --- | --- | --- | --- | --- |
+| English | Shikigami help | Shikigami status | Shikigami cover group QA | Shikigami cover all | Shikigami take back |
+| 中文 | 式神 帮助 | 式神 状态 | 式神 接管群 QA | 式神 接管整个 IM | 式神 我回来了 |
+| 日本語 | Shikigami ヘルプ | Shikigami 状況 | Shikigami 対応 グループ QA | Shikigami 対応 すべて | Shikigami 解除 |
+| Español | Shikigami ayuda | Shikigami estado | Shikigami cubrir grupo QA | Shikigami cubrir todo | Shikigami retomar |
+
+Control replies use the language of the command. The latest recognized self-chat command also sets the language for review alerts. Contact and group names keep their original spelling. When drafting a reply to a colleague, the model is asked to follow the sender’s language independently.
+
 ## Scope and operating limits
 
 - This is **live automatic messaging** from your account. Use only with conversations whose contents you are authorized to process with your model. It runs in your current environment. Choose a trusted checkout and review the host's tool permissions. The prompt asks for a draft only. Do not rely on a prompt to enforce access controls.

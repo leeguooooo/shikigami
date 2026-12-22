@@ -1,0 +1,257 @@
+import type { Plan, Target } from "./oncall-policy.ts";
+import type { WakeState } from "../../wake.ts";
+
+type Entry = Pick<Target, "chat" | "name"> & {
+  scope: Target["scope"] | "unknown";
+};
+type Route = {
+  chat: string;
+  name: string;
+  scope: string;
+  party: boolean;
+  watch: boolean;
+};
+export function routes(
+  wake: WakeState & {
+    party?: { members?: { chat: string; title?: string }[] };
+  },
+  now = Date.now(),
+) {
+  const byChat = new Map<string, Route>();
+  for (const m of wake.party?.members ?? [])
+    byChat.set(m.chat, {
+      chat: m.chat,
+      name: m.title || "",
+      scope: "group",
+      party: true,
+      watch: false,
+    });
+  for (const w of wake.watches) {
+    if (w.expires <= now) continue;
+    const route = byChat.get(w.chat) ?? {
+      chat: w.chat,
+      name: "",
+      scope: w.p2p === undefined ? "unknown" : w.p2p ? "person" : "group",
+      party: false,
+      watch: false,
+    };
+    route.watch = true;
+    byChat.set(w.chat, route);
+  }
+  return [...byChat.values()];
+}
+
+export function coverage(
+  p: Plan | undefined,
+  rooms: { target: Target; status: string }[],
+  separate: Route[],
+) {
+  const selected = new Map(
+    Object.values(p?.targets ?? {}).map((t) => [t.chat, t]),
+  );
+  const mode = p?.allSince ? "all" : selected.size ? "selected" : "standby";
+  if (p?.allSince)
+    for (const { target } of rooms) selected.set(target.chat, target);
+  const people: Entry[] = [],
+    groups: Entry[] = [],
+    manual: Entry[] = [],
+    review: Entry[] = [];
+  const blocked = new Set(separate.map((x) => x.chat));
+  const states = new Map(rooms.map((r) => [r.target.chat, r.status]));
+  for (const { name, chat, scope } of selected.values()) {
+    if (blocked.has(chat) || p?.excluded.includes(chat)) continue;
+    const state = states.get(chat);
+    (state === "review"
+      ? review
+      : state === "handoff"
+        ? manual
+        : scope === "person"
+          ? people
+          : groups
+    ).push({ name, chat, scope });
+  }
+  for (const chat of p?.excluded ?? []) {
+    const x = p?.exceptions?.[chat];
+    if (x) manual.push({ name: x.name, chat, scope: x.scope });
+    else manual.push({ name: chat, chat, scope: "unknown" });
+  }
+  return { mode, people, groups, manual, review, separate };
+}
+
+const en = {
+  all: "All Lark chats · names below show chats seen since activation",
+  selected: "Selected chats",
+  standby: "Standby · automatic coverage off",
+  person: "Direct",
+  group: "Groups",
+  manual: "Back with you",
+  review: "Needs review",
+  separate: "Separate listeners",
+  watch: "Reply watch",
+  none: "None",
+  test: "Test chats only",
+  error: "Check service",
+  alert: "Auto-replies paused. Check the last message in",
+  invalid: "No change. Check the exact name or send Shikigami help.",
+  page: "Shikigami status",
+  help: "Send yourself one command per message:\nShikigami cover Alex\nShikigami cover group Login QA\nShikigami cover all\nShikigami status\nShikigami take back group Login QA\nShikigami take back",
+  recent: "Recent activity",
+  delivered: "Replied",
+  sending: "Verify delivery",
+  drafting: "Not sent",
+  silent: "No reply needed",
+  pending: "Check conversation",
+};
+export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
+  en,
+  zh: {
+    all: "全局接管 · 以下列出开启后发现的会话",
+    selected: "指定会话",
+    standby: "待命 · 未开启自动代答",
+    person: "私聊",
+    group: "群聊",
+    manual: "你已接手",
+    review: "待确认",
+    separate: "独立监听",
+    watch: "回复监听",
+    none: "无",
+    test: "仅限测试会话",
+    error: "服务异常",
+    alert: "自动回复已暂停，请核对最后一条消息",
+    invalid: "没有改动。请检查全名，或发「式神 帮助」。",
+    page: "式神 状态",
+    help: "发给自己，每次一条\n式神 接管小林\n式神 接管群 登录联调\n式神 接管整个 IM\n式神 状态\n式神 我来接手群 登录联调\n式神 我回来了",
+    recent: "最近进展",
+    delivered: "已回复",
+    sending: "请核对送达",
+    drafting: "未发送",
+    silent: "无需回复",
+    pending: "待查看",
+  },
+  ja: {
+    all: "全チャット対応中 · 開始後に検出した会話",
+    selected: "指定した会話",
+    standby: "待機中 · 自動返信オフ",
+    person: "個人",
+    group: "グループ",
+    manual: "本人が対応",
+    review: "要確認",
+    separate: "別の通知設定",
+    watch: "返信通知",
+    none: "なし",
+    test: "テストのみ",
+    error: "サービスを確認",
+    alert: "自動返信を停止しました。最後のメッセージを確認してください",
+    invalid: "変更なし。名前を確認するか Shikigami ヘルプ を送ってください。",
+    page: "Shikigami 状況",
+    help: "自分宛に一つずつ送信\nShikigami 対応 田中\nShikigami 対応 グループ 開発\nShikigami 対応 すべて\nShikigami 状況\nShikigami 解除 グループ 開発\nShikigami 解除",
+    recent: "最近の履歴",
+    delivered: "返信済み",
+    sending: "送信を確認",
+    drafting: "未送信",
+    silent: "返信不要",
+    pending: "要確認",
+  },
+  es: {
+    all: "Todos los chats · conversaciones detectadas desde el inicio",
+    selected: "Chats seleccionados",
+    standby: "En espera · respuestas automáticas desactivadas",
+    person: "Directos",
+    group: "Grupos",
+    manual: "A tu cargo",
+    review: "Por revisar",
+    separate: "Seguimiento independiente",
+    watch: "Aviso de respuesta",
+    none: "Ninguno",
+    test: "Solo pruebas",
+    error: "Revisa el servicio",
+    alert: "Respuestas en pausa. Revisa el último mensaje de",
+    invalid: "Sin cambios. Comprueba el nombre o envía Shikigami ayuda.",
+    page: "Shikigami estado",
+    help: "Envíate un comando por mensaje\nShikigami cubrir Ana\nShikigami cubrir grupo Ventas\nShikigami cubrir todo\nShikigami estado\nShikigami retomar grupo Ventas\nShikigami retomar",
+    recent: "Actividad reciente",
+    delivered: "Respondido",
+    sending: "Verifica el envío",
+    drafting: "Sin enviar",
+    silent: "No requiere respuesta",
+    pending: "Revisar",
+  },
+};
+export type Locale = keyof typeof copy;
+export function language(line: string): Locale {
+  const body = line.replace(/^(式神|shikigami)[ ,，:：]*/i, "");
+  if (/^(状況|対応|解除|ヘルプ)/.test(body)) return "ja";
+  if (/^(estado|cubrir|retomar|ayuda)\b/i.test(body)) return "es";
+  if (/^(cover|take |help|status|off)\b/i.test(body)) return "en";
+  return /^式神/.test(line) || /^[\p{Script=Han}]/u.test(body) ? "zh" : "en";
+}
+const clean = (s: string) =>
+  s
+    .replace(/[\x00-\x1f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ")
+    .slice(0, 120);
+export function render(
+  s: {
+    coverage: ReturnType<typeof coverage>;
+    drill: boolean;
+    error: unknown;
+    online: boolean;
+  },
+  lang: Locale,
+  page = 1,
+) {
+  const c = copy[lang],
+    v = s.coverage;
+  const head = [
+    v.mode === "all" ? c.all : v.mode === "selected" ? c.selected : c.standby,
+  ];
+  if (s.drill) head.push(c.test);
+  if (!s.online || s.error) head.push(c.error);
+  const sections: [
+    string,
+    {
+      name: string;
+      chat: string;
+      scope: string;
+      watch?: boolean;
+      party?: boolean;
+    }[],
+  ][] = [
+    [c.person, v.people],
+    [c.group, v.groups],
+    [c.manual, v.manual],
+    [c.review, v.review],
+    [c.separate, v.separate],
+  ];
+  const size = 25,
+    count = sections.reduce((n, [, a]) => n + a.length, 0);
+  const pages = Math.max(1, Math.ceil(count / size));
+  const current = Math.max(1, Math.min(page, pages));
+  let start = (current - 1) * size;
+  for (const [label, entries] of sections) {
+    if (!entries.length && label !== c.person && label !== c.group) continue;
+    const rows = entries.slice(Math.max(0, start), Math.max(0, start + size));
+    start -= entries.length;
+    if (entries.length && !rows.length) continue;
+    const names = rows.map((x) => {
+      const type =
+        x.scope === "group" ? c.group : x.scope === "person" ? c.person : "";
+      const tags = [
+        type !== label ? type : "",
+        x.party ? "Party" : "",
+        x.watch ? c.watch : "",
+      ].filter(Boolean);
+      return (
+        clean(x.name || x.chat) +
+        (tags.length ? " (" + tags.join(" · ") + ")" : "")
+      );
+    });
+    head.push(
+      label + " (" + entries.length + ")  " + (names.join(" / ") || c.none),
+    );
+  }
+  if (pages > 1)
+    head.push(
+      current + "/" + pages + " · " + c.page + " " + ((current % pages) + 1),
+    );
+  return head.join("\n");
+}

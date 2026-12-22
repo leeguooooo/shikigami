@@ -1,3 +1,11 @@
+import {
+  copy,
+  language,
+  coverage,
+  render,
+  routes,
+  type Locale,
+} from "./oncall-view.ts";
 import { Database } from "bun:sqlite";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -91,6 +99,7 @@ export class Desk {
       .get(Math.floor(now() / 60000) - 1440);
     const held = rooms.filter((r) => ["handoff", "review"].includes(r.status));
     return {
+      coverage: coverage(p, rooms, routes(readState())),
       online:
         now() - beat < 60000 &&
         now() - (this.get<number>("lastPoll") || 0) < 90000,
@@ -111,6 +120,38 @@ export class Desk {
         .query("select * from events order by rowid desc limit 12")
         .all(),
     };
+  }
+  async details(s = this.status()) {
+    const list = s.coverage.separate;
+    if (!list.length) return s;
+    try {
+      if (this.plan()?.owner !== this.api.identity()) return s;
+    } catch {
+      return s;
+    }
+    {
+      const pending = list.filter((x) => !x.name);
+      const lookup = async () => {
+        while (pending.length) {
+          const item = pending.shift()!;
+          try {
+            const info = await this.api.get(
+              "im",
+              "chats",
+              "get",
+              "--params",
+              JSON.stringify({ chat_id: item.chat }),
+            );
+            if (typeof info.name === "string" && info.name)
+              item.name = info.name;
+          } catch {
+            /* Keep the stable chat ID when access is unavailable. */
+          }
+        }
+      };
+      await Promise.all([lookup(), lookup()]);
+    }
+    return s;
   }
   async configure(drill?: Drill) {
     const owner = this.api.identity();
@@ -168,7 +209,8 @@ export class Desk {
     const p = this.plan();
     if (!p) throw Error("Run shikigami lark oncall install first");
     const request = intent(line);
-    if (request.action === "status") return this.status();
+    if (request.action === "status" || request.action === "help")
+      return this.status();
     const t =
       request.scope === "all"
         ? undefined
@@ -245,7 +287,9 @@ export class Desk {
       "--user-id",
       a.owner,
       "--text",
-      "请接手「" + a.name + "」。自动回复已暂停，请在原会话核对最后一条消息。",
+      (copy[this.get<Locale>("locale") || "en"] || copy.en).alert +
+        " · " +
+        a.name,
       "--idempotency-key",
       a.id,
     );
@@ -269,55 +313,51 @@ export class Desk {
       );
     this.set("lastSelf", me[0].message_id);
     if (!m?.content) return;
+    const lang = language(m.content),
+      c = copy[lang];
     let text: string;
     try {
-      const before = this.rooms().sort((a, b) => b.at - a.at);
-      const s = await this.command(m.content);
-      text =
-        "值班范围 " +
-        (typeof s.scope === "string"
-          ? "整个 IM"
-          : s.scope.join("、") || "已交还") +
-        (s.drill ? "（仅测试会话）" : "") +
-        "。本人在会话里发言后自动交还该会话。";
-      if (/^shikigami/i.test(m.content)) {
-        text =
-          "Coverage: " +
-          (typeof s.scope === "string"
-            ? "all Lark conversations"
-            : s.scope.join(", ") || "standby") +
-          (s.drill ? " (test chats only)" : "") +
-          ". Your next message takes that chat back.";
-      }
-      if (s.held.length)
-        text +=
-          (/^shikigami/i.test(m.content) ? " Paused: " : " 已暂停 ") +
-          s.held
-            .slice(0, 12)
-            .map((h) => h.name)
-            .join("、");
-      if (intent(m.content).action === "stop" && before.length) {
-        const summary = before.slice(0, 12).map(
-          (r) =>
-            r.target.name +
-            " " +
-            (/^shikigami/i.test(m.content!)
-              ? r.status
-              : (
-                  {
-                    review: "需要确认",
-                    sending: "请核对送达",
-                    delivered: "已回复",
-                    drafting: "未发送",
-                    handoff: "本人已接手",
-                    silent: "无需回复",
-                  } as Record<string, string>
-                )[r.status] || "待查看"),
+      const request = intent(m.content);
+      this.set("locale", lang);
+      if (request.action === "help") text = c.help;
+      else {
+        const before = this.rooms().sort((a, b) => b.at - a.at);
+        const status = await this.command(m.content);
+        text = render(
+          await this.details(status),
+          lang,
+          request.action === "status" ? request.page : 1,
         );
-        text += "\n" + summary.join("\n");
+        if (
+          request.action === "stop" &&
+          request.scope === "all" &&
+          before.length
+        ) {
+          const labels: Record<string, string> = {
+            review: c.review,
+            sending: c.sending,
+            delivered: c.delivered,
+            drafting: c.drafting,
+            handoff: c.manual,
+            silent: c.silent,
+          };
+          text +=
+            "\n" +
+            c.recent +
+            "\n" +
+            before
+              .slice(0, 12)
+              .map(
+                (r) =>
+                  r.target.name.replace(/[\r\n]/g, " ").slice(0, 120) +
+                  " · " +
+                  (labels[r.status] || c.pending),
+              )
+              .join("\n");
+        }
       }
     } catch {
-      text = "未变更。请检查名称和范围，或发「式神 接管状态」。";
+      text = c.invalid;
     }
     await this.api.get(
       "im",
@@ -338,11 +378,8 @@ export class Desk {
       !permitted(p, t, this.get("drill"))
     )
       return false;
-    const wake = readState() as any;
-    return (
-      !wake.party?.members?.some((m: any) => m.chat === t.chat) &&
-      !wake.watches.some((w: any) => w.chat === t.chat && w.expires > now())
-    );
+    const wake = readState();
+    return !routes(wake).some((r) => r.chat === t.chat);
   }
   async scan(p: Plan, t: Target) {
     if (!this.available(p, t)) return;

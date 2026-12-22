@@ -1,3 +1,4 @@
+import { copy, language } from "./oncall-view.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   unlinkSync,
@@ -75,7 +76,8 @@ export async function oncall(args: string[]) {
       await Bun.sleep(5000);
     }
   }
-  if (!op || op === "status") return console.log(JSON.stringify(desk.status()));
+  if (!op || op === "status")
+    return console.log(JSON.stringify(await desk.details()));
   if (op === "install" || op === "uninstall") {
     if (process.platform !== "darwin") throw Error("Use a macOS user session");
     if (rest.length !== 0 && (rest[0] !== "drill" || rest.length !== 4))
@@ -151,9 +153,12 @@ export async function oncall(args: string[]) {
       launch("bootout", domain + "/" + label);
     } catch {}
     launch("bootstrap", domain, plist);
-    return console.log("Installed on standby. Send yourself: 式神 接管状态");
+    return console.log(
+      "Installed on standby. Send yourself “Shikigami status”.",
+    );
   }
   const line = args.join(" ");
-  intent(line);
+  if (intent(line).action === "help")
+    return console.log(copy[language(line)].help);
   console.log(JSON.stringify(await desk.command(line)));
 }
