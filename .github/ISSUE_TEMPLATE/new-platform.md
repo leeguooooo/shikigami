@@ -7,7 +7,7 @@ labels: platform
 
 **Service and CLI.** Which service, and which command-line tool signs in as the user? Link its docs.
 
-**What it would support.** Tasks, message wake, or both? Fill in the capability list from `src/platforms/types.ts` (tasks, groups, attachments, commentImages, wake, threads, reactions, party).
+**What it would support.** Tasks, message wake, or both? Fill in the capability list from `src/platforms/types.ts` (tasks, groups, attachments, commentImages, wake, threads, party).
 
 **Ids.** What do user, chat, message and thread ids look like? Use made-up examples.
 

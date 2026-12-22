@@ -11,7 +11,7 @@ export const TELEGRAM_MESSAGE_RE = /^-?[1-9]\d{0,15}\/[1-9]\d{0,11}$/;
 
 export const TELEGRAM_CAPABILITIES: Capabilities = {
   tasks: false, groups: false, attachments: false, commentImages: false,
-  wake: true, threads: false, reactions: false, party: false,
+  wake: true, threads: false, party: false,
 };
 
 /** What gramjs.ts prints for one message. */

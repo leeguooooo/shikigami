@@ -12,7 +12,7 @@ export const DINGTALK_USER_RE = /^[A-Za-z0-9_$.-]{1,80}$/;
 
 export const DINGTALK_CAPABILITIES: Capabilities = {
   tasks: true, groups: true, attachments: false, commentImages: false,
-  wake: true, threads: true, reactions: false, party: false,
+  wake: true, threads: true, party: false,
 };
 
 const PAGE = ["--page-all", "--page-limit", "5"];

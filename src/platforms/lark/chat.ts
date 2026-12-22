@@ -31,8 +31,6 @@ export const LARK_DEFAULT_INTERVAL_S = 20;
 export const larkDir = (env: NodeJS.ProcessEnv = process.env) => platformDir(env, "lark");
 export const larkNote = (message: Message, watch: Watch, inThread: boolean, T: NoteText) => wakeNote(message, watch, inThread, T, LARK_CHAT);
 
-/** Reaction ocs puts on a Lark message once its agent has it, unless configured (`shikigami lark config reaction`, #138). */
-export const DEFAULT_HANDOFF_REACTION = "Typing";
 /** Every reaction emoji_type Lark accepts (open.feishu.cn, im-v1 message-reaction emojis-introduce; 182 types). Case matters. */
 export const LARK_EMOJI_TYPES: ReadonlySet<string> = new Set([
   "OK", "THUMBSUP", "THANKS", "MUSCLE", "FINGERHEART", "APPLAUSE", "FISTBUMP", "JIAYI", "DONE", "SMILE", "BLUSH",
@@ -62,10 +60,6 @@ export function larkEmojiTypeLike(input: string): string | null {
   return [...LARK_EMOJI_TYPES].find((e) => e.toLowerCase() === lower) ?? null;
 }
 
-/** The configured hand-off reaction (global), or the default. */
-export function handoffReaction(state: WakeState): string {
-  return typeof state.reaction === "string" && LARK_EMOJI_TYPES.has(state.reaction) ? state.reaction : DEFAULT_HANDOFF_REACTION;
-}
 
 
 

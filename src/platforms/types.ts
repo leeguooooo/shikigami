@@ -19,8 +19,6 @@ export interface Capabilities {
   wake: boolean;
   /** Replies inside a thread are followed. */
   threads: boolean;
-  /** A hand-off reaction is put on a message once its agent has it. */
-  reactions: boolean;
   /** Agent party groups (`shikigami lark party`). */
   party: boolean;
 }

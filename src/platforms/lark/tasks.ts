@@ -15,7 +15,7 @@ export const LARK_CHAT_RE = /^oc_[a-z0-9]+$/i;
 
 export const LARK_CAPABILITIES: Capabilities = {
   tasks: true, groups: true, attachments: true, commentImages: true,
-  wake: true, threads: true, reactions: true, party: true,
+  wake: true, threads: true, party: true,
 };
 
 const isTaskGet = (args: string[]) => args[0] === "task" && args[1] === "tasks" && args[2] === "get";

@@ -14,7 +14,7 @@ export const WECHAT_SELF = "@self";
 
 export const WECHAT_CAPABILITIES: Capabilities = {
   tasks: false, groups: false, attachments: false, commentImages: false,
-  wake: true, threads: false, reactions: false, party: false,
+  wake: true, threads: false, party: false,
 };
 
 type Json = Record<string, unknown>;

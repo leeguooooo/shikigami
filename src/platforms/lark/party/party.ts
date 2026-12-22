@@ -10,7 +10,7 @@ import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
 import { readState, updateState } from "../../../wake.ts";
-import { CHAT_ID_RE, LARK_EMOJI_TYPES, handoffReaction, larkEmojiTypeLike, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
+import { CHAT_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
 /** Every party group's name starts with this, so people see what the group is. */
@@ -41,8 +41,6 @@ export interface PartyMember {
   mentionOnly?: boolean;
   /** Wake on every message people of our tenant post in the group, not only @-mentions of us and replies to us. */
   all?: boolean;
-  /** This group's hand-off reaction (`party join --reaction`, #138); unset = the global one. */
-  reaction?: string;
   /** When the user marked the group trusted (`party trust <chat> on`, confirmed in their own terminal): no loop guard,
    * no commitment check, no "--ask and wait" in the wake. The stop-slop and own-name checks stay. */
   trusted?: number;
@@ -84,19 +82,6 @@ const NO = new Set(["ThumbsDown", "No", "CrossMark"]);
  * YES nor NO: the user's own marker must never read as their answer. Taken off once they decide. */
 export const ASK_PENDING = "OneSecond";
 
-/** Why `emoji` cannot be the hand-off reaction: not a Lark emoji_type (with the same-case-insensitive one, if any),
- * or it already means an answer on an ask. Null when it can. */
-export function reactionProblem(emoji: string): { kind: "unknown"; like: string | null } | { kind: "answer" } | null {
-  if (!LARK_EMOJI_TYPES.has(emoji)) return { kind: "unknown", like: larkEmojiTypeLike(emoji) };
-  return answerReaction(emoji) ? { kind: "answer" } : null;
-}
-
-/** A reaction that means something on an ask (yes, no, or waiting): never usable as the hand-off reaction, or the
- * user's own mark would read as their answer, or their real answer would be ignored. */
-export function answerReaction(emoji: string): boolean {
-  return YES.has(emoji) || NO.has(emoji) || emoji === ASK_PENDING;
-}
-
 export { commitmentHits } from "../commitment.ts";
 
 /** The user's own names that `text` uses, outside an @-mention (#130): the agent speaks as the user, so naming
@@ -116,10 +101,9 @@ export function selfNameHits(text: string, names: ReadonlyArray<string>): string
   return [...hits];
 }
 
-/** The user's own reaction on an ask: yes, no, or null (none, or both kinds). Other people's reactions do not count,
- * nor the hand-off reactions ocs itself puts on messages as the user (`handoff`, #138). */
-export function verdict(reactions: Array<{ emoji?: string; by?: string }>, self: string, handoff: ReadonlySet<string> = new Set(["Typing"])): "yes" | "no" | null {
-  const mine = reactions.filter((r) => r.by === self).map((r) => r.emoji ?? "").filter((e) => !handoff.has(e));
+/** The user's own reaction on an ask: yes, no, or null (none, or both kinds). Other people's reactions do not count. */
+export function verdict(reactions: Array<{ emoji?: string; by?: string }>, self: string): "yes" | "no" | null {
+  const mine = reactions.filter((r) => r.by === self).map((r) => r.emoji ?? "");
   const yes = mine.some((e) => YES.has(e));
   const no = mine.some((e) => NO.has(e));
   return yes === no ? null : yes ? "yes" : "no";
@@ -278,8 +262,6 @@ export interface PartyPollDeps {
   selfUser: string | undefined;
   /** Our own app id (lark-cli's appId): its messages never wake, even with --bots. */
   selfBot?: string;
-  /** Best effort, after a message is handed over: the hand-off reaction on it, as the user (the group's own when set). */
-  react?: (messageId: string, reaction: string | undefined) => Promise<void>;
   onError?: (error: LarkError) => Promise<void>;
 }
 
@@ -377,7 +359,7 @@ async function pollAsks(deps: PartyPollDeps, self: string, report: PartyReport):
     const parsed = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: ask.id, page_size: 50 }), "--format", "json"]));
     if (!parsed.ok) { report.errors.push(parsed.error.type + ": " + parsed.error.message); continue; }
     const items = (parsed.data.items as ReactionItem[] | undefined) ?? [];
-    const v = verdict(items.map((i) => ({ emoji: i.reaction_type?.emoji_type, by: i.operator?.operator_id })), self, handoffReactions(readState(env)));
+    const v = verdict(items.map((i) => ({ emoji: i.reaction_type?.emoji_type, by: i.operator?.operator_id })), self);
     if (v === null || deps.text.decided === undefined) continue;
     const note = [deps.text.decided(v === "yes", ask.chat, ask.id), "", deps.text.quoted, ...ask.text.split("\n").map((l) => "> " + l)].join("\n");
     const key = "a:" + ask.id;
@@ -426,20 +408,10 @@ async function unmarkAsk(deps: Pick<PartyPollDeps, "run">, self: string, id: str
   }
 }
 
-/** `party react`: the emoji on someone's message as the user, in place of the hand-off reaction the poller put there. */
-export async function reactAs(run: LarkRun, self: string, id: string, emoji: string, handoff: string): Promise<LarkError | null> {
-  const params = (p: object) => ["--as", "user", "--params", JSON.stringify({ message_id: id, ...p })];
-  const added = parseLarkJson(await run(["im", "reactions", "create", ...params({}), "--data", JSON.stringify({ reaction_type: { emoji_type: emoji } }), "--format", "json"]));
-  if (!added.ok) return added.error;
-  if (emoji === handoff) return null;
-  // Best effort: two reactions are better than none.
-  try {
-    const listed = parseLarkJson(await run(["im", "reactions", "list", ...params({ reaction_type: handoff, page_size: 50 }), "--format", "json"]));
-    for (const i of listed.ok ? (listed.data.items as ReactionItem[] | undefined) ?? [] : [])
-      if (i.operator?.operator_id === self && i.reaction_type?.emoji_type === handoff && typeof i.reaction_id === "string")
-        await run(["im", "reactions", "delete", ...params({ reaction_id: i.reaction_id }), "--format", "json"]);
-  } catch { /* stays */ }
-  return null;
+/** `party react`: the emoji on someone's message as the user. */
+export async function reactAs(run: LarkRun, id: string, emoji: string): Promise<LarkError | null> {
+  const added = parseLarkJson(await run(["im", "reactions", "create", "--as", "user", "--params", JSON.stringify({ message_id: id }), "--data", JSON.stringify({ reaction_type: { emoji_type: emoji } }), "--format", "json"]));
+  return added.ok ? null : added.error;
 }
 
 /** Same rules as watches: in flight before the dm, only exit 1 / no spawn retried, never resent. */
@@ -482,7 +454,6 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   if (!retry) {
     report.delivered++;
     deps.log("party: woke " + member.owner + " for " + ids + " in " + member.chat + " (dm exit " + String(code) + ")");
-    for (const x of items) await deps.react?.(String(x.message.message_id), member.reaction).catch(() => {});
     return "done";
   }
   report.failed++;
@@ -494,12 +465,7 @@ function forgetChat(p: PartyState, chat: string): void {
   delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat];
 }
 
-export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; reaction?: string; bots?: "all" | string[] }
-
-/** Every hand-off reaction in use (global and per group): none of them is ever read as an answer on an ask. */
-export function handoffReactions(state: LarkState): Set<string> {
-  return new Set(["Typing", handoffReaction(state), ...party(state).members.flatMap((m) => (typeof m.reaction === "string" ? [m.reaction] : []))]);
-}
+export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
 
 /** Bind this machine's session for the group (one per group, explicit transfers only). */
 export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.now()): { member: PartyMember; previous: string | null } {
@@ -515,7 +481,7 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
       ...(input.allowPeer?{allowPeer:input.allowPeer}:{}),
       ...(input.title !== undefined ? { title: input.title } : old?.title !== undefined ? { title: old.title } : {}),
       ...(input.keep === true ? { keep: true } : {}), ...(input.mentionOnly === true ? { mentionOnly: true } : {}), ...(input.all === true ? { all: true } : {}),
-      ...(input.reaction !== undefined ? { reaction: input.reaction } : {}), ...(input.bots !== undefined ? { bots: input.bots } : {}),
+      ...(input.bots !== undefined ? { bots: input.bots } : {}),
       // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     p.members = [...p.members.filter((m) => m !== old), member];

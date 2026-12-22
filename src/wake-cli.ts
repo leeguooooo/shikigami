@@ -91,7 +91,6 @@ export interface RoundContext {
   ids: Partial<Record<Identity, string | string[]>>;
   log: (line: string) => void;
   deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
-  react: (messageId: string, as: Identity, emoji?: string) => Promise<void>;
   /** Tell these owners, at most once an hour across the platform, that the CLI login needs fixing. */
   authFailed: (owners: Iterable<string>, error: ChatError) => Promise<void>;
 }
@@ -107,8 +106,6 @@ export interface WakeCli {
   runner(bin: string, env: NodeJS.ProcessEnv): CliRun;
   /** Our own sender ids: messages from them are never routed to a watch. */
   selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
-  /** Hand-off reaction once a message reached its agent (capabilities.reactions). */
-  react?(run: CliRun, env: NodeJS.ProcessEnv, messageId: string, as: Identity, emoji?: string): Promise<void>;
   /** Extra work in every poller round; `active` keeps an otherwise idle poller alive. */
   round?(c: RoundContext): Promise<{ errors: string[]; active: boolean }>;
   /**
@@ -460,7 +457,7 @@ async function ensurePollerLocked(interval: number, env: NodeJS.ProcessEnv, serv
 
 
 /** `ocs dm --json`; a wake parked for lack of a live session is recorded for `shikigami lark status` (exit 0 alone does not say it). */
-function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wake: string | null) => void): Promise<number | null | "timeout"> {
+function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<number | null | "timeout"> {
   const command = "ocs", args: string[] = [];
   return new Promise((resolve) => {
     let done = false;
@@ -477,7 +474,6 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
       if (out.trim() !== "") stamp("dm " + owner + ": " + out.trim().split("\n").join(" | ").slice(0, 400));
       const wake = dmWake(out);
       try { noteWake(env, owner, wake, Date.now(), P); } catch { /* status only */ }
-      onWake?.(wake);
       if (wake === "parked") stamp("dm " + owner + ": no live session; the message is parked, not seen (shikigami " + P.id + " status)");
       resolve(code);
     });
@@ -510,14 +506,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
     stamp("poller started (pid " + process.pid + ", every " + interval + "s)");
     settleInflight(env, stamp, P);
     let ids = await cli.selfIds(run);
-    // The hand-off reaction on a message once its agent has it: the sender sees it is being looked at. Not when the
-    // wake was parked (no live session): nobody is looking. Deliveries and reactions run one at a time.
-    let lastParked = false;
-    const deliver = (owner: string, text: string) => runDm(owner, text, clean, (wake) => { lastParked = wake === "parked"; });
-    const react = async (messageId: string, as: Identity, emoji?: string) => {
-      if (lastParked || cli.react === undefined) return;
-      await cli.react(run, env, messageId, as, emoji);
-    };
+    const deliver = (owner: string, text: string) => runDm(owner, text, clean);
     const authFailed = async (owners: Iterable<string>, error: ChatError) => {
       const notify = updateState(env, P, (state) => {
         if (state.authNotified !== 0 && Date.now() - state.authNotified < 3_600_000) return false;
@@ -538,14 +527,13 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
             env, run, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
             text: { replied: L.replied, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
-            react,
             authFailed: async (owners, error) => {
               stamp("auth failure: " + error.type + " " + error.subtype + " " + error.message);
               for (const owner of owners) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
             },
           });
           const extra = cli.round === undefined ? { errors: [], active: false }
-            : await cli.round({ env, run, ids, log: stamp, deliver, react, authFailed });
+            : await cli.round({ env, run, ids, log: stamp, deliver, authFailed });
           record.lastPoll = Date.now();
           record.lastError = report.errors[0] ?? extra.errors[0];
           const errors = [...report.errors, ...extra.errors];

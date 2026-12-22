@@ -69,8 +69,6 @@ export interface WakeState {
   authNotified: number;
   /** owner → wakes `ocs dm` parked because the owner had no live session (cleared by the next real wake). */
   parked: Record<string, ParkedWakes>;
-  /** Reaction put on a message once its agent has it (`shikigami lark config reaction`); unset = the platform default. */
-  reaction?: string;
 }
 
 export interface ParkedWakes { since: number; last: number; count: number }
@@ -240,8 +238,6 @@ export interface PollDeps {
   text: NoteText;
   /** Our own sender id per identity: a message from the identity a watch sent with is never routed to it. */
   selfIds: Partial<Record<Identity, string | string[]>>;
-  /** Best effort, after a message is handed over: mark it as being looked at (the hand-off reaction). */
-  react?: (messageId: string, as: Identity) => Promise<void>;
   /** Called once per hour at most when the platform reports an auth failure. */
   authFailed?: (owners: string[], error: ChatError) => Promise<void>;
 }
@@ -352,7 +348,6 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     if (!retry) {
       report.delivered++;
       deps.log("woke " + watch.owner + " for " + id + " (dm exit " + String(code) + ")");
-      await deps.react?.(id, watch.as).catch(() => {});
       return "done";
     }
     report.failed++;

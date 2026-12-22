@@ -28,7 +28,6 @@ const member = (over: Partial<PartyMember> = {}): PartyMember => ({ chat: CHAT, 
 function machine(self: string, chat: LarkMessage[], codes: Array<number | null | "timeout"> = []) {
   const env = { OCS_HOME: tempDir("ocs-party-") };
   const woken: Array<{ owner: string; text: string }> = [];
-  const reacted: string[] = [];
   let clock = 1_000_000;
   const run: LarkRun = async (args) => {
     if (args[1] === "+chat-messages-list") return { code: 0, stdout: JSON.stringify({ ok: true, data: { messages: chat } }), stderr: "" };
@@ -37,9 +36,8 @@ function machine(self: string, chat: LarkMessage[], codes: Array<number | null |
   const deps: PartyPollDeps = {
     env, run, now: () => clock, log: () => {}, text, selfUser: self,
     deliver: async (owner, note) => { woken.push({ owner, text: note }); return codes.length > 0 ? codes.shift()! : 0; },
-    react: async (id) => { reacted.push(id); },
   };
-  return { env, woken, reacted, deps, tick: (ms: number) => { clock += ms; } };
+  return { env, woken, deps, tick: (ms: number) => { clock += ms; } };
 }
 
 test("who wakes us: someone else's @-mention of us or reply to us; never our own messages, apps or other tenants", () => {
@@ -154,18 +152,16 @@ test("loop guard resets when the person types in Lark, not on the agent's own me
 
 test("delivery: one wake per round per group; exit 1 is retried and the cursor waits; handed over is never resent", async () => {
   const chat: LarkMessage[] = [];
-  const { env, woken, reacted, deps } = machine(LEO, chat, [1, 0]);
+  const { env, woken, deps } = machine(LEO, chat, [1, 0]);
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: T1 }, env);
   chat.push(say("om_req00001", 1, KARL, "@leo one", at(LEO)), say("om_chat0001", 2, KARL, "chatter"), say("om_req00002", 3, KARL, "@leo two", at(LEO)));
   await pollParty(deps); // exit 1
   expect(party(readState(env)).cursors[CHAT]).toBe(0);
-  expect(reacted).toEqual([]);
   await pollParty(deps); // handed over
   await pollParty(deps);
   expect(woken).toHaveLength(2);
   for (const w of woken) { expect(w.text).toContain("om_req00001"); expect(w.text).toContain("om_req00002"); expect(w.text).not.toContain("om_chat0001"); }
   expect(party(readState(env)).cursors[CHAT]).toBe(3);
-  expect(reacted).toEqual(["om_req00001", "om_req00002"]); // once each, only after it was handed over
   // A message arriving later is a new wake of its own; the handed-over ones are not repeated.
   chat.push(say("om_req00003", 4, KARL, "@leo three", at(LEO)));
   await pollParty(deps);

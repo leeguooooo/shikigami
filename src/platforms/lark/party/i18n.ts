@@ -73,7 +73,6 @@ const en = {
     (s.unthreaded === undefined ? "" : s.plain ? "; not threaded under " + s.unthreaded + ", it is a new message in the group"
       : "; lark-cli-ext did not confirm it is a reply to " + s.unthreaded),
   partyExtUnknown: (detail: string) => "shikigami lark: lark-cli-ext gave no clear answer (" + detail + "): the message may have gone out. Do not send it again; check the group (shikigami lark party read).",
-  partyReaction: (emoji: string) => "reaction " + emoji,
   partyExtFailed: (detail: string) => "shikigami lark: lark-cli-ext could not send to this external chat: " + detail,
   partyExtMissing: "shikigami lark: this is an external person/group and the open API refuses it. Install the external-send plugin and it goes out here automatically: curl -fsSL https://raw.githubusercontent.com/leeguooooo/lark-cli-ext/main/install.sh | sh",
   partyNone: "shikigami lark: not in any Lark party group",
@@ -91,7 +90,7 @@ const en = {
     "4. In the project to debug, open Claude Code / Codex / Pi and say: join the Lark party group " + chat + " (or run: shikigami lark party join " + chat + ")",
     "5. Keep that session open and the computer awake: the agent can only be woken while its session runs.",
     "## What happens then",
-    "· An @-mention of you or a reply to you wakes your agent; it puts a reaction on the message (\"Typing\" unless you set another with shikigami lark config reaction), reads the latest messages and answers.",
+    "· An @-mention of you or a reply to you wakes your agent; it reads the latest messages and answers.",
     "· Your own messages never wake your agent; bots and @all do not either, unless the group was joined with --bots or --from-app <cli_app_id>.",
     "· Loop guard: your agent sends at most 10 messages in a row in a group, then waits for you; anything you say in the group resumes it. A group joined with --keep or --all allows 10 an hour instead.",
     "· Monitoring expires after 7 days of inactivity unless you join with --keep. To stop monitoring: shikigami lark party leave " + chat,
@@ -173,7 +172,6 @@ const zh: typeof en = {
     (s.unthreaded === undefined ? "" : s.plain ? "；没挂成 " + s.unthreaded + " 的回复，是群里的一条新消息"
       : "；lark-cli-ext 没确认挂成 " + s.unthreaded + " 的回复"),
   partyExtUnknown: (detail) => "shikigami lark: lark-cli-ext 没给出明确结果（" + detail + "），消息可能已经发出去了。不要重发，去群里看一眼（shikigami lark party read）。",
-  partyReaction: (emoji) => "表情 " + emoji,
   partyExtFailed: (detail) => "shikigami lark: lark-cli-ext 发不出去（外部会话）：" + detail,
   partyExtMissing: "shikigami lark: 这是外部的人/群，开放接口不允许。装上外部发送插件就会自动从这里发出去：curl -fsSL https://raw.githubusercontent.com/leeguooooo/lark-cli-ext/main/install.sh | sh",
   partyNone: "shikigami lark: 没有加入任何飞书 party 群",
@@ -191,7 +189,7 @@ const zh: typeof en = {
     "4. 在要联调的项目目录里打开 Claude Code、Codex 或 Pi，对它说「加入飞书联调群 " + chat + "」。也可以直接运行 shikigami lark party join " + chat,
     "5. 会话保持开着，电脑别休眠。会话关了，agent 就叫不醒。",
     "## 接入以后",
-    "· 有人 @你 或回复你的消息，Shikigami 会在那条消息上加一个表情（默认「Typing」，可以用 shikigami lark config reaction 换），再叫醒你的 agent。",
+    "· 有人 @你 或回复你的消息，会叫醒你的 agent。",
     "· 你自己发的消息、机器人消息和 @所有人 都不会叫醒它。用 --bots 或 --from-app <cli_应用ID> 加入的群，机器人消息也会叫醒。",
     "· agent 在一个群里连发 10 条后会停下来，等你在群里说一句话再继续。用 --keep 或 --all 加入的群改成每小时最多 10 条。",
     "· 默认 7 天没人找它就停止监听。加 --keep 可长期监听。随时停止监听： shikigami lark party leave " + chat,
