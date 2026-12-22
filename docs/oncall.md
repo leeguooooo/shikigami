@@ -1,6 +1,8 @@
 # On call from one Mac
 
-Install once from a trusted Git checkout. Use the build from main that includes `lark oncall`. The initial v0.2.0 release predates this command. Run `shikigami lark oncall status` to confirm the command is present.
+Use Shikigami v0.3.0 or later. For a [new installation](../README.md#quick-start), run the installer first. From v0.2.0 run `shikigami upgrade`. For earlier versions, rerun the installer. Verify the version with `shikigami --version`.
+
+After signing into Lark CLI and Codex, run the following once from a trusted Git checkout on your Mac. Installing or upgrading the binary alone never enables automatic replies.
 
 ```sh
 shikigami lark oncall install

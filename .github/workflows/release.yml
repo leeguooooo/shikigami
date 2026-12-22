@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bunx tsc --noEmit
       - run: bun test
       - run: |
           bun build --compile --minify src/cli.ts --outfile shikigami
@@ -40,9 +42,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag -R "$GITHUB_REPOSITORY" --generate-notes shikigami-*.tar.gz*
+      - run: |
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            file="shikigami-$target.tar.gz"
+            test -s "$file"
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$(awk 'NR==1 {print $1}' "$file.sha256")"
+          done
+          set -- shikigami-*.tar.gz*
+          test "$#" = 8
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag -R "$GITHUB_REPOSITORY" --notes-file "$notes" "$@"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag -R "$GITHUB_REPOSITORY" --generate-notes "$@"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

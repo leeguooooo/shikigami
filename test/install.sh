@@ -18,6 +18,13 @@ SH
 chmod +x gh
 sh "$root/install.sh"
 "$tmp/bin/shiki" help
+export HOME="$tmp/home" SHIKIGAMI_HOME="$tmp/home/.shikigami" OCS_HOME="$tmp/home/.ocs" SHIKIGAMI_NO_UPDATE_CHECK=1
+mkdir -p "$HOME"
+"$tmp/bin/shiki" lark oncall help | grep -q 'Shikigami cover all'
+"$tmp/bin/shikigami" lark oncall status | grep -q '"mode":"standby"'
+printf 'preserve' > "$SHIKIGAMI_HOME/oncall/sentinel"
+sh "$root/install.sh"
+test "$(cat "$SHIKIGAMI_HOME/oncall/sentinel")" = preserve
 rm "$tmp/bin/shiki"
 printf '#!/bin/sh\necho occupied\n' > shiki
 chmod +x shiki
