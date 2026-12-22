@@ -134,6 +134,12 @@ export function transition(
   }
   return { ...p, epoch, targets, excluded, exceptions };
 }
+/** Text the draft can use. lark-cli gives rich text as Markdown; pictures, files and the like only as a name. */
+export const readable = (m: LarkMessage) =>
+  !m.deleted &&
+  (m.msg_type === "text" || m.msg_type === "post") &&
+  !!m.content?.trim();
+/** `unread`: nothing but pictures, files and the like is waiting. That says nothing about the next message. */
 export function classify(
   fresh: LarkMessage[],
   owner: string,
@@ -152,6 +158,7 @@ export function classify(
     m.sender?.id === owner ||
     m.deleted ||
     m.msg_type === "system" ||
+    m.msg_type === "sticker" ||
     m.sender?.sender_type !== "user" ||
     (m.sender as any)?.is_agent
   )
@@ -159,14 +166,22 @@ export function classify(
   if (
     !m.message_id ||
     !m.sender?.id ||
-    !m.content?.trim() ||
-    m.msg_type !== "text" ||
     (t.peer && m.sender.id !== t.peer)
   )
     return "review";
   if (
+    !fresh.some(
+      (x) =>
+        readable(x) &&
+        x.sender?.sender_type === "user" &&
+        x.sender.id !== owner,
+    )
+  )
+    return "unread";
+  if (
+    readable(m) &&
     /^(?:好的?[了的]?|收到|谢谢|不用了|已解决|搞定了|thanks|resolved|fixed)[。！.! ]*$/i.test(
-      m.content.trim(),
+      m.content!.trim(),
     )
   )
     return "skip";

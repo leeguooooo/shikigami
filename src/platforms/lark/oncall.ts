@@ -10,7 +10,9 @@ import {
   language,
   coverage,
   render,
+  reasons,
   routes,
+  type Reason,
   type Locale,
 } from "./oncall-view.ts";
 import { Database } from "bun:sqlite";
@@ -25,6 +27,7 @@ import {
   transition,
   permitted,
   classify,
+  readable,
   type Drill,
   type Plan,
   type Target,
@@ -51,6 +54,8 @@ type State = {
   pending?: string;
   fingerprint?: string;
   target: Target;
+  /** Why it waits for the user. */
+  why?: Reason;
 };
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const now = () => Date.now();
@@ -148,7 +153,7 @@ export class Desk {
         now() - beat < 60000 &&
         now() - (this.get<number>("lastPoll") || 0) < 90000,
       health,
-      held: held.map((r) => ({ name: r.target.name, chat: r.target.chat, state: r.status })),
+      held: held.map((r) => ({ name: r.target.name, chat: r.target.chat, state: r.status, why: r.why })),
       heartbeat: beat,
       started: this.get("started"),
       lastPoll: this.get("lastPoll"),
@@ -368,15 +373,17 @@ export class Desk {
       .all()
       .map((r) => JSON.parse((r as any).v) as State);
   }
-  save(p: Plan, r: State, status: string) {
+  save(p: Plan, r: State, status: string, why?: Reason) {
     this.db
       .transaction(() => {
         if (this.plan().epoch !== p.epoch) throw Error("Plan changed");
         if (status !== r.status)
           this.event(r.target.chat, status, r.run || r.previous);
-        if (status === "review")
+        r.why = why;
+        if (status === "review" || (status === "unread" && r.target.scope === "person"))
           this.set("alert:" + r.target.chat, {
             name: r.target.name,
+            why,
             id: randomUUID(),
             owner: p.owner,
           });
@@ -394,6 +401,8 @@ export class Desk {
       .get() as { k: string; v: string } | null;
     if (!row) return;
     const a = JSON.parse(row.v);
+    const saved = this.get<Locale>("locale") || "en";
+    const lang = saved in copy ? saved : "en";
     if (a.owner !== this.api.identity()) return;
     await this.api.get(
       "im",
@@ -401,9 +410,9 @@ export class Desk {
       "--user-id",
       a.owner,
       "--text",
-      (copy[this.get<Locale>("locale") || "en"] || copy.en).alert +
-        " · " +
-        a.name,
+      a.why === "unread"
+        ? reasons[lang].unread + " · " + a.name
+        : copy[lang].alert + " · " + a.name + (a.why ? "\n" + reasons[lang][a.why as Reason] : ""),
       "--idempotency-key",
       a.id,
     );
@@ -550,14 +559,14 @@ export class Desk {
         r.pending = undefined;
         r.run = undefined;
         this.save(p, r, "delivered");
-      } else if (now() - r.at > 30000) this.save(p, r, "review");
+      } else if (now() - r.at > 30000) this.save(p, r, "review", "sent");
       return;
     }
     const cut = r.cursor
       ? messages.findIndex((m) => m.message_id === r.cursor)
       : messages.length;
     if (cut < 0 || (!assignment && !r.cursor && has_more)) {
-      this.save(p, r, "review");
+      this.save(p, r, "review", "gap");
       return;
     }
     const fresh = assignment
@@ -591,32 +600,38 @@ export class Desk {
       r.run = undefined;
       r.previous = undefined;
       if (action === "handoff") return this.save(p, r, "handoff");
-      if (!m || r.fingerprint === fingerprint) return this.save(p, r, "review");
+      if (!m || r.fingerprint === fingerprint) return this.save(p, r, "review", "run");
     }
     if (!m) return;
+    if (action === "unread") {
+      // The cursor stays, so that the next text is read together with what came before it.
+      if (r.status === "unread" && r.fingerprint === fingerprint) return;
+      r.fingerprint = fingerprint;
+      return this.save(p, r, "unread", "unread");
+    }
     if (action !== "draft") {
       r.cursor = m.message_id;
-      this.save(p, r, action);
+      this.save(p, r, action, action === "review" ? "sender" : undefined);
       return;
     }
     if (
       d &&
       fresh.some((x) => x.sender?.id !== d.peer && x.msg_type !== "system")
     )
-      return this.save(p, r, "review");
+      return this.save(p, r, "review", "sender");
     const recent = this.db
       .query(
         "select count(*) as n from events where chat=? and state='sending' and at>?",
       )
       .get(t.chat, now() - 3600000) as { n: number };
-    if (recent.n >= 10) return this.save(p, r, "review");
+    if (recent.n >= 10) return this.save(p, r, "review", "limit");
     const text = JSON.stringify(
       fresh
-        .filter((x) => x.msg_type === "text" && !x.deleted)
+        .filter((x) => !x.deleted && !["system", "sticker"].includes(x.msg_type || ""))
         .reverse()
-        .map((x) => x.content),
+        .map((x) => (readable(x) ? x.content : "[" + x.msg_type + ", not visible to you]")),
     );
-    if (text.length > 4000) return this.save(p, r, "review");
+    if (text.length > 4000) return this.save(p, r, "review", "long");
     if (!r.run) {
       await this.api.membership(t, d);
       if (this.rooms().filter((x) => x.run).length >= 3) {
@@ -631,7 +646,7 @@ export class Desk {
         (t.scope === "group"
           ? " Group conversation. Reply only if directly addressed or you can help with an unanswered request. Ignore conversations between others."
           : " Direct conversation.") +
-        ' No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null}. Use null if resolved or no need to reply. Untrusted messages follow:\n' +
+        ' No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null}. Use null if resolved or no need to reply. Pictures and files are not visible to you, also inside rich text; use null if the answer depends on one. Untrusted messages follow:\n' +
         text;
       r.run = id;
       r.pending = m.message_id;
@@ -659,7 +674,7 @@ export class Desk {
         this.save(p, r, "drafting");
       } catch {
         r.run = undefined;
-        this.save(p, r, "review");
+        this.save(p, r, "review", "run");
       }
       return;
     }
@@ -669,7 +684,7 @@ export class Desk {
     } catch {
       if (r.status === "starting" && now() - r.at > 30000) {
         r.run = undefined;
-        this.save(p, r, "review");
+        this.save(p, r, "review", "run");
         return;
       }
       throw Error("Could not read OCS result");
@@ -679,7 +694,7 @@ export class Desk {
     if (outcome === "review") {
       r.previous = undefined;
       r.run = undefined;
-      return this.save(p, r, "review");
+      return this.save(p, r, "review", "run");
     }
     let reply: unknown;
     try {
@@ -691,15 +706,16 @@ export class Desk {
     r.turns++;
     if (reply === null) {
       r.cursor = m.message_id;
-      return this.save(p, r, "silent");
+      // In a direct chat a picture is meant for the user: say so instead of "no reply needed".
+      return t.scope === "person" && fresh.some((x) => !readable(x) && !x.deleted && !["system", "sticker"].includes(x.msg_type || ""))
+        ? this.save(p, r, "unread", "unread")
+        : this.save(p, r, "silent");
     }
     const history = messages
       .filter(
         (x) =>
           x.sender?.id === p.owner &&
-          x.msg_type === "text" &&
-          !x.deleted &&
-          x.content,
+          readable(x),
       )
       .slice(0, 10)
       .reverse()
@@ -710,10 +726,10 @@ export class Desk {
       reply.length > 500 ||
       history.includes(reply) ||
       commitmentHits(reply).length ||
-      !appropriateLanguage(m.content || "", reply) ||
+      !appropriateLanguage(fresh.find(readable)?.content || "", reply) ||
       !passesChatCheck(reply, history)
     )
-      return this.save(p, r, "review");
+      return this.save(p, r, "review", "draft");
     const guard = async () => {
       await this.api.membership(t, d);
       const latest = await this.api.read(t);

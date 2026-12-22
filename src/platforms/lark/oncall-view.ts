@@ -197,6 +197,50 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
   },
 };
 export type Locale = keyof typeof copy;
+/** Why a chat waits for the user. */
+export type Reason = "unread" | "sent" | "gap" | "run" | "sender" | "limit" | "long" | "draft";
+export const reasons: Record<Locale, Record<Reason, string>> = {
+  en: {
+    unread: "Picture or file, look yourself",
+    sent: "Not sure the reply arrived",
+    gap: "Too many messages at once to read them all",
+    run: "No draft came back",
+    sender: "Not sure who wrote it",
+    limit: "10 replies within an hour",
+    long: "Messages too long",
+    draft: "The draft failed the checks, not sent",
+  },
+  zh: {
+    unread: "图片或文件，等你看",
+    sent: "不确定回复有没有发出去",
+    gap: "新消息太多，没读全",
+    run: "草稿没写出来",
+    sender: "不确定是谁发的",
+    limit: "一小时已回 10 条",
+    long: "消息太长",
+    draft: "草稿没通过检查，没有发",
+  },
+  ja: {
+    unread: "画像かファイルです。ご確認ください",
+    sent: "返信が届いたか不明",
+    gap: "新着が多く、すべて読めていません",
+    run: "下書きを作成できませんでした",
+    sender: "送信者を確認できません",
+    limit: "1時間に10件返信済み",
+    long: "メッセージが長すぎます",
+    draft: "下書きが確認を通らず、未送信",
+  },
+  es: {
+    unread: "Imagen o archivo, míralo tú",
+    sent: "No es seguro que la respuesta llegara",
+    gap: "Demasiados mensajes para leerlos todos",
+    run: "No se generó el borrador",
+    sender: "Remitente sin confirmar",
+    limit: "10 respuestas en una hora",
+    long: "Mensajes demasiado largos",
+    draft: "El borrador no pasó la revisión, no se envió",
+  },
+};
 export function language(line: string): Locale {
   const body = line.replace(/^(式神|shikigami)[ ,，:：]*/i, "");
   if (/^(一覧|使い方|状況|対応|解除|ヘルプ)/.test(body)) return "ja";
