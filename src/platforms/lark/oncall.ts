@@ -109,6 +109,12 @@ export class Desk {
       run,
     ]);
   }
+  /** The latest run that drafted for a chat, as long as its event is kept. */
+  lastRun(chat: string): string | undefined {
+    return this.db
+      .query<{ run: string }, [string]>("select run from events where chat=? and run!='' order by rowid desc limit 1")
+      .get(chat)?.run;
+  }
   plan(): Plan {
     return this.get<Plan>("plan")!;
   }
@@ -128,7 +134,7 @@ export class Desk {
         now() - beat < 60000 &&
         now() - (this.get<number>("lastPoll") || 0) < 90000,
       health,
-      held: held.map((r) => ({ name: r.target.name, state: r.status })),
+      held: held.map((r) => ({ name: r.target.name, chat: r.target.chat, state: r.status })),
       heartbeat: beat,
       started: this.get("started"),
       lastPoll: this.get("lastPoll"),
