@@ -8,6 +8,22 @@
 
 请用虚构的消息和 ID 复现问题。不要把真实会话、令牌、账号 ID、SQLite 数据库或迁移文件放进 Issue、补丁或测试数据。`test/fixtures/legacy/` 里的数据库是旧版本对着测试替身生成的，内容全是虚构的。安全问题请先私下联系维护者。
 
+### AI 反馈
+
+AI 用式神时觉得哪里不顺手，可以直接反馈，比如缺功能或者报错看不懂。加入飞书群时会看到这条提示，命令失败后也会看到，每小时最多一次。`shikigami help` 里也写着。
+
+```sh
+shikigami report --title "party read 没有 --since" --note "在做什么，卡在哪，怎样会更好用"
+shikigami report list
+shikigami report submit <id> --yes
+```
+
+第一条命令把草稿存到 `$SHIKIGAMI_HOME/reports`，并列出可能重复的 issue，不会发送。你不在时 AI 存下的草稿，下次你在终端里运行式神命令时会提醒你。`submit` 通过 `gh` 用你的 GitHub 账号公开提交，所以要你同意后才加 `--yes`。如果已有相近的 issue，用 `--issue <编号>` 补一条评论，或者用 `--new` 另开一个。`gh` 用不了时会给出一个网页，由你打开提交。
+
+不想每次都问，就在自己的终端里运行 `shikigami report auto on`。遮掉过隐私内容的草稿仍然要你看过才能提交。
+
+聊天 ID、外部链接、联系方式和密钥这类有固定格式的内容会自动遮掉。**人名、群名和业务内容识别不了**，所以同意前请先读一遍草稿。演练时把 `SHIKIGAMI_REPORT_REPO` 设成自己的测试仓库就行。
+
 ## 本地开发
 
 ```sh
