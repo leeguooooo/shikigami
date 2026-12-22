@@ -8,6 +8,23 @@ shikigami lark oncall install
 
 Keep the Mac awake, signed in and online. Sign into Lark CLI as yourself and send a note to yourself once so the conversation exists. OCS and Codex run as your user in the installation directory. Chinese replies require stop-slop. External conversations also require lark-cli-ext and the matching Lark account in Chrome. On macOS Rex runs the receiver in your user session when available. The login item watches the receiver. Reinstalling puts it back on standby.
 
+## Tap to choose
+
+Send yourself `Shikigami` or `式神` once. Use the reactions immediately **below the newest menu message**. The symbols in its text are a legend. Tap an existing reaction once to remove it. The receiver reads the change and posts the next step. Wait for the reactions to load before choosing.
+
+| Tap | Action |
+| --- | --- |
+| ☕ | Choose a direct chat |
+| 🎉 | Choose a group |
+| 🔥 | Cover all on the home menu, or advance a page in a list |
+| 👋 | Hand all conversations back |
+| 📌 | Refresh the home menu |
+| 📢 | Choose English, Chinese, Japanese or Spanish for the menu and alerts |
+
+Recent chats appear five at a time. Each has its own reaction. Chats with separate Party or reply listeners remain on their existing route. Review the target and action, then tap ✅ to confirm within two minutes or ❌ to cancel. A stale selection cannot change coverage. Only the newest menu works. If you delete it or remove multiple reactions, send yourself the name again.
+
+The menu uses the signed-in user's reactions in the private self-chat. It needs no new app or public callback. Contacts receive only the drafted reply. Its language follows the latest substantive question, regardless of the menu language. If the receiver detects an obvious mismatch it holds the draft for review.
+
 ## Send a private message to yourself
 
 | Message | Effect |

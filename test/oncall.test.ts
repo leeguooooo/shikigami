@@ -264,6 +264,7 @@ test("self chat help and errors follow the command language without changing cov
 test("bare names give a menu and discovery questions cannot start a takeover", async () => {
   const api = new OncallApi(p.owner);
   const desk = new Desk(api, tempDir("desk-menu-"));
+  api.identity = () => p.owner;
   desk.set("plan", p);
   desk.set("self", "oc_self");
   let answer = "";
@@ -283,8 +284,117 @@ test("bare names give a menu and discovery questions cannot start a takeover", a
     await desk.control();
     const lang = language(line);
     expect(answer).toContain(copy[lang].standby);
-    if (i < 2) expect(answer).toContain(copy[lang].help);
+    if (i < 2) expect(answer).toContain("☕");
     expect(desk.plan()).toEqual(p);
   }
   desk.db.close();
+});
+import {
+  menu,
+  pollMenu,
+  selection,
+} from "../src/platforms/lark/oncall-menu.ts";
+function reactions(icons: string[]) {
+  return {
+    has_more: false,
+    items: icons.map((emoji_type) => ({
+      operator: { operator_id: p.owner, operator_type: "user" },
+      reaction_type: { emoji_type },
+    })),
+  };
+}
+test("a missing reaction is a choice only for a complete, unambiguous owner list", () => {
+  const icons = ["Coffee", "Fire", "PARTY"];
+  expect(selection(icons, p.owner, reactions(icons))).toBeUndefined();
+  expect(
+    selection(icons, p.owner, { ...reactions(icons.slice(1)), has_more: true }),
+  ).toBeUndefined();
+  expect(selection(icons, p.owner, reactions(["Fire"]))).toBeUndefined();
+  expect(
+    selection(icons, "different", reactions(icons.slice(1))),
+  ).toBeUndefined();
+  expect(selection(icons, p.owner, reactions(icons.slice(1)))).toBe("Coffee");
+});
+test("self menu only changes coverage after confirmation and rechecks identity and epoch", async () => {
+  const api = new OncallApi(p.owner);
+  api.identity = () => p.owner;
+  const desk = new Desk(api, tempDir("oncall-reactions-"));
+  desk.set("plan", p);
+  let buttons: string[] = [],
+    id = 0;
+  api.get = async (...args: string[]) => {
+    if (args[1] === "+messages-send") {
+      buttons = [];
+      return { message_id: "om_" + ++id };
+    }
+    if (args[1] === "+chat-list")
+      return {
+        chats: [
+          {
+            name: "A",
+            chat_id: t.chat,
+            chat_status: "normal",
+            chat_mode: "p2p",
+            p2p_target_id: t.peer,
+            p2p_target_type: "user",
+          },
+          {
+            name: "System",
+            chat_id: "oc_bot",
+            chat_mode: "p2p",
+            chat_status: "normal",
+            p2p_target_type: "bot",
+          },
+        ],
+      };
+    if (args[2] === "create") {
+      const rt = JSON.parse(args.at(-1)!).reaction_type;
+      buttons.push(rt.emoji_type);
+      return { operator: { operator_id: p.owner }, reaction_type: rt };
+    }
+    if (args[2] === "list") return reactions(buttons);
+  };
+  api.resolve = async () => t;
+  const tap = async (icon: string) => {
+    expect(buttons).toContain(icon);
+    buttons = buttons.filter((x) => x !== icon);
+    await pollMenu(desk);
+  };
+  await menu(desk, "en", "status");
+  await tap("Loudspeaker");
+  await tap("ROSE");
+  expect(desk.get("locale")).toBe("ja");
+  await tap("Coffee");
+  expect(buttons).not.toContain("CAKE");
+  await tap("ROSE");
+  expect(desk.plan()).toEqual(p);
+  await tap("CheckMark");
+  expect(desk.plan().targets[t.chat]?.peer).toBe(t.peer);
+  await tap("Fire");
+  await tap("CrossMark");
+  expect(desk.plan().allSince).toBe(0);
+  await tap("Fire");
+  const stale = desk.get<any>("menu");
+  desk.set("menu", { ...stale, at: 0 });
+  await tap("CheckMark");
+  expect(desk.plan().allSince).toBe(0);
+  await tap("Fire");
+  desk.set("plan", { ...p, epoch: "other" });
+  await tap("CheckMark");
+  expect(desk.plan().allSince).toBe(0);
+  await tap("Fire");
+  await tap("CheckMark");
+  expect(desk.plan().allSince).toBeGreaterThan(0);
+  await tap("WAVE");
+  await tap("CheckMark");
+  expect(desk.plan().allSince).toBe(0);
+  desk.db.close();
+});
+import { appropriateLanguage } from "../src/platforms/lark/oncall-policy.ts";
+test("foreign questions are not answered in Chinese just because the operator is Chinese", () => {
+  expect(appropriateLanguage("Why does login fail?", "哪个接口？")).toBeFalse();
+  expect(appropriateLanguage("¿Qué parámetro falta?", "缺少参数")).toBeFalse();
+  expect(appropriateLanguage("Quel endpoint ?", "Lequel ?")).toBeTrue();
+  expect(appropriateLanguage("どのAPIですか", "認証用です")).toBeTrue();
+  expect(appropriateLanguage("登录返回 401", "哪个环境？")).toBeTrue();
 });

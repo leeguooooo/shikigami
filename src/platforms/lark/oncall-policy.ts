@@ -194,3 +194,15 @@ export function draftState(
     return "drained";
   return "review";
 }
+
+// Reject obvious language switches. The model handles mixed text and languages
+// that share a script. Short codes have no reliable language of their own.
+export function appropriateLanguage(question: string, reply: string) {
+  const prose = (s: string) => s.replace(/`[^`]*`|https?:\/\/\S+|^>.*$/gm, " ");
+  const input = prose(question),
+    output = prose(reply);
+  if (!/\p{Script=Han}/u.test(output) || /\p{Script=Han}/u.test(input))
+    return true;
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(input)) return true;
+  return (input.match(/\p{L}/gu)?.length ?? 0) < 6;
+}

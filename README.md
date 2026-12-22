@@ -25,6 +25,8 @@ A teammate messages you at 2 a.m. “Login is returning 500 again.” If the req
 
 Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
 
+To open the [tap menu](docs/oncall.md#tap-to-choose), send yourself `Shikigami`. Tap ☕ for a person, 🎉 for a group or 🔥 for all chats, then confirm the scope. Use 📢 to change the menu language.
+
 > [!NOTE]
 > **Developer preview.** Start in shadow mode with one test task. Task dispatch requires a configured worker. On-call chat coverage is separate and sends real messages when activated. Try a [two-account drill](docs/oncall.md#rehearse-with-a-second-account) first.
 

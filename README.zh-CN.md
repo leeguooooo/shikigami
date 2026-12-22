@@ -27,6 +27,8 @@
 
 现在，式神在你的电脑上用已登录的账号跟进指定会话。[OCS](https://github.com/leeguooooo/open-cross-session) 负责开发会话，你可以随时打开 Rex 查看进度，再切回后台。中文回复会提示会话先看上下文，再按 [stop-slop-zh 和本机偏好](docs/configuration.zh-CN.md#聊天风格) 起草。
 
+记不住指令，给自己发 `式神` 就行。点[最新菜单](docs/oncall.md#tap-to-choose)下方的 ☕ 选人、🎉 选群、🔥 选整个 IM。核对后点 ✅ 确认。点 📢 可以换语言。
+
 > [!NOTE]
 > **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
 
