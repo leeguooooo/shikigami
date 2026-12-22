@@ -2,6 +2,26 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Use framework APIs in both Windows PowerShell and PowerShell 7, even when
+# running as a child of a shell with a different PSModulePath.
+function Get-ShikiArchiveHash([string]$Path) {
+  $Stream = [IO.File]::OpenRead($Path)
+  $Hasher = [Security.Cryptography.SHA256]::Create()
+  try { return [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace("-", "").ToLowerInvariant() }
+  finally { $Hasher.Dispose(); $Stream.Dispose() }
+}
+function Expand-ShikiBinary([string]$Path, [string]$Name, [string]$Destination) {
+  if (-not ("System.IO.Compression.ZipFile" -as [type])) {
+    [void][Reflection.Assembly]::LoadWithPartialName("System.IO.Compression.FileSystem")
+  }
+  $ZipFile = [IO.Compression.ZipFile]::OpenRead($Path)
+  try {
+    $Entry = $ZipFile.GetEntry($Name)
+    if (!$Entry) { throw "Missing $Name in archive" }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($Entry, $Destination, $false)
+  } finally { $ZipFile.Dispose() }
+}
+
 $Repo = "leeguooooo/shikigami"
 if ($env:PROCESSOR_ARCHITECTURE -notin @("AMD64", "ARM64")) { throw "64-bit Windows required" }
 $Dir = if ($env:SHIKIGAMI_INSTALL_DIR) { $env:SHIKIGAMI_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
@@ -25,9 +45,9 @@ try {
   Invoke-WebRequest $Url -UseBasicParsing -OutFile $Zip
   Invoke-WebRequest "$Url.sha256" -UseBasicParsing -OutFile "$Zip.sha256"
   $Expected = ((Get-Content "$Zip.sha256" -Raw).Trim() -split "\s+")[0]
-  if ((Get-FileHash -Algorithm SHA256 $Zip).Hash -ne $Expected) { throw "Invalid Shikigami checksum" }
-  Expand-Archive -Path $Zip -DestinationPath $Temp
+  if ((Get-ShikiArchiveHash $Zip) -ne $Expected) { throw "Invalid Shikigami checksum" }
   $Binary = Join-Path $Temp "shikigami.exe"
+  Expand-ShikiBinary $Zip "shikigami.exe" $Binary
   $Version = & $Binary --version
   if ($LASTEXITCODE -ne 0 -or $Version -ne "shikigami $($Tag.Substring(1))") { throw "Version mismatch" }
   New-Item -ItemType Directory -Path $Dir -Force | Out-Null
