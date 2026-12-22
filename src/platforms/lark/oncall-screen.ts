@@ -1,6 +1,6 @@
 // What the on-call tab shows: the service works through Lark and would otherwise leave an empty terminal.
 import type { Desk } from "./oncall.ts";
-import { copy, type Locale } from "./oncall-view.ts";
+import { copy, reasons, type Locale } from "./oncall-view.ts";
 import { safe } from "./oncall-menu.ts";
 import { nameRexTab } from "../../rex.ts";
 import { readTabs, tabIcon } from "./tabs.ts";
@@ -19,7 +19,7 @@ const words = {
 } satisfies Record<Locale, Record<string, string | ((n: string) => string)>>;
 
 type Status = ReturnType<Desk["status"]>;
-const shown = ["delivered", "sending", "drafting", "silent", "review", "handoff"] as const;
+const shown = ["delivered", "sending", "drafting", "silent", "unread", "review", "handoff"] as const;
 
 export interface Links {
   /** The state mark and Rex pane of the session that follows a group. */
@@ -108,8 +108,11 @@ export function screen(s: Status, lang: Locale, links: Links): { text: string; b
   list(w.held, pausedNow.map(covered(false)));
   list(c.manual, rest.filter((x) => spoke.has(x.chat) && !pausedNow.includes(x)).map(covered(false)));
   list(w.closed, rest.filter((x) => !spoke.has(x.chat) && !pausedNow.includes(x)).map(covered(false, false)));
-  list(c.review, s.held.filter((h) => h.state === "review").map(covered(false)));
-  list(c.recent, events.slice(0, 8).map((e) => ({ text: time(e.at) + "  " + (e.state === "handoff" ? c.manual : e.state === "drafting" && s.writing.includes(e.run) ? w.writing : c[e.state as "delivered"]) + "  " + safe(names.get(e.chat) ?? "") })));
+  list(c.review, s.held.filter((h) => h.state === "review").map((h) => {
+    const row = covered(false)(h);
+    return h.why ? { ...row, text: row.text + " · " + reasons[lang][h.why] } : row;
+  }));
+  list(c.recent, events.slice(0, 8).map((e) => ({ text: time(e.at) + "  " + (e.state === "handoff" ? c.manual : e.state === "drafting" && s.writing.includes(e.run) ? w.writing : e.state === "unread" ? reasons[lang].unread : c[e.state as "delivered"]) + "  " + safe(names.get(e.chat) ?? "") })));
   lines.push("", ...w.hint.split("\n"));
   return { text: lines.join("\n"), buttons };
 }
