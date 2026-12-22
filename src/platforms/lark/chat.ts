@@ -8,6 +8,7 @@ import type { ChatError, ChatPlatform, ChatResult, ChatSource, CliResult, CliRun
 import { platformDir, wakeNote, type NoteText, type WakeState, type Watch } from "../../wake.ts";
 import { localTime } from "../../local-time.ts";
 import { LARK_CAPABILITIES } from "./tasks.ts";
+import { recordCall } from "./sent-log.ts";
 
 export const LARK_SENDER = "lark";
 export const MESSAGE_ID_RE = /^om_[A-Za-z0-9]{1,128}$/;
@@ -109,6 +110,19 @@ export function larkChatSource(run: CliRun): ChatSource {
   };
 }
 
+/** What people call this chat: the group's name, or the other person's in a direct chat. Null when Lark does not say. */
+export async function chatName(run: LarkRun, as: Identity, chat: string, self: () => Promise<string | undefined>): Promise<string | null> {
+  const info = parseLarkJson(await run(["im", "chats", "get", "--as", as, "--params", JSON.stringify({ chat_id: chat }), "--format", "json"]));
+  if (!info.ok) return null;
+  if (typeof info.data.name === "string" && info.data.name.trim() !== "") return info.data.name.trim();
+  if (info.data.chat_mode !== "p2p") return null;
+  // A direct chat has no name; its messages carry the sender's.
+  const me = await self();
+  const listed = parseLarkJson(await run(["im", "+chat-messages-list", "--chat-id", chat, "--as", as, "--order", "desc", "--page-size", "50", "--no-reactions", "--format", "json"]));
+  if (me === undefined || !listed.ok) return null;
+  return ((listed.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.sender?.id !== undefined && m.sender.id !== me && m.sender.name)?.sender?.name ?? null;
+}
+
 export const LARK_CHAT: ChatPlatform = {
   id: "lark",
   name: "Lark",
@@ -154,6 +168,7 @@ export function larkCliRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 6
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (code !== 127) recordCall(env, args, stdout + stderr);
       resolve({ code, stdout, stderr });
     };
     child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < 8_000_000) stdout += chunk.toString("utf8"); });
@@ -198,6 +213,13 @@ export interface HookText {
  * Returns the additional context, or null when the call is not a Lark send.
  */
 export function larkHookContext(input: unknown, watched: ReadonlySet<string>, T: HookText): string | null {
+  const sent = larkHookSends(input);
+  const ids = sent?.ids.filter((id) => !watched.has(id)) ?? [];
+  return sent === null || ids.length === 0 ? null : T.reminder(ids, sent.as);
+}
+
+/** The messages a Bash tool call sent through lark-cli; null when it is not a Lark send. */
+export function larkHookSends(input: unknown): { ids: string[]; as: LarkIdentity } | null {
   const event = input as { tool_name?: unknown; tool_input?: { command?: unknown }; tool_response?: unknown };
   if (typeof event !== "object" || event === null || event.tool_name !== "Bash") return null;
   const command = event.tool_input?.command;
@@ -211,8 +233,6 @@ export function larkHookContext(input: unknown, watched: ReadonlySet<string>, T:
       : "";
   if (output === "" && response !== undefined) output = JSON.stringify(response).replace(/\\"/g, '"');
   if (!/"ok"\s*:\s*true/.test(output)) return null;
-  const ids = [...new Set([...output.matchAll(/"message_id"\s*:\s*"(om_[A-Za-z0-9]{1,128})"/g)].map((m) => m[1]!))].filter((id) => !watched.has(id));
-  if (ids.length === 0) return null;
-  const as = /"identity"\s*:\s*"bot"/.test(output) ? "bot" : "user";
-  return T.reminder(ids, as);
+  const ids = [...new Set([...output.matchAll(/"message_id"\s*:\s*"(om_[A-Za-z0-9]{1,128})"/g)].map((m) => m[1]!))];
+  return ids.length === 0 ? null : { ids, as: /"identity"\s*:\s*"bot"/.test(output) ? "bot" : "user" };
 }
