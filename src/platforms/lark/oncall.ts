@@ -53,6 +53,20 @@ type State = {
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const now = () => Date.now();
 const ocs = (...args: string[]) => invoke("ocs", args);
+/** Drop a draft. OCS refuses to cancel a run that is already over; that must not hold up the chat. */
+export function stopRun(run: string, call: (...args: string[]) => any = ocs) {
+  try {
+    call("cancel", run);
+  } catch (error) {
+    let state: unknown;
+    try {
+      state = call("status", run).state;
+    } catch {
+      return; // OCS does not know it
+    }
+    if (state === "queued" || state === "running") throw error;
+  }
+}
 export const home = () =>
   join(process.env.SHIKIGAMI_HOME || join(homedir(), ".shikigami"), "oncall");
 const report = (error: unknown) =>
@@ -516,7 +530,7 @@ export class Desk {
       r.status !== "sending" &&
       messages[0]?.message_id !== assignment.key
     ) {
-      if (r.run) ocs("cancel", r.run);
+      if (r.run) stopRun(r.run);
       r.run = undefined;
       this.save(p, r, "superseded");
       return;
@@ -569,7 +583,7 @@ export class Desk {
         now() > (r.until || 0) ||
         action !== "draft")
     ) {
-      ocs("cancel", r.run);
+      stopRun(r.run);
       r.run = undefined;
       r.previous = undefined;
       if (action === "handoff") return this.save(p, r, "handoff");
@@ -779,7 +793,7 @@ export class Desk {
         targets.set(job.chat, old.target);
         continue;
       }
-      if (old?.run) ocs("cancel", old.run);
+      if (old?.run) stopRun(old.run);
       const info = await this.api.get(
         "im",
         "chats",
@@ -808,7 +822,7 @@ export class Desk {
     }
     for (const r of this.rooms())
       if (r.target.assignment && r.run && !this.available(p, r.target)) {
-        ocs("cancel", r.run);
+        stopRun(r.run);
         r.run = undefined;
         this.save(p, r, "superseded");
       }
@@ -827,7 +841,7 @@ export class Desk {
       .query("select k from local where k like 'cancel:%'")
       .all() as { k: string }[]) {
       try {
-        ocs("cancel", k.slice(7));
+        stopRun(k.slice(7));
         this.db.run("delete from local where k=?", [k]);
       } catch {}
     }
@@ -872,11 +886,13 @@ export class Desk {
       )
         targets.set(r.target.chat, r.target);
     const queue = [...targets.values()];
+    let reached = 0;
     const work = async () => {
       while (queue.length && !this.stopping) {
         const t = queue.shift()!;
         try {
           await this.scan(p, t);
+          reached++;
         } catch (e) {
           if (p.epoch === this.plan().epoch) {
             failure = report(e);
@@ -886,6 +902,8 @@ export class Desk {
       }
     };
     await Promise.all([work(), work(), work()]);
+    // One chat that fails does not take the others off call.
+    if (failure && reached) this.set("lastPoll", now());
     if (failure) throw Error(failure);
     this.set("lastPoll", now());
     this.set("error", null);
