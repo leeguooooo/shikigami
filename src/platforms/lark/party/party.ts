@@ -23,7 +23,7 @@ export const ALL_WINDOW_MS = 3_600_000;
 const PENDING_MS = 5 * 60_000;
 const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
-const NOTE_CONTENT_BYTES = 2500;
+const NOTE_CONTENT_BYTES = 2100;
 
 export interface PartyMember {
   chat: string;
@@ -181,6 +181,8 @@ export interface PartyNoteText {
   wrote?: (speaker: string, group: string) => string;
   readFirst: string;
   answer: string;
+  /** A notice that waits for no answer: a reaction, no text (#19). */
+  notice?: (chat: string, id: string) => string;
   silent: string;
   only: string;
   /** `only` for a trusted group: no "--ask and wait". */
@@ -197,7 +199,7 @@ export interface PartyNoteText {
 }
 
 /** Room for quoted text in one batched note: the whole note has to stay under the 4096-byte inline limit. */
-const BATCH_BYTES = 2300;
+const BATCH_BYTES = 1900;
 const BATCH_ITEM_BYTES = 1200;
 
 function clip(text: string, bytes: number): string {
@@ -231,6 +233,7 @@ export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind
     ...(left > 0 ? [T.more !== undefined ? T.more(left) : left + " earlier message(s) not shown:"] : []),
     T.readFirst + " shikigami lark party read " + member.chat,
     T.answer + " shikigami lark party send " + member.chat + " --reply-to " + latest + " -- '…'",
+    ...(T.notice !== undefined ? [T.notice(member.chat, "<om_id>")] : []),
     T.silent,
     member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
     "",
@@ -256,6 +259,7 @@ export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeK
     (kind === "mention" ? T.mentioned : kind === "reply" ? T.replied : T.wrote ?? T.mentioned)(speaker, group),
     T.readFirst + " shikigami lark party read " + member.chat,
     T.answer + " shikigami lark party send " + member.chat + " --reply-to " + String(message.message_id) + " -- '…'",
+    ...(T.notice !== undefined ? [T.notice(member.chat, String(message.message_id))] : []),
     T.silent,
     member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
     "",
@@ -420,6 +424,22 @@ async function unmarkAsk(deps: Pick<PartyPollDeps, "run">, self: string, id: str
     if (i.operator?.operator_id !== self || i.reaction_type?.emoji_type !== ASK_PENDING || typeof i.reaction_id !== "string") continue;
     try { await deps.run(["im", "reactions", "delete", "--as", "user", "--params", JSON.stringify({ message_id: id, reaction_id: i.reaction_id }), "--format", "json"]); } catch { /* stays */ }
   }
+}
+
+/** `party react`: the emoji on someone's message as the user, in place of the hand-off reaction the poller put there. */
+export async function reactAs(run: LarkRun, self: string, id: string, emoji: string, handoff: string): Promise<LarkError | null> {
+  const params = (p: object) => ["--as", "user", "--params", JSON.stringify({ message_id: id, ...p })];
+  const added = parseLarkJson(await run(["im", "reactions", "create", ...params({}), "--data", JSON.stringify({ reaction_type: { emoji_type: emoji } }), "--format", "json"]));
+  if (!added.ok) return added.error;
+  if (emoji === handoff) return null;
+  // Best effort: two reactions are better than none.
+  try {
+    const listed = parseLarkJson(await run(["im", "reactions", "list", ...params({ reaction_type: handoff, page_size: 50 }), "--format", "json"]));
+    for (const i of listed.ok ? (listed.data.items as ReactionItem[] | undefined) ?? [] : [])
+      if (i.operator?.operator_id === self && i.reaction_type?.emoji_type === handoff && typeof i.reaction_id === "string")
+        await run(["im", "reactions", "delete", ...params({ reaction_id: i.reaction_id }), "--format", "json"]);
+  } catch { /* stays */ }
+  return null;
 }
 
 /** Same rules as watches: in flight before the dm, only exit 1 / no spawn retried, never resent. */

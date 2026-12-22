@@ -15,6 +15,7 @@ shikigami lark party invite oc_… --with tony                        # add peop
 shikigami lark party announce oc_…                                  # how-to (and the 【Agent Party】 name) for a group made outside ocs
 shikigami lark party read oc_…                                      # latest messages, quoted as data
 shikigami lark party send oc_… --reply-to om_… -- '@karl token 格式在 auth.ts 第 40 行'
+shikigami lark party react oc_… om_…                                # a notice: react OK, no text
 shikigami lark party resume oc_… | leave oc_… | list
 shikigami lark party join oc_… --to claude-… --all --keep           # standing support group: every message wakes, never expires
 ```
@@ -64,6 +65,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   mention or the reply target does not resolve (exit 1, `ok:false`): that is a plain failure. A timeout or any
   exit without an explicit `ok:false` is an unknown outcome (exit 3): it may have gone out, the output says so,
   and it is never resent.
+- **Notices get a reaction, not a reply.** When a message only informs, reminds or states a schedule, the wake tells the agent to run `party react <oc_chat> <om_id> [emoji_type]` (default `OK`) and send no text. Work it brings for the user is reported in the agent's session, not in the group. The reaction replaces the hand-off one, so the message keeps a single reaction from you. It is refused on your own messages: a reaction there answers an `--ask`, which only you do.
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
 - **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - After the announcement is written, a notice is sent to the group and pinned.

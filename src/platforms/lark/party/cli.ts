@@ -11,10 +11,10 @@ import { reportMessages } from "../../../report.ts";
 import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
 import { pollerLogPath, readState, updateState } from "../../../wake.ts";
-import { CHAT_ID_RE, MESSAGE_ID_RE, larkCliPath, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
+import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, handoffReaction, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
-  ASK_PENDING, LOOP_LIMIT, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
+  ASK_PENDING, LOOP_LIMIT, reactAs, reactionProblem, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
 
@@ -46,7 +46,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 /** Wake-note wording for pollParty. */
 export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
-  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer,
+  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
     silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
@@ -62,7 +62,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], react: [], read: ["limit"], resume: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -228,6 +228,27 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       console.log("[" + String(m.create_time ?? "") + "] " + who + " (" + String(m.message_id) + (m.reply_to ? " ↩ " + m.reply_to : "") + "):");
       for (const line of lines) console.log("> " + line);
     }
+    return;
+  }
+
+  if (action === "react") {
+    const [, , id, emoji = "OK"] = rest;
+    if (rest.length > 4 || id === undefined) throw new Error(L.usage);
+    if (!MESSAGE_ID_RE.test(id)) throw new Error(L.badMessageId(id));
+    if (!LARK_EMOJI_TYPES.has(emoji)) throw new Error(L.badReaction(emoji, larkEmojiTypeLike(emoji)));
+    const state = readState(env);
+    const member = party(state).members.find((m) => m.chat === chat);
+    if (member === undefined) throw new Error(L.partyNotMember(chat));
+    if (held(state, chat, me)) throw Error("This conversation has been handed off");
+    const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
+    if (!found.ok) throw new Error(L.lookupFailed(id, found.error.message || found.error.type));
+    const message = ((found.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
+    if (message === undefined || message.chat_id !== chat || typeof message.sender?.id !== "string") throw new Error(L.lookupFailed(id, "not in " + chat));
+    // On the user's own message a reaction is their answer to an --ask: only they give it, in Lark.
+    if (message.sender.id === me || party(state).asks.some((a) => a.id === id)) { console.error(L.partyReactOwn); process.exitCode = 4; return; }
+    const failed = await reactAs(run, me, id, emoji, member.reaction ?? handoffReaction(state));
+    if (failed !== null) throw new Error(L.partyReactFailed(id, failed.message || failed.type));
+    console.log(L.partyReacted(id, emoji));
     return;
   }
 
