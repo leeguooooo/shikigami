@@ -27,12 +27,15 @@ type Absence = { owner: string; misses: number; at: number; cwd?: string; told?:
 type Group = { chat: string; owner: string; name: string };
 export type AbsentAction =
   | { kind: "leave"; group: Group }
+  | { kind: "reopen"; group: Group }
   | { kind: "quiet"; group: Group }
   | { kind: "sessions"; group: Group; skip: number }
   | { kind: "transfer"; group: Group; to: string; label: string };
 
 const words = {
   zh: {
+    reopen: "重新打开原来的会话，接着跟",
+    opened: (g: string) => "「" + g + "」原来的会话已重新打开，接着跟",
     gone: (g: string) => "「" + g + "」绑定的会话已经关闭。这个群还要继续跟进么？",
     leave: "不跟了（你仍留在群里）",
     move: "换个会话接着跟",
@@ -48,6 +51,8 @@ const words = {
     busy: "忙",
   },
   en: {
+    reopen: "Reopen its session and keep following",
+    opened: (g: string) => "Reopened the session of “" + g + "”. It keeps following.",
     gone: (g: string) => "The session following “" + g + "” is closed. Keep following this group?",
     leave: "Stop following (you stay in the group)",
     move: "Hand it to another session",
@@ -63,6 +68,8 @@ const words = {
     busy: "busy",
   },
   ja: {
+    reopen: "元のセッションを開き直して続ける",
+    opened: (g: string) => "「" + g + "」の元のセッションを開き直しました。対応を続けます",
     gone: (g: string) => "「" + g + "」の担当セッションは終了しています。引き続き対応しますか？",
     leave: "対応をやめる（グループには残ります）",
     move: "別のセッションに引き継ぐ",
@@ -78,6 +85,8 @@ const words = {
     busy: "作業中",
   },
   es: {
+    reopen: "Reabrir su sesión y seguir",
+    opened: (g: string) => "Sesión de «" + g + "» reabierta. Sigue con el grupo",
     gone: (g: string) => "La sesión que seguía «" + g + "» está cerrada. ¿Seguir con este grupo?",
     leave: "Dejar de seguirlo (sigues en el grupo)",
     move: "Pasarlo a otra sesión",
@@ -161,6 +170,7 @@ export async function remind(desk: Desk, now = Date.now()) {
 function ask(desk: Desk, lang: Locale, group: Group) {
   const w = words[lang];
   return menu(desk, lang, w.gone(group.name), [
+    ...(desk.reopen.can(group.owner) ? [["Fire", w.reopen, { kind: "reopen", group }] satisfies Option] : []),
     ["WAVE", w.leave, { kind: "leave", group }],
     ["PARTY", w.move, { kind: "sessions", group, skip: 0 }],
     ["Coffee", w.quiet, { kind: "quiet", group }],
@@ -177,6 +187,7 @@ export async function absentTap(desk: Desk, lang: Locale, action: AbsentAction):
     desk.set(key(group.chat), null);
     return w.left(group.name);
   }
+  if (action.kind === "reopen") return (await desk.reopen.open(group.owner, group.name).catch(() => null)) === null ? w.changed : w.opened(group.name);
   if (action.kind === "quiet") {
     desk.set(key(group.chat), { ...desk.get<Absence>(key(group.chat)), owner: group.owner, quiet: true });
     return w.kept(group.name);

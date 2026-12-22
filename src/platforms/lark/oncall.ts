@@ -3,6 +3,8 @@ import { watchBar } from "./oncall-bar.ts";
 import { appropriateLanguage } from "./oncall-policy.ts";
 import { menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
+import { reopener } from "./reopen.ts";
+import { exec } from "./oncall-jump.ts";
 import {
   copy,
   language,
@@ -93,6 +95,8 @@ export class Desk {
   /** Held for the life of the receiver: a local variable is garbage collected, which closes it and frees the lock. */
   private lock?: Database;
   sessions = liveSessions;
+  /** Opens the closed session of a group again. */
+  reopen = reopener(process.env, exec);
 
   constructor(
     public api = new OncallApi(),

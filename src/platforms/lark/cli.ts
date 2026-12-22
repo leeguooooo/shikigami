@@ -87,6 +87,7 @@ function larkWake(lang: Lang): WakeCli {
       await refreshTabs(c.env, party(state).members.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), report.unread, {
         roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
         title: (chat) => chatName(c.run, "user", chat, async () => me),
+        transfer: (chat, owner, to) => { const done = transferParty(chat, owner, to, c.env); if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });
       return { errors: report.errors, active: report.members > 0 };
     },

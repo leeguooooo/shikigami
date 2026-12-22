@@ -1,7 +1,7 @@
 // The agent session for a covered chat: opened in Rex when one person or group is handed over, so it can deal with
 // what was already waiting. The receiver itself only answers messages that arrive after the hand-over.
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Desk } from "./oncall.ts";
@@ -10,6 +10,8 @@ import type { Locale } from "./oncall-view.ts";
 import { safe } from "./oncall-menu.ts";
 import { selfCommand } from "../../idle.ts";
 import { textHash } from "./sent-log.ts";
+import { sessionOf, transcript } from "./reopen.ts";
+import { rexBlockOf } from "./tabs.ts";
 
 /** A hand-over older than this is not opened any more, e.g. after a time without Rex. */
 const OPEN_MS = 10 * 60_000;
@@ -60,30 +62,49 @@ export function setProject(desk: Desk, dir: string): string {
 }
 
 const opening = new Map<string, Promise<string | null>>();
-/** The Rex pane of the chat's session; opens one when there is none. Null when Rex could not. */
-export function sessionFor(desk: Desk, chat: string, name: string, run: Exec): Promise<string | null> {
+/** The Rex pane of the chat's session; opens one when there is none, with its earlier conversation if there was one.
+ * `handover`: the chat was just handed over, so a closed session has to look at what is waiting. Null when Rex could not. */
+export function sessionFor(desk: Desk, chat: string, name: string, run: Exec, handover = false, found = transcript): Promise<string | null> {
   let work = opening.get(chat);
   if (work === undefined) {
-    work = open(desk, chat, name, run).finally(() => opening.delete(chat));
+    work = open(desk, chat, name, run, handover, found).finally(() => opening.delete(chat));
     opening.set(chat, work);
   }
   return work;
 }
-async function open(desk: Desk, chat: string, name: string, run: Exec): Promise<string | null> {
-  const old = desk.get<{ block: string } | null>("session:" + chat);
+type Session = { block: string; id?: string; cwd?: string };
+async function open(desk: Desk, chat: string, name: string, run: Exec, handover: boolean, found: typeof transcript): Promise<string | null> {
+  const old = desk.get<Session | null>("session:" + chat);
   if (old && (await run("rex", "block", "inspect", old.block, "-s", old.block, "--json")) !== null) return old.block;
   const title = safe(name) || chat;
   const host = Bun.which("claude") || existsSync(join(homedir(), ".local", "bin", "claude")) ? "claude" : "codex";
-  const out = await run("rex", "run", "--focus=false", "--json", "--interactive", "--cwd", project(desk), "--", host,
-    handoverPrompt(chat, title, desk.get<Locale>("locale") || "en", selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" ")));
+  const prompt = handoverPrompt(chat, title, desk.get<Locale>("locale") || "en", selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" "));
+  const again = host === "claude" && old?.id !== undefined && old.cwd !== undefined && existsSync(old.cwd) && found(old.id) !== null;
+  const id = again ? old.id! : randomUUID(), cwd = again ? old.cwd! : project(desk);
+  const out = await run("rex", "run", "--focus=false", "--json", "--interactive", "--cwd", cwd, "--", host,
+    ...(host === "claude" ? [again ? "--resume" : "--session-id", id] : []), ...(again && !handover ? [] : [prompt]));
   if (out === null) return null;
   const made = JSON.parse(out) as { window_id: string; block_ids?: string[] };
   const block = made.block_ids?.[0];
   if (block === undefined) return null;
-  desk.set("session:" + chat, { block });
+  desk.set("session:" + chat, { block, ...(host === "claude" ? { id, cwd } : {}) } satisfies Session);
   desk.event(chat, "session");
   await run("rex", "window", "rename", made.window_id, "-s", block, "--", title);
   return block;
+}
+
+/** Sessions opened by an earlier version were noted without their conversation: look it up while they run. */
+export function rememberSessions(desk: Desk, home = homedir(), blockOf = rexBlockOf): void {
+  const rows = (desk.db.query("select k,v from local where k like 'session:%' and v!='null'").all() as { k: string; v: string }[])
+    .map((row) => ({ k: row.k, s: JSON.parse(row.v) as Session })).filter((row) => row.s.id === undefined);
+  if (rows.length === 0) return;
+  let files: string[] = [];
+  try { files = readdirSync(join(home, ".claude", "sessions")); } catch { return; }
+  for (const file of files) {
+    const pid = Number(/^(\d+)\.json$/.exec(file)?.[1]), found = pid > 0 ? sessionOf(pid, home) : null;
+    const row = found && rows.find((r) => r.s.block === blockOf(pid));
+    if (row) desk.set(row.k, { ...row.s, ...found });
+  }
 }
 
 /** Open the sessions of chats handed over since the last look. */
@@ -92,7 +113,7 @@ export async function openHandovers(desk: Desk, run: Exec, now = Date.now()): Pr
   for (const row of rows) {
     desk.db.run("delete from local where k=?", [row.k]);
     const { name, at } = JSON.parse(row.v) as { name: string; at: number };
-    if (now - at < OPEN_MS) await sessionFor(desk, row.k.slice(5), name, run);
+    if (now - at < OPEN_MS) await sessionFor(desk, row.k.slice(5), name, run, true);
   }
 }
 

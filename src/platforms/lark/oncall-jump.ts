@@ -11,6 +11,8 @@ export type Target =
   /** The session for a covered chat; opened when there is none. */
   | { kind: "session"; chat: string; name: string }
   | { kind: "chat"; chat: string }
+  /** The closed session of a group. */
+  | { kind: "reopen"; owner: string; name: string }
   /** A switch on the tab itself. */
   | { kind: "act"; act: Act };
 export interface Button { line: number; from: number; to: number; target: Target }
@@ -62,12 +64,12 @@ async function show(block: string, run: Exec): Promise<Outcome> {
   return (await run("rex", "do", "session.select", "session_id=" + found.session_id, "window_id=" + found.block.window_id)) === null ? "blocked" : "ok";
 }
 
-export async function jump(target: Exclude<Target, { kind: "act" }>, session: (chat: string, name: string) => Promise<string | null>, run: Exec = exec): Promise<Outcome> {
+export async function jump(target: Exclude<Target, { kind: "act" }>, session: (chat: string, name: string) => Promise<string | null>, run: Exec = exec, again: (owner: string, name: string) => Promise<string | null> = async () => null): Promise<Outcome> {
   if (target.kind === "chat") {
     if (!CHAT_ID_RE.test(target.chat)) return "gone";
     const link = chatLink(target.chat);
     return (await run("open", "lark" + link)) !== null || (await run("open", "https" + link)) !== null ? "ok" : "gone";
   }
-  const block = target.kind === "pane" ? target.block : await session(target.chat, target.name);
+  const block = target.kind === "pane" ? target.block : target.kind === "reopen" ? await again(target.owner, target.name) : await session(target.chat, target.name);
   return block === null ? "gone" : show(block, run);
 }

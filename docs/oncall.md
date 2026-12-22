@@ -50,7 +50,7 @@ Messages that arrive while a chat is paused, off or back with you are not answer
 
 Two more buttons beside a chat take you there:
 
-- **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, a new one opens.
+- **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, it opens again with its conversation.
 - **Lark** opens the chat in the Lark app. Send a message there to take the chat back.
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
@@ -77,10 +77,21 @@ Sessions start in the directory on-call was installed from. To use another proje
 
 ## When a group's agent is gone
 
-If the session following a [Party group](party.md) has been closed for about half an hour, the receiver asks you in your self-chat what to do. Tap one of the reactions:
+When a Claude Code session in Rex follows a [Party group](party.md), Shikigami keeps the two together:
+
+| What happened | What Shikigami does |
+| --- | --- |
+| `/clear`, or Claude Code started again in the same tab and directory | The group moves to the new session with its settings, except `party trust`. |
+| Rex or the Mac restarted | If the session is not back after about three minutes, it opens again with the same options and the same conversation. Paused groups stay closed. |
+| You closed the session | Nothing opens by itself. The group gets a **Reopen** button on the on-call tab, which continues the same conversation. |
+
+Switching to an older conversation with `/resume` does not move the group. A session started with an option Shikigami does not know is not reopened, and has no button.
+
+After about half an hour the receiver asks you in your self-chat what to do. Tap one of the reactions:
 
 | Tap | Action |
 | --- | --- |
+| 🔥 | Reopen the session and keep following. Only offered when that is possible. |
 | 👋 | Stop following. You stay in the Lark group and nothing is posted there. |
 | 🎉 | Choose an online session to take over. Sessions in the same project come first. The group's settings are kept, except `party trust`. |
 | ☕ | Leave it as it is, with no more reminders for that session. |

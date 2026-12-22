@@ -149,6 +149,8 @@ The tab of a session that follows a [Party group](party.md) also shows its state
 | 🔴 | Cut off: for about three minutes the session has not been running, or Lark has refused to let us read the group. |
 | ⚪ | No longer follows a group, because it was handed over or left. |
 
+A new conversation in the same tab, or a restart of Rex, does not cut the group off: see [When a group's agent is gone](oncall.md#when-a-groups-agent-is-gone). To reopen a session, its directory and start options are kept in `tabs.json`, readable only by you.
+
 The mark goes in front of the name you gave the tab. A tab still called `Window …` takes the group's name. After ⚪ the tab is not touched again until its session follows a group. If the poller itself stops, the marks stay as they were.
 
 ## Learning how you write

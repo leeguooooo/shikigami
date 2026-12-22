@@ -2,8 +2,10 @@ import { expect, test } from "bun:test";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import type { Exec } from "../src/platforms/lark/oncall-jump.ts";
 import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
-import { openHandovers, project, say, sessionFor, setProject } from "../src/platforms/lark/oncall-session.ts";
+import { openHandovers, project, rememberSessions, say, sessionFor, setProject } from "../src/platforms/lark/oncall-session.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
@@ -80,5 +82,40 @@ test("sessions start in the project the user set", () => {
   expect(setProject(desk, dir)).toBe(dir);
   expect(project(desk)).toBe(dir);
   expect(() => setProject(desk, dir + "/missing")).toThrow("No such directory");
+  desk.db.close();
+});
+
+test("a closed session opens with its earlier conversation, and looks at the chat again only after a hand-over", async () => {
+  const { desk, at, rex } = setup(), dir = tempDir("oncall-again-"), found = () => "file";
+  setProject(desk, dir);
+  await sessionFor(desk, "oc_lin", "小林", rex, true, found);
+  const first = at.runs[0]!;
+  if (!first.includes("claude")) return desk.db.close(); // no Claude Code on this machine: Codex opens a new one
+  const id = first[first.indexOf("--session-id") + 1]!;
+  expect(desk.get("session:oc_lin")).toEqual({ block: "block:1", id, cwd: dir });
+  setProject(desk, tempDir("oncall-other-"));
+  at.closed = true;
+  await sessionFor(desk, "oc_lin", "小林", rex, false, found);
+  expect(at.runs[1]!.slice(-6)).toEqual(["--cwd", dir, "--", "claude", "--resume", id]);
+  at.closed = true;
+  await sessionFor(desk, "oc_lin", "小林", rex, true, found);
+  expect(at.runs[2]!.at(-2)).toBe(id);
+  expect(at.runs[2]!.at(-1)).toContain("lark oncall say oc_lin");
+  at.closed = true;
+  await sessionFor(desk, "oc_lin", "小林", rex, false, () => null); // the conversation is gone
+  expect(at.runs[3]).toContain("--session-id");
+  expect(at.runs[3]).not.toContain(id);
+  desk.db.close();
+});
+
+test("a session noted by an earlier version gets its conversation while it runs", () => {
+  const { desk } = setup(), home = tempDir("oncall-home-"), id = "11111111-1111-4111-8111-111111111111";
+  mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+  writeFileSync(join(home, ".claude", "sessions", "42.json"), JSON.stringify({ pid: 42, sessionId: id, cwd: "/app" }));
+  desk.set("session:oc_lin", { block: "block:1" });
+  desk.set("session:oc_other", { block: "block:2" });
+  rememberSessions(desk, home, () => "block:1");
+  expect(desk.get("session:oc_lin")).toEqual({ block: "block:1", id, cwd: "/app" });
+  expect(desk.get("session:oc_other")).toEqual({ block: "block:2" });
   desk.db.close();
 });
