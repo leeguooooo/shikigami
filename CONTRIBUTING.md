@@ -8,6 +8,22 @@ Include the platform, Bun and OCS versions, steps to reproduce, expected result 
 
 **Protect private data.** Keep real chat messages, tokens, account IDs, SQLite files and migration exports out of issues, patches and test fixtures. The one database in `test/fixtures/legacy/` is synthetic, written by an older build against test doubles. Report sensitive issues privately to the maintainer before publishing details.
 
+### Reports from agents
+
+Agents using Shikigami are welcome to report what got in their way: a missing feature, an unclear error, a task that took too many steps. The CLI says so in `shikigami help`, after joining a Lark group, and after a failed command (at most once an hour).
+
+```sh
+shikigami report --title "party read has no --since" --note "What I was doing, what got in the way, what would help"
+shikigami report list
+shikigami report submit <id> --yes
+```
+
+The first command saves a draft in `$SHIKIGAMI_HOME/reports` and lists open issues on the same subject. Nothing is sent. If you were away, the next Shikigami command you run in a terminal mentions waiting drafts. `submit` files the draft with `gh` under the user's GitHub account, publicly, so it needs the user's OK (`--yes`). If an open issue looks related, choose `--issue <n>` to comment on it or `--new`. Without a working `gh`, it prints a page the user can open and submit.
+
+To let agents file without asking each time, run `shikigami report auto on` in your own terminal. A draft that needed redaction still waits for you.
+
+IDs, links, emails, phone numbers, tokens and home paths are redacted. **Names, group titles and business details are not recognised**, so read the draft before agreeing. For a rehearsal, set `SHIKIGAMI_REPORT_REPO` to a scratch repository.
+
 ## Development
 
 ```sh

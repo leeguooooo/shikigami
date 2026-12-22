@@ -110,6 +110,7 @@ bun src/cli.ts help
 | `shikigami pause` / `resume` | Suspend or resume new dispatches |
 | `shikigami cancel <run-id>` | Cancel one run |
 | `shikigami stop-all` | Pause dispatch and check each active process group |
+| `shikigami report` | Let the agent [report friction](CONTRIBUTING.md#reports-from-agents) in Shikigami itself |
 
 > [!IMPORTANT]
 > Messages go out under your identity. Manual send commands still send real messages when the task service is in shadow mode. Automated external sends and production operations require separate approval. After an emergency stop, check any IDs listed in `unverified`.

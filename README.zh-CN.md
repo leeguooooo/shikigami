@@ -111,6 +111,7 @@ bun src/cli.ts help
 | `shikigami pause` / `resume` | 暂停或恢复新任务派发 |
 | `shikigami cancel <run-id>` | 取消指定轮次 |
 | `shikigami stop-all` | 暂停派发并逐一核对活动进程 |
+| `shikigami report` | 让 AI [反馈式神自己的问题](CONTRIBUTING.zh-CN.md#ai-反馈) |
 
 > [!IMPORTANT]
 > 飞书消息以你的身份发出。手动发送命令会真实发送，即使任务服务正在影子模式运行。自动流程中的外部发送和生产操作需要单独批准。急停返回的 `unverified` 非空时，仍有进程需要核对。

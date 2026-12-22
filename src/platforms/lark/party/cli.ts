@@ -6,6 +6,7 @@
 import { checkProfile, recentOwn, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
+import { reportMessages } from "../../../report.ts";
 import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
 import { pollerLogPath, readState, updateState } from "../../../wake.ts";
@@ -147,6 +148,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if (typeof created.data.share_link === "string") console.log("  " + created.data.share_link);
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    console.error(reportMessages(lang).hint);
     return;
   }
 
@@ -163,6 +165,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    console.error(reportMessages(lang).hint);
     return;
   }
 
