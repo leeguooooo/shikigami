@@ -59,6 +59,8 @@ export class Desk {
   db: Database;
   stopping = false;
   activeService = false;
+  /** Held for the life of the receiver: a local variable is garbage collected, which closes it and frees the lock. */
+  private lock?: Database;
   sessions = liveSessions;
 
   constructor(
@@ -805,15 +807,19 @@ export class Desk {
   }
   async serve() {
     this.activeService = true;
-    const lock = new Database(join(home(), "service.sqlite"));
-    lock.exec("begin exclusive");
+    this.lock = new Database(join(home(), "service.sqlite"));
+    this.lock.exec("begin exclusive");
     const generation = this.get("generation");
     if (!generation) throw Error("Install on-call service first");
+    this.set("pid", process.pid);
     const check = setInterval(() => {
-      if (this.get("generation") !== generation) process.exit(0);
+      if (
+        this.get("generation") !== generation ||
+        this.get("pid") !== process.pid
+      )
+        process.exit(0);
     }, 1000);
     check.unref();
-    this.set("pid", process.pid);
     this.set("started", now());
     this.event("", "online");
     const monitor = async () => {
