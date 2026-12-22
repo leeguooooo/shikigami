@@ -180,8 +180,9 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
 export type Locale = keyof typeof copy;
 export function language(line: string): Locale {
   const body = line.replace(/^(式神|shikigami)[ ,，:：]*/i, "");
-  if (/^(状況|対応|解除|ヘルプ)/.test(body)) return "ja";
-  if (/^(estado|cubrir|retomar|ayuda)\b/i.test(body)) return "es";
+  if (/^(一覧|使い方|状況|対応|解除|ヘルプ)/.test(body)) return "ja";
+  if (/^(estado|cubrir|retomar|ayuda|lista|menú)(?:\s|$)/i.test(body))
+    return "es";
   if (/^(cover|take |help|status|off)\b/i.test(body)) return "en";
   return /^式神/.test(line) || /^[\p{Script=Han}]/u.test(body) ? "zh" : "en";
 }

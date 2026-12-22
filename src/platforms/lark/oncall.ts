@@ -309,11 +309,15 @@ export class Desk {
           !x.deleted &&
           x.msg_type === "text" &&
           x.content &&
-          /^(式神|shikigami)[ ,，:：]/i.test(x.content),
+          /^(?:(?:式神|shikigami)(?:$|[ ,，:：?？])|式神(?:现在|目前|接管状态|状态|菜单|帮助|怎么))/i.test(
+            x.content.trim(),
+          ),
       );
     this.set("lastSelf", me[0].message_id);
     if (!m?.content) return;
-    const lang = language(m.content),
+    const lang = /^shikigami$/i.test(m.content.trim())
+        ? this.get<Locale>("locale") || "en"
+        : language(m.content.trim()),
       c = copy[lang];
     let text: string;
     try {
@@ -328,6 +332,8 @@ export class Desk {
           lang,
           request.action === "status" ? request.page : 1,
         );
+        if (request.action === "status" && request.menu)
+          text += "\n\n" + c.help;
         if (
           request.action === "stop" &&
           request.scope === "all" &&
@@ -357,7 +363,7 @@ export class Desk {
         }
       }
     } catch {
-      text = c.invalid;
+      text = c.invalid + "\n" + c.help;
     }
     await this.api.get(
       "im",

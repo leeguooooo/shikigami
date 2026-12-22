@@ -3,7 +3,7 @@ import type { LarkMessage } from "./chat.ts";
 export type Scope = "person" | "group" | "all";
 export type Intent =
   | { action: "start" | "stop"; scope: Scope; name: string }
-  | { action: "status"; page?: number }
+  | { action: "status"; page?: number; menu?: boolean }
   | { action: "help" };
 
 export function intent(input: string): Intent {
@@ -12,6 +12,23 @@ export function intent(input: string): Intent {
     .replace(/^(?:式神|shikigami)[，,:： ]*/i, "")
     .replace(/[。！!]+$/, "")
     .trim();
+  if (!line && /^(?:式神|shikigami)/i.test(input.trim()))
+    return { action: "status", menu: true };
+  if (
+    /^(?:菜单|怎么用|怎么查|忘了命令|menu|commands|使い方|menú)[?？]?$/i.test(
+      line,
+    )
+  )
+    return { action: "status", menu: true };
+  if (
+    /^(?:(?:你)?(?:现在|目前)?(?:在)?(?:接管|监听|值守|盯着)(?:了)?(?:哪些|哪几个|谁|什么|了谁).*|(?:你)?(?:现在|目前)?(?:在值班吗|是全局吗)|查看(?:接管)?状态|who (?:are you covering|is covered)|what(?:'s| is) covered|list|一覧|lista)[?？]?$/i.test(
+      line,
+    )
+  )
+    return { action: "status" };
+  // Questions must never expand coverage.
+  if (/[?？]$/.test(line) && line.length > 1)
+    return { action: "status", menu: true };
   if (/^(?:help|帮助|ヘルプ|ayuda|[?？])$/i.test(line))
     return { action: "help" };
   const page = line.match(

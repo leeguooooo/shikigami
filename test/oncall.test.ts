@@ -253,8 +253,37 @@ test("self chat help and errors follow the command language without changing cov
     ];
     await desk.control();
     expect(answer).toBe(
-      line.endsWith("invalid") ? copy.en.invalid : copy[language(line)].help,
+      line.endsWith("invalid")
+        ? copy.en.invalid + "\n" + copy.en.help
+        : copy[language(line)].help,
     );
+    expect(desk.plan()).toEqual(p);
+  }
+  desk.db.close();
+});
+test("bare names give a menu and discovery questions cannot start a takeover", async () => {
+  const api = new OncallApi(p.owner);
+  const desk = new Desk(api, tempDir("desk-menu-"));
+  desk.set("plan", p);
+  desk.set("self", "oc_self");
+  let answer = "";
+  api.get = async (...args: string[]) => {
+    answer = args[args.indexOf("--text") + 1]!;
+  };
+  for (const [i, line] of [
+    "Shikigami",
+    "式神",
+    "式神现在接管了哪些群？",
+    "式神 接管整个 IM？",
+    "Shikigami cover all?",
+  ].entries()) {
+    api.self = async () => [
+      { ...msg("id" + i, p.owner, line), chat_id: "oc_self" },
+    ];
+    await desk.control();
+    const lang = language(line);
+    expect(answer).toContain(copy[lang].standby);
+    if (i < 2) expect(answer).toContain(copy[lang].help);
     expect(desk.plan()).toEqual(p);
   }
   desk.db.close();
