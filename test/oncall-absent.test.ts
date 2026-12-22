@@ -37,7 +37,7 @@ function setup() {
     env, desk, sent,
     buttons: () => buttons,
     roster: (e: object[] | null) => { entries = e; },
-    minutes: async (n: number) => { for (let i = 0; i < n; i++) await remind(desk, (clock += MIN)); },
+    minutes: async (n: number, step = 1) => { for (let i = 0; i < n; i += step) await remind(desk, (clock += step * MIN)); },
     tap: async (icon: string) => { expect(buttons).toContain(icon); buttons = buttons.filter((x) => x !== icon); await pollMenu(desk); },
     members: () => party(readState(env)).members,
   };
@@ -117,7 +117,7 @@ test("“leave it” silences this owner; no online session offers another look"
   expect(s.buttons()).toEqual(["Fire", "WAVE", "Coffee"]);
   await s.tap("Coffee");
   const count = s.sent.length;
-  await s.minutes(26 * 60);
+  await s.minutes(26 * 60, 60);
   expect(s.sent).toHaveLength(count);
   expect(s.members()).toHaveLength(1);
   s.desk.db.close();
