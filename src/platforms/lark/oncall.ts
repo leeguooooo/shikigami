@@ -1,5 +1,6 @@
 import { appropriateLanguage } from "./oncall-policy.ts";
 import { menu, pollMenu } from "./oncall-menu.ts";
+import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
 import {
   copy,
   language,
@@ -58,10 +59,12 @@ export class Desk {
   db: Database;
   stopping = false;
   activeService = false;
+  sessions = liveSessions;
 
   constructor(
     public api = new OncallApi(),
     dir = home(),
+    public party?: PartyActions,
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dir, "desk.sqlite"));
@@ -822,6 +825,7 @@ export class Desk {
           this.api.owner = this.plan().owner;
           await this.control();
           await this.alerts();
+          await remind(this);
           this.set("commandError", null);
         } catch (e) {
           this.set("commandError", report(e));

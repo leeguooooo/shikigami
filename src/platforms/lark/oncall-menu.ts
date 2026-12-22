@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Desk } from "./oncall.ts";
 import { copy, render, type Locale } from "./oncall-view.ts";
 import type { Target } from "./oncall-policy.ts";
+import { absentTap, type AbsentAction } from "./oncall-absent.ts";
 
 const labels = {
   zh: {
@@ -81,7 +82,7 @@ const icons = {
   CrossMark: "❌",
 };
 type Icon = keyof typeof icons;
-const picks: Icon[] = ["ROSE", "CAKE", "GIFT", "Trophy", "Soccer"];
+export const picks: Icon[] = ["ROSE", "CAKE", "GIFT", "Trophy", "Soccer"];
 type PickAction = { action: "start" | "stop"; target?: Target };
 type Page = { scope: "person" | "group"; token?: string; remaining?: Target[] };
 type Action =
@@ -90,8 +91,9 @@ type Action =
   | { kind: "home" }
   | { kind: "page"; page: Page }
   | { kind: "select" | "confirm"; pick: PickAction }
-  | { kind: "cancel" };
-type Option = [Icon, string, Action];
+  | { kind: "cancel" }
+  | AbsentAction;
+export type Option = [Icon, string, Action];
 type Menu = {
   id: string;
   epoch: string;
@@ -99,6 +101,8 @@ type Menu = {
   lang: Locale;
   at: number;
   options: Option[];
+  /** Sent on its own, not asked for. */
+  reminder?: boolean;
 };
 type Reaction = {
   operator?: { operator_id?: string; operator_type?: string };
@@ -130,7 +134,7 @@ export function selection(
   const diff = keys.filter((k) => !left.has(k));
   return diff.length === 1 ? diff[0] : undefined;
 }
-const safe = (s: string) =>
+export const safe = (s: string) =>
   s
     .replace(/[\x00-\x1f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ")
     .slice(0, 120);
@@ -140,6 +144,7 @@ export async function menu(
   lang: Locale,
   content: string,
   options?: Option[],
+  reminder = false,
 ) {
   const c = labels[lang],
     v = copy[lang],
@@ -195,6 +200,7 @@ export async function menu(
     lang,
     at: Date.now(),
     options: buttons,
+    reminder,
   } satisfies Menu);
 }
 async function picker(desk: Desk, lang: Locale, page: Page) {
@@ -296,7 +302,7 @@ export async function pollMenu(desk: Desk) {
   const choice = await read();
   const action = options.find((x) => x[0] === choice)?.[2];
   if (!action) return;
-  if (action.kind === "confirm" && (await read()) !== choice) return;
+  if (["confirm", "leave", "transfer"].includes(action.kind) && (await read()) !== choice) return;
   if (desk.get<Menu>("menu")?.id !== m.id || desk.api.identity() !== m.owner)
     return;
   desk.set("menu", null);
@@ -306,6 +312,16 @@ export async function pollMenu(desk: Desk) {
       lang,
       [note, render(await desk.details(), lang)].filter(Boolean).join("\n"),
     );
+  // Who follows a group does not depend on the coverage plan.
+  if (
+    action.kind === "leave" ||
+    action.kind === "quiet" ||
+    action.kind === "sessions" ||
+    action.kind === "transfer"
+  ) {
+    const note = await absentTap(desk, lang, action);
+    return note === undefined ? undefined : home(note);
+  }
   if (m.epoch !== desk.plan().epoch) return home(c.expired);
   if (action.kind === "home") return home();
   if (action.kind === "languages")

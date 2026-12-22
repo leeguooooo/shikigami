@@ -29,6 +29,18 @@ Recent chats appear five at a time. Each has its own reaction. Chats with separa
 
 The menu uses the signed-in user's reactions in the private self-chat. It needs no new app or public callback. Contacts receive only the drafted reply. Its language follows the latest substantive question, regardless of the menu language. If the receiver detects an obvious mismatch it holds the draft for review.
 
+## When a group's agent is gone
+
+If the session following a [Party group](party.md) has been closed for about half an hour, the receiver asks you in your self-chat what to do. Tap one of the reactions:
+
+| Tap | Action |
+| --- | --- |
+| 👋 | Stop following. You stay in the Lark group and nothing is posted there. |
+| 🎉 | Choose an online session to take over. Sessions in the same project come first. The group's settings are kept, except `party trust`. |
+| ☕ | Leave it as it is, with no more reminders for that session. |
+
+Nothing changes until you tap. An unanswered reminder comes back after a day. The check needs the on-call service installed. It also runs on standby and does not turn on automatic replies. Sessions on other computers are not checked.
+
 ## Send a private message to yourself
 
 | Message | Effect |
