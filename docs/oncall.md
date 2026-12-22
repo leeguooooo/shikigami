@@ -29,6 +29,10 @@ Recent chats appear five at a time. Each has its own reaction. Chats with separa
 
 The menu uses the signed-in user's reactions in the private self-chat. It needs no new app or public callback. Contacts receive only the drafted reply. Its language follows the latest substantive question, regardless of the menu language. If the receiver detects an obvious mismatch it holds the draft for review.
 
+## The on-call tab in Rex
+
+The on-call service runs in a Rex tab named in your language. The tab shows whether it runs, what it covers, which groups a session follows and its recent replies. There is nothing to do in it. If you close it, the service opens it again.
+
 ## When a group's agent is gone
 
 If the session following a [Party group](party.md) has been closed for about half an hour, the receiver asks you in your self-chat what to do. Tap one of the reactions:

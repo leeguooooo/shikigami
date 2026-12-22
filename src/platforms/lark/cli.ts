@@ -14,6 +14,7 @@ import {
   chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
 } from "./chat.ts";
 import { inRex, nameRexSession } from "../../rex.ts";
+import { readTabs, refreshTabs } from "./tabs.ts";
 import { recordSent } from "./sent-log.ts";
 import { styleCommand } from "./style.ts";
 import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
@@ -82,6 +83,10 @@ function larkWake(lang: Lang): WakeCli {
           await c.authFailed(party(readState(c.env)).members.map((m) => m.owner), error);
         },
       });
+      await refreshTabs(c.env, party(readState(c.env)).members, report.unread, {
+        roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
+        title: (chat) => chatName(c.run, "user", chat, async () => me),
+      });
       return { errors: report.errors, active: report.members > 0 };
     },
     status: () => {
@@ -129,7 +134,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,
-    followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env),
+    followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env, "user", true),
     reportPoller: () => W.reportPoller(L, env),
     autostartPlan: () => larkAutostartPlan(env),
   });
@@ -227,8 +232,10 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
 }
 
 /** In Rex, the calling session takes the name of the chat it now follows. With --to another session follows it, so nothing changes here. */
-async function nameAfterChat(run: LarkRun, chat: string, to: string | undefined, env: NodeJS.ProcessEnv, as: LarkIdentity = "user"): Promise<void> {
+async function nameAfterChat(run: LarkRun, chat: string, to: string | undefined, env: NodeJS.ProcessEnv, as: LarkIdentity = "user", group = false): Promise<void> {
   if (to !== undefined || !inRex(env)) return;
+  // A tab that follows a group keeps its name when its agent writes to another chat.
+  if (!group && Object.values(readTabs(env)).some((t) => t.block === env.REX_BLOCK)) return;
   const name = await chatName(run, as, chat, async () => (await selfIds(run))[as]).catch(() => null);
   if (name !== null) nameRexSession(partyTitle(name) || name, env);
 }
