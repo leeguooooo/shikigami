@@ -327,6 +327,7 @@ export async function pollMenu(desk: Desk) {
   if (
     action.kind === "leave" ||
     action.kind === "quiet" ||
+    action.kind === "reopen" ||
     action.kind === "sessions" ||
     action.kind === "transfer"
   ) {

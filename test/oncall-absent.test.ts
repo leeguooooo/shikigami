@@ -137,3 +137,21 @@ test("a menu in use is not replaced, and sessions on other computers are not jud
   expect(remote.sent).toEqual([]);
   s.desk.db.close(); remote.desk.db.close();
 });
+
+test("a session that can be reopened is offered first; a failure says that nothing changed", async () => {
+  const s = setup(), opened: string[] = [];
+  let works = false;
+  s.desk.reopen = { can: (owner) => owner === "claude-old", open: async (owner, title) => { opened.push(owner + " " + title); return works ? "block:1" : null; } };
+  await s.minutes(30);
+  expect(s.buttons()).toEqual(["Fire", "WAVE", "PARTY", "Coffee"]);
+  expect(s.sent.at(-1)).toContain("🔥  重新打开原来的会话");
+  await s.tap("Fire");
+  expect(s.sent.at(-1)).toContain("没有改动");
+  works = true;
+  await s.minutes(26 * 60, 60);
+  await s.tap("Fire");
+  expect(opened).toEqual(["claude-old Login QA", "claude-old Login QA"]);
+  expect(s.sent.at(-1)).toContain("原来的会话已重新打开");
+  expect(s.members()[0]!.owner).toBe("claude-old");
+  s.desk.db.close();
+});

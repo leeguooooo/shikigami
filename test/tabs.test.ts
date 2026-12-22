@@ -98,6 +98,9 @@ test("the on-call tab says that it runs, what it covers, who follows each group 
   for (const part of ["式神值班", "🟢 运行正常", "待命 · 未开启自动代答", "🟢 登录联调", "🔴 支付", "已回复  小林"]) expect(text).toContain(part);
   expect(text).not.toContain("\u001b");
   expect(text).not.toContain("online");
+  const closed = screen(s, "zh", { ...links, again: (owner) => owner === "claude-b" });
+  expect(closed.text).toMatch(/🔴 支付.*群  \[重开\]  \[飞书\]/);
+  expect(closed.buttons.find((b) => b.target.kind === "reopen")?.target).toMatchObject({ owner: "claude-b" });
   desk.set("error", "Lark login changed");
   expect(screen(desk.status(), "en", links).text).toContain("🔴 Check service: Lark login changed");
   desk.db.close();
@@ -129,6 +132,8 @@ test("a button goes to the session's tab or the Lark chat", async () => {
   expect(await jump({ kind: "session", chat: "oc_1", name: "小林" }, async () => B(2), fake)).toBe("ok");
   expect(calls).toContain("rex block inspect " + B(2) + " -s " + B(2) + " --json");
   expect(await jump({ kind: "session", chat: "oc_1", name: "小林" }, none, fake)).toBe("gone");
+  expect(await jump({ kind: "reopen", owner: "claude-a", name: "群" }, none, fake, async () => B(3))).toBe("ok");
+  expect(await jump({ kind: "reopen", owner: "claude-a", name: "群" }, none, fake)).toBe("gone");
   calls = [];
   expect(await jump({ kind: "chat", chat: "oc_1" }, none, fake)).toBe("ok");
   expect(calls[0]).toMatch(/^open lark:\/\/applink\.(larksuite\.com|feishu\.cn)\/client\/chat\/open\?openChatId=oc_1$/);
