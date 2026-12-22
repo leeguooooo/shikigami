@@ -137,9 +137,9 @@ watched messages are told once an hour, and polling resumes by itself after `lar
 interval, last error), `poller.log`. `OCS_LARK_CLI` overrides the lark-cli path; otherwise PATH,
 `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` are searched.
 
-## Rex session names
+## Rex session and tab names
 
-When a session in the Rex terminal follows a chat, its Rex session takes the group's name, or the other person's name in a direct chat. This happens on `lark watch`, `send`, `reply`, `party new` and `party join`. With several chats, the latest one wins. With `--to`, another session follows the chat, so nothing is renamed. Without Rex nothing happens.
+When a session in the Rex terminal follows a chat, its Rex session and tab take the group's name, or the other person's name in a direct chat. Other tabs in that session keep their names. This happens on `lark watch`, `send`, `reply`, `party new` and `party join`. With several chats, the latest one wins. With `--to`, another session follows the chat, so nothing is renamed. Without Rex nothing happens.
 
 ## Learning how you write
 

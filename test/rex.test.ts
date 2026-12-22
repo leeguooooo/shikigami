@@ -8,14 +8,15 @@ autoCleanupTempDirs();
 
 test("the session is renamed only inside Rex, and a missing rex is no error", () => {
   const dir = tempDir("shikigami-rex-"), out = join(dir, "args");
-  writeFileSync(join(dir, "rex"), '#!/bin/sh\nprintf "%s\\n" "$@" > "' + out + '"\n');
+  writeFileSync(join(dir, "rex"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "' + out + '"\n');
   chmodSync(join(dir, "rex"), 0o755);
   const env = { PATH: dir + ":/usr/bin:/bin", REX_BLOCK: "block:1" };
   expect(nameRexSession("联调群", { PATH: env.PATH })).toBe(false);
   expect(existsSync(out)).toBe(false);
   expect(nameRexSession("联调群", { PATH: "/nonexistent", REX_BLOCK: "block:1" })).toBe(false);
   expect(nameRexSession("--help\n\u001b[31m 联调群", env)).toBe(true);
-  expect(readFileSync(out, "utf8").trim().split("\n").slice(-2)).toEqual(["--", "--help [31m 联调群"]);
+  const args = ["rename", "--autostart=false", "--timeout", "3s", "--", "--help [31m 联调群"];
+  expect(readFileSync(out, "utf8").trim().split("\n")).toEqual(["session", ...args, "window", ...args]);
 });
 
 test("a group gives its name, a direct chat the other person's", async () => {
