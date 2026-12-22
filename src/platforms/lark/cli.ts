@@ -11,8 +11,11 @@ import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
   CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner, DEFAULT_HANDOFF_REACTION, handoffReaction,
-  larkHookContext, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
+  chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
 } from "./chat.ts";
+import { inRex, nameRexSession } from "../../rex.ts";
+import { recordSent } from "./sent-log.ts";
+import { styleCommand } from "./style.ts";
 import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
 import type { AutostartPlan } from "../../lan-autostart.ts";
 import type { PollerService } from "../../poller-service.ts";
@@ -20,14 +23,14 @@ import {
   liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
+import { partyTitle, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction"], bool: ["takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -103,7 +106,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
-    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [], style: ["days", "limit", "direct"],
     party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
@@ -115,6 +118,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,
+    followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env),
     reportPoller: () => W.reportPoller(L, env),
     autostartPlan: () => larkAutostartPlan(env),
   });
@@ -154,6 +158,13 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const bin = larkCliPath(env);
   if (bin === null) throw new Error(L.noCli);
   const run = larkCliRunner(bin, env);
+  if (sub === "style") {
+    // An own message in the wake state got there by being registered, which only an agent's send does.
+    const state = readState(env);
+    const known = new Set([...party(state).sent, ...state.handled, ...state.watches.map((w) => w.id)]);
+    console.log(JSON.stringify(await styleCommand(rest, parsed.flags, lang, env, run, (await selfIds(run)).user, known), null, 1));
+    return;
+  }
   const owner = W.resolveOwner(flag("to"), L, env);
   const ttl = parseTtl(flag("for"), L);
   const overlap=(chat:string)=>{
@@ -174,6 +185,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
     await W.watch({ id, chat: message.chat_id, as, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once"),
       thread: typeof message.thread_id === "string" && THREAD_ID_RE.test(message.thread_id) ? message.thread_id : null,
       position: Number.isFinite(Number(message.message_position)) ? Number(message.message_position) : null }, L, env);
+    await nameAfterChat(run, message.chat_id, flag("to"), env, as);
     return;
   }
 
@@ -200,6 +212,14 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const sentAs = parsedResult.identity === "bot" || parsedResult.identity === "user" ? parsedResult.identity : as;
   overlap(chat);
   await W.watch({ id, chat, as: sentAs, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") }, L, env);
+  await nameAfterChat(run, chat, flag("to"), env, sentAs);
+}
+
+/** In Rex, the calling session takes the name of the chat it now follows. With --to another session follows it, so nothing changes here. */
+async function nameAfterChat(run: LarkRun, chat: string, to: string | undefined, env: NodeJS.ProcessEnv, as: LarkIdentity = "user"): Promise<void> {
+  if (to !== undefined || !inRex(env)) return;
+  const name = await chatName(run, as, chat, async () => (await selfIds(run))[as]).catch(() => null);
+  if (name !== null) nameRexSession(partyTitle(name) || name, env);
 }
 
 /** `shikigami lark hook` (PostToolUse, stdin JSON) or `hook install|uninstall`. The hook itself never fails the tool call. */
@@ -208,6 +228,8 @@ function hook(rest: string[], L: ReturnType<typeof larkMessages>, env: NodeJS.Pr
     if (process.platform === "win32") return;
     try {
       const input = JSON.parse(readFileSync(0, "utf8")) as unknown;
+      const sends = larkHookSends(input);
+      if (sends !== null && sends.as === "user") recordSent(env, { ids: sends.ids });
       const watched = new Set(readState(env).watches.map((w) => w.id));
       const context = larkHookContext(input, watched, { reminder: L.reminder });
       if (context !== null) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: context } }));

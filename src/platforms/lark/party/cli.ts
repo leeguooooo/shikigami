@@ -27,6 +27,8 @@ export interface PartyCore {
   resolveOwner: (explicit: string | undefined) => string;
   /** The logged-in user's open_id (lark-cli auth status). */
   selfUser: (run: LarkRun) => Promise<string | undefined>;
+  /** This session now follows the chat (its Rex session is named after it). */
+  followed?: (run: LarkRun, chat: string) => Promise<void>;
   /** Make sure the poller runs and say so. */
   reportPoller: () => Promise<void>;
   /** The poller's login item for this OCS_HOME; null when the platform has none. */
@@ -149,6 +151,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if (typeof created.data.share_link === "string") console.log("  " + created.data.share_link);
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    await core.followed?.(run, chat);
     console.error(reportMessages(lang).hint);
     return;
   }
@@ -162,7 +165,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       throw Error(lang==="zh"?"该群已由 "+current.owner+" 代理，未改动。确认转交后加 --takeover。":"Already assigned to "+current.owner+". No changes. Use --takeover to explicitly transfer.");
     if(current&&current.owner===owner&&!["allow-peer","keep","mention-only","all","reaction","bots","from-app"].some(k=>parsed.flags.has(k))){
       console.error(lang==="zh"?"该会话已在代理此群，保留原设置。":"Already assigned to this session. Existing settings preserved.");
-      await core.reportPoller();return;
+      await core.reportPoller();await core.followed?.(run, chat);return;
     }
     const users = await groupUsers(run, chat, L);
     const allowPeer=flag("allow-peer");
@@ -175,6 +178,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
     await core.reportPoller();
+    await core.followed?.(run, chat);
     console.error(reportMessages(lang).hint);
     return;
   }
