@@ -1,5 +1,5 @@
-// Shows in Rex which tabs follow a Lark group (docs/lark.md, "Rex session and tab names"): 🟢 follows it, 🔴 cut off,
-// ⚪ no longer follows one. Only the poller writes here. Best effort: without Rex nothing happens.
+// Shows in Rex which tabs follow a Lark group (docs/lark.md, "Rex session and tab names"): 🟢 follows it, 🟡 paused,
+// 🔴 cut off, ⚪ no longer follows one. Only the poller writes here. Best effort: without Rex nothing happens.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,14 +8,14 @@ import { larkDir } from "./chat.ts";
 const EVERY_MS = 60_000;
 /** Checks in a row before a tab turns red, so one slow answer does not. */
 const MISSES = 3;
-const MARK = /^(?:🟢|🔴|⚪)\uFE0F?\s*/u;
+const MARK = /^(?:🟢|🟡|🔴|⚪)\uFE0F?\s*/u;
 /** The name Rex gives a tab nobody named. */
 const UNNAMED = /^Window [0-9a-f]{6,12}$/;
 const REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
 
 type Tab = { block?: string; misses: number };
 export type Tabs = Record<string, Tab>;
-export interface TabMember { chat: string; owner: string; title?: string }
+export interface TabMember { chat: string; owner: string; title?: string; paused?: boolean }
 export interface TabDeps {
   /** Runs rex; null when it failed. */
   rex: (...args: string[]) => string | null;
@@ -66,7 +66,7 @@ export async function markTabs(old: Tabs, members: readonly TabMember[], unread:
     tab.misses = pid === undefined || mine.some((m) => unread.includes(m.chat)) ? tab.misses + 1 : 0;
     tabs[owner] = tab;
     if (tab.block === undefined || (tab.misses > 0 && tab.misses < MISSES)) continue;
-    await mark(deps, tab.block, tab.misses > 0 ? "🔴" : "🟢", async () => mine[0]!.title ?? (await deps.title(mine[0]!.chat)));
+    await mark(deps, tab.block, tab.misses > 0 ? "🔴" : mine.every((m) => m.paused) ? "🟡" : "🟢", async () => mine[0]!.title ?? (await deps.title(mine[0]!.chat)));
   }
   // Handed over or left: say so once, then the tab is the user's again.
   const used = new Set(Object.values(tabs).map((t) => t.block));

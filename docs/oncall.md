@@ -35,7 +35,20 @@ The menu uses the signed-in user's reactions in the private self-chat. It needs 
 
 The on-call service runs in a Rex tab named in your language. The tab shows whether it runs, what it covers, which groups a session follows and its recent replies. If you close it, the service opens it again.
 
-Click a button beside a chat to go there:
+The buttons at the top cover all chats, pause everything, resume, or let you pick a recent person or group. Anything that starts replies in a new place asks you to confirm first.
+
+Each chat has its own state:
+
+| State | Meaning | Back again |
+| --- | --- | --- |
+| 🟢 | Covered, or followed by its session. | |
+| 🟡 Paused | Stopped for now and remembered. | **Resume** |
+| ⚪ Turned off | Not covered any more, also when you cover all chats. | **Cover** |
+| Back with you | You wrote in the chat yourself. | **Resume** |
+
+Messages that arrive while a chat is paused, off or back with you are not answered later. **Pause everything** also pauses the groups that sessions follow. Resuming brings back the same chats. Stopping "cover all" goes back to the chats you had chosen before it. Turning off a group stops following it: you stay in the group and the session stays open.
+
+Two more buttons beside a chat take you there:
 
 - **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, a new one opens.
 - **Lark** opens the chat in the Lark app. Send a message there to take the chat back.

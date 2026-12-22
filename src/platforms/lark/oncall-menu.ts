@@ -203,17 +203,17 @@ export async function menu(
     reminder,
   } satisfies Menu);
 }
-async function picker(desk: Desk, lang: Locale, page: Page) {
-  const p = desk.plan(),
-    c = labels[lang],
-    v = copy[lang];
-  const { scope } = page;
-  const status = desk.status();
-  const skip = new Set(status.coverage.separate.map((x) => x.chat));
+/** Recent chats that on-call could cover, 50 looked at per call. */
+export async function candidates(
+  desk: Desk,
+  scope: Page["scope"],
+  token?: string,
+): Promise<{ items: Target[]; token?: string }> {
+  const p = desk.plan();
+  const skip = new Set(desk.status().coverage.separate.map((x) => x.chat));
   const drill = desk.get<{ group: string; direct: string }>("drill");
-  let items = page.remaining || [],
-    token = page.token;
-  if (!items.length) {
+  const items: Target[] = [];
+  {
     const data = await desk.api.get(
       "im",
       "+chat-list",
@@ -251,6 +251,17 @@ async function picker(desk: Desk, lang: Locale, page: Page) {
       items.push({ name: x.name, chat, scope, peer, since: 0 });
     }
   }
+  return { items, token };
+}
+async function picker(desk: Desk, lang: Locale, page: Page) {
+  const p = desk.plan(),
+    c = labels[lang],
+    v = copy[lang];
+  const { scope } = page;
+  const status = desk.status();
+  let items = page.remaining || [],
+    token = page.token;
+  if (!items.length) ({ items, token } = await candidates(desk, scope, token));
   const held = new Set(
     [...status.coverage.manual, ...status.coverage.review].map((x) => x.chat),
   );

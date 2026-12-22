@@ -83,14 +83,15 @@ test("the on-call tab says that it runs, what it covers, who follows each group 
     { chat: "oc_1", name: "登录联调", scope: "group", party: true, owner: "claude-a", watch: false },
     { chat: "oc_2", name: "支付\u001b[31m群", scope: "group", party: true, owner: "claude-b", watch: false },
   ];
-  const links = { icon: (owner: string) => (owner === "claude-a" ? "🟢" : "🔴"), pane: (owner: string) => (owner === "claude-a" ? B(1) : undefined), run: () => undefined, names: new Map([["oc_9", "小林"]]) };
+  const links = { icon: (owner: string) => (owner === "claude-a" ? "🟢" : "🔴"), pane: (owner: string) => (owner === "claude-a" ? B(1) : undefined), names: new Map([["oc_9", "小林"]]) };
   const { text, buttons } = screen(s, "zh", links);
-  expect(text).toContain("🟢 登录联调  [会话]  [飞书]");
-  expect(text).toMatch(/🔴 支付.*群  \[飞书\]/);
-  expect(buttons.map((b) => b.target)).toEqual([{ kind: "pane", block: B(1) }, { kind: "chat", chat: "oc_1" }, { kind: "chat", chat: "oc_2" }]);
+  expect(text).toContain("🟢 登录联调  [会话]  [飞书]  [暂停]  [关闭]");
+  expect(text).toMatch(/🔴 支付.*群  \[飞书\]  \[暂停\]  \[关闭\]/);
+  const go = buttons.filter((b) => b.target.kind !== "act");
+  expect(go.map((b) => b.target)).toEqual([{ kind: "pane", block: B(1) }, { kind: "chat", chat: "oc_1" }, { kind: "chat", chat: "oc_2" }]);
   // Two spaces, 🟢 and Chinese are two cells each: "[会话]" is cells 16 to 21.
-  expect(buttons[0]).toMatchObject({ from: 16, to: 21 });
-  const row = buttons[0]!.line + 1;
+  expect(go[0]).toMatchObject({ from: 16, to: 21 });
+  const row = go[0]!.line + 1;
   expect(hit(text, buttons, { column: 16, row }, 80, 50)).toEqual({ kind: "pane", block: B(1) });
   expect(hit(text, buttons, { column: 15, row }, 80, 50)).toBeUndefined();
   expect(hit(text, buttons, { column: 24, row }, 80, 50)).toEqual({ kind: "chat", chat: "oc_1" });

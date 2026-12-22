@@ -83,7 +83,8 @@ function larkWake(lang: Lang): WakeCli {
           await c.authFailed(party(readState(c.env)).members.map((m) => m.owner), error);
         },
       });
-      await refreshTabs(c.env, party(readState(c.env)).members, report.unread, {
+      const state = readState(c.env);
+      await refreshTabs(c.env, party(state).members.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), report.unread, {
         roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
         title: (chat) => chatName(c.run, "user", chat, async () => me),
       });
