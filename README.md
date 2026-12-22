@@ -16,19 +16,36 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; | &nbsp;
-  <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#on-call-around-the-clock">On call</a> · <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
 
-**On call from one Mac.** After [setting up the receiver](docs/oncall.md), send yourself `Shikigami cover Alex`, `Shikigami cover group Login QA`, or `Shikigami cover all` in Lark. A message from you hands that conversation back. Send yourself `Shikigami take back` to stop everywhere and see the handoff report.
-
 Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
-
-To open the [tap menu](docs/oncall.md#tap-to-choose), send yourself `Shikigami`. Tap ☕ for a person, 🎉 for a group or 🔥 for all chats, then confirm the scope. Use 📢 to change the menu language.
 
 > [!NOTE]
 > **Developer preview.** Start in shadow mode with one test task. Task dispatch requires a configured worker. On-call chat coverage is separate and sends real messages when activated. Try a [two-account drill](docs/oncall.md#rehearse-with-a-second-account) first.
+
+## On call around the clock
+
+Let Shikigami answer Lark from your account while you are asleep, in a meeting or off work. It runs on one Mac that stays awake, with no Lark app to register and no second account.
+
+Send yourself `Shikigami` in Lark and tap a reaction below the menu: ☕ for a person, 🎉 for a group, 🔥 for all chats, then ✅ to confirm. Or send one line:
+
+| Send to yourself | Result |
+| --- | --- |
+| `Shikigami cover Alex` | Answers your direct chat with Alex |
+| `Shikigami cover group Login QA` | Answers in that group |
+| `Shikigami cover all` | Answers across Lark, including new chats |
+| `Shikigami status` | Shows who is covered and what is waiting for you |
+| `Shikigami take back` | Stops everywhere and sends a handoff report |
+
+- **Step in at any time.** Speak in a chat and it is yours again. A draft that has not been sent is cancelled.
+- **It stops when unsure.** It can leave a message unanswered. If it cannot handle a message or confirm delivery, it pauses that chat until you look.
+- **Groups keep their agent.** A group followed by a coding session is still answered by that session. With all chats covered, on-call steps in if the session goes offline. Once it has been closed for about half an hour, Shikigami asks whether to choose another.
+- **The state is visible.** In Rex, the tab of a session that follows a group shows 🟢 following, 🔴 cut off or ⚪ no longer following. The on-call tab shows the service state and recent replies.
+
+On-call currently needs macOS and Lark. It stops while the Mac sleeps, is offline or has an expired login. See the [on-call guide](docs/oncall.md) for setup and limits.
 
 If the client and backend teams need to debug together, [join an existing Lark group](docs/party.md) or create one. Running this command creates a private group and invites the people listed.
 
@@ -90,6 +107,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | Goal | Guide |
 | --- | --- |
 | Poll one task without sending replies | [Shadow mode](docs/configuration.md#shadow-mode) |
+| Have Lark answered while you are away | [On call](docs/oncall.md) |
 | Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack and Telegram](docs/platforms.md#message-wake) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |

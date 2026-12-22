@@ -1,5 +1,7 @@
 # On call from one Mac
 
+English · [简体中文](oncall.zh-CN.md)
+
 Use v0.4.0 or later for priority routing and offline fallback. For a [new installation](../README.md#quick-start), run the installer first. From v0.2.0 or v0.3.0 run `shikigami upgrade`. For earlier versions, rerun the installer. Verify the version with `shikigami --version`.
 
 If you already have the macOS service installed, **do not reinstall the login item**. The installer refreshes matching running processes and preserves the current scope. Check `shikigami lark status --json` and `shikigami lark oncall status` after upgrading. Custom service managers can set `SHIKIGAMI_REFRESH=0` and restart their own processes.

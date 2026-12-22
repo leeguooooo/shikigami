@@ -16,21 +16,36 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; | &nbsp;
-  <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
+  <a href="#24-小时值班">24 小时值班</a> · <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
 </p>
 
 半夜，同事在飞书里说「登录又报 500 了」。如果还缺请求 ID，式神就问一句「把报错那次的 request ID 发我下」。同事接着说「找到了，刚才连错环境了」，那就不用回了。
 
-[在 Mac 上装好值班服务](docs/oncall.md)后，打开飞书的「发给自己」，说一句 `式神 接管小林` 或 `式神 接管群 登录联调`。想让它看整个飞书，发 `式神 接管整个 IM`。
-
-你在群里一开口，这个群就交还给你。发 `式神 我回来了`，式神会停止全部代答，告诉你哪些对话已回复，哪些还等你处理。
-
 现在，式神在你的电脑上用已登录的账号跟进指定会话。[OCS](https://github.com/leeguooooo/open-cross-session) 负责开发会话，你可以随时打开 Rex 查看进度，再切回后台。中文回复会提示会话先看上下文，再按 [stop-slop-zh 和本机偏好](docs/configuration.zh-CN.md#聊天风格) 起草。
 
-记不住指令，给自己发 `式神` 就行。点[最新菜单](docs/oncall.md#tap-to-choose)下方的 ☕ 选人、🎉 选群、🔥 选整个 IM。核对后点 ✅ 确认。点 📢 可以换语言。
-
 > [!NOTE]
-> **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。
+> **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。值班代答一旦开启就会发出真实消息，建议先用[另一个账号演练](docs/oncall.zh-CN.md#用另一个账号演练)。
+
+## 24 小时值班
+
+下班、睡觉或开会时，让式神用你的飞书账号代答。一台不休眠的 Mac 就能跑，不用注册飞书应用，也不用另备账号。
+
+在飞书里给自己发 `式神`，点菜单下方的表情选范围：☕ 选人，🎉 选群，🔥 选整个 IM，核对后点 ✅。也可以直接发一句话：
+
+| 发给自己 | 结果 |
+| --- | --- |
+| `式神 接管小林` | 代答和小林的私聊 |
+| `式神 接管群 登录联调` | 代答这个群 |
+| `式神 接管整个 IM` | 代答整个飞书，包括新出现的会话 |
+| `式神 状态` | 看现在接管了谁，哪些等你处理 |
+| `式神 我回来了` | 停止全部代答，收到一份交接小结 |
+
+- **随时接手。** 你在某个会话里一开口，这个会话就交还给你，还没发出的草稿会取消。
+- **拿不准就停。** 不需要回的消息可以不回。遇到处理不了的消息，或无法确认是否送达时，式神会暂停这个会话，等你来看。
+- **群有人跟。** 已有开发会话跟进的群仍由它回。全局接管时，如果那个会话掉线，值班会接上。会话关闭约半小时后，式神会问你要不要换一个。
+- **看得到状态。** 用 Rex 时，跟进群的标签会显示 🟢 接管中、🔴 已断开或 ⚪ 不再接管，值班标签里能看到运行状态和最近的回复。
+
+目前只支持 macOS 和飞书。Mac 休眠、断网或登录过期时，值班会中断。安装方法和限制见[值班说明](docs/oncall.zh-CN.md)。
 
 如果需要客户端和服务端一起查，可以[加入现有联调群](docs/party.md)，也可以用下面的命令新建飞书私有群。执行后会直接邀请指定成员。
 
@@ -83,7 +98,7 @@ Windows x64 用户在 PowerShell 中安装，完成后重新打开终端。
 irm https://raw.githubusercontent.com/leeguooooo/shikigami/main/install.ps1 | iex
 ```
 
-Mac 上的[值班服务](docs/oncall.md)从 v0.4.0 起支持群代理掉线后由全局值班接手。配置好 OCS、Codex 和飞书 CLI 后，在可信的 Git 项目目录里运行 `shikigami lark oncall install`。给自己发「式神」打开菜单，选定范围后才开始代答。
+Mac 上的[值班服务](docs/oncall.zh-CN.md#安装)从 v0.4.0 起支持群代理掉线后由全局值班接手。配置好 OCS、Codex 和飞书 CLI 后，在可信的 Git 项目目录里运行 `shikigami lark oncall install`。给自己发「式神」打开菜单，选定范围后才开始代答。
 
 升级用 `shikigami upgrade`（`--check` 只查不改）。正在运行的 `shikigami serve` 会在没有任务运行时自动换成新版。0.2.0 之前的版本没有 `upgrade`，需要重跑一次上面的安装命令。想每天自动升级 shikigami 和你装的其他工具，用 [use 管理器](https://github.com/leeguooooo/plugins/blob/main/docs/use-manager.md) 的 `use auto enable`（默认关闭）。
 
@@ -92,6 +107,7 @@ Mac 上的[值班服务](docs/oncall.md)从 v0.4.0 起支持群代理掉线后�
 | 我想…… | 从这里开始 |
 | --- | --- |
 | 用一条自己的飞书任务验证轮询 | [配置影子模式](docs/configuration.zh-CN.md#先验证读取) |
+| 离开时让式神代答飞书 | [24 小时值班](docs/oncall.zh-CN.md) |
 | 等同事回复后唤醒原来的开发会话 | [飞书消息跟进](docs/lark.md) · [钉钉、微信、Slack 和 Telegram](docs/platforms.zh-CN.md#回复唤醒) |
 | 用钉钉待办派发任务 | [平台接入](docs/platforms.zh-CN.md#钉钉) |
 | 接入新的聊天或任务平台 | [接入新平台](docs/platforms.zh-CN.md#接入新平台) |
