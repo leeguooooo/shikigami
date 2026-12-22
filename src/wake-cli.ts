@@ -86,6 +86,8 @@ export interface WakeText extends NoteText {
 
 /** One poller round's hooks for platform extras (Lark's agent party). */
 export interface RoundContext {
+  /** false: skip what can wait for a later round. */
+  full: boolean;
   env: NodeJS.ProcessEnv;
   run: CliRun;
   ids: Partial<Record<Identity, string | string[]>>;
@@ -104,10 +106,12 @@ export interface WakeCli {
   /** The platform's CLI, or null when it is not installed. */
   binary(env: NodeJS.ProcessEnv): string | null;
   runner(bin: string, env: NodeJS.ProcessEnv): CliRun;
+  /** Seconds between rounds unless --interval says otherwise. */
+  interval?: number;
   /** Our own sender ids: messages from them are never routed to a watch. */
   selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
   /** Extra work in every poller round; `active` keeps an otherwise idle poller alive. */
-  round?(c: RoundContext): Promise<{ errors: string[]; active: boolean }>;
+  round?(c: RoundContext): Promise<{ errors: string[]; active: boolean; delivered?: number }>;
   /**
    * `send` / `reply`: run the platform CLI with the caller's flags (printing its output) and say what was sent,
    * or null when it failed (already reported). Needed by wakeCommand; Lark has its own command layer.
@@ -178,8 +182,29 @@ export function parseTtl(value: string | undefined, L: WakeText): number {
   return ms;
 }
 
-export function parseInterval(value: string | undefined, L: WakeText): number {
-  if (value === undefined) return DEFAULT_INTERVAL_S;
+const LIMITED = /rate.?limit|frequency|too many requests|99991400|\b429\b/i;
+/** Milliseconds until the next round: the interval counts from the start of the last one, and a platform that says "too often" gets a minute. */
+export function pause(interval: number, took: number, errors: readonly string[]): number {
+  if (errors.some((e) => LIMITED.test(e))) return Math.max(60, interval) * 1000;
+  return Math.max(interval * 500, interval * 1000 - took);
+}
+
+const QUIET_MS = 10 * 60_000;
+const FULL_MS = 20_000;
+/** One delivery at a time per receiver, so its messages keep their order; receivers do not wait for each other. */
+export function inOrder<T>(deliver: (owner: string, text: string) => Promise<T>): (owner: string, text: string) => Promise<T> {
+  const last = new Map<string, Promise<unknown>>();
+  return (owner, text) => {
+    const next = (last.get(owner) ?? Promise.resolve()).then(() => deliver(owner, text));
+    const settled = next.catch(() => {});
+    last.set(owner, settled);
+    void settled.then(() => { if (last.get(owner) === settled) last.delete(owner); });
+    return next;
+  };
+}
+
+export function parseInterval(value: string | undefined, L: WakeText, standard = DEFAULT_INTERVAL_S): number {
+  if (value === undefined) return standard;
   const n = Number(value);
   if (!Number.isInteger(n) || n < 5 || n > 3600) throw new Error(L.badInterval(value));
   return n;
@@ -316,7 +341,7 @@ async function stop(L: WakeText, env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 async function reportPoller(L: WakeText, env: NodeJS.ProcessEnv): Promise<void> {
-  const pid = await ensurePoller(DEFAULT_INTERVAL_S, env);
+  const pid = await ensurePoller(cli.interval ?? DEFAULT_INTERVAL_S, env);
   console.error(pid === null ? L.pollerFailed(pollerLogPath(env)) : L.pollerUp(pid));
 }
 
@@ -396,7 +421,7 @@ async function ensureUnderLock(interval: number, env: NodeJS.ProcessEnv, given?:
       plan = login?.plan ?? null;
     }
     // The login item runs the default interval; a custom one stays a plain background process.
-    if (interval !== DEFAULT_INTERVAL_S) service = null;
+    if (interval !== (cli.interval ?? DEFAULT_INTERVAL_S)) service = null;
     const reload = service !== null && plan !== null && needsReload(plan, env);
     const start = async (): Promise<boolean> => {
       const ok = await service!.start(reload);
@@ -506,7 +531,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
     stamp("poller started (pid " + process.pid + ", every " + interval + "s)");
     settleInflight(env, stamp, P);
     let ids = await cli.selfIds(run);
-    const deliver = (owner: string, text: string) => runDm(owner, text, clean);
+    const deliver = inOrder((owner, text) => runDm(owner, text, clean));
     const authFailed = async (owners: Iterable<string>, error: ChatError) => {
       const notify = updateState(env, P, (state) => {
         if (state.authNotified !== 0 && Date.now() - state.authNotified < 3_600_000) return false;
@@ -518,13 +543,19 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
       for (const owner of new Set(owners)) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
     };
     let lastActive = Date.now();
-    let round = 0;
+    let idsAt = Date.now();
+    let fullAt = 0;
+    let heard = Date.now();
     try {
       while (!stopping) {
-        if (++round % 60 === 0) ids = await cli.selfIds(run);
+        const began = Date.now();
+        let errors: string[] = [];
+        const full = began - fullAt >= FULL_MS;
+        if (full) fullAt = began;
+        if (began - idsAt > 20 * 60_000) { ids = await cli.selfIds(run); idsAt = began; }
         try {
           const report = await pollOnce({
-            env, run, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
+            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
             text: { replied: L.replied, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
             authFailed: async (owners, error) => {
@@ -532,11 +563,12 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
               for (const owner of owners) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
             },
           });
-          const extra = cli.round === undefined ? { errors: [], active: false }
-            : await cli.round({ env, run, ids, log: stamp, deliver, authFailed });
+          const extra = cli.round === undefined ? { errors: [], active: false, delivered: 0 }
+            : await cli.round({ env, run, full, ids, log: stamp, deliver, authFailed });
           record.lastPoll = Date.now();
           record.lastError = report.errors[0] ?? extra.errors[0];
-          const errors = [...report.errors, ...extra.errors];
+          if (report.delivered + (extra.delivered ?? 0) > 0) heard = Date.now();
+          errors = [...report.errors, ...extra.errors];
           if (errors.length > 0) stamp("errors: " + errors.join("; "));
           if (report.watches > 0 || extra.active) lastActive = Date.now();
         } catch (error) {
@@ -547,7 +579,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         if (once || stopping) break;
         if (Date.now() - lastActive > IDLE_EXIT_MS) { stamp("nothing to watch for 30 min; exiting (shikigami " + P.id + " send/watch starts it again)"); break; }
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, interval * 1000);
+          const timer = setTimeout(resolve, pause(interval === cli.interval && Date.now() - heard > QUIET_MS ? interval * 2 : interval, Date.now() - began, errors));
           wake = () => { clearTimeout(timer); resolve(); };
         });
         wake = null;
@@ -613,7 +645,7 @@ export async function wakeCommand(cli: WakeCli, parsed: { positional: string[]; 
     case "unwatch": if (rest.length !== 1) throw new Error(L.usage); return W.unwatch(rest[0], L, env);
     case "start": case "serve": {
       if (rest.length !== 0) throw new Error(L.usage);
-      const interval = parseInterval(flag("interval"), L);
+      const interval = parseInterval(flag("interval"), L, cli.interval);
       if (sub === "serve") return W.serve(interval, parsed.flags.has("once"), env);
       const pid = await W.ensurePoller(interval, env);
       if (pid === null) throw new Error(L.pollerFailed(wakePollerLogPath(env, P.id)));

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { LARK_DEFAULT_INTERVAL_S, LARK_OLD_INTERVAL_S } from "./chat.ts";
 import { Desk, home } from "./oncall.ts";
 import { codeStamp, type PollerRecord } from "../../wake-cli.ts";
 
@@ -50,7 +51,8 @@ export async function refresh(
       old.interval > 3600
     )
       throw Error("Check Lark polling interval");
-    if (!(await ensure(old.interval)) || read()?.code !== codeStamp())
+    const interval = old.interval === LARK_OLD_INTERVAL_S ? LARK_DEFAULT_INTERVAL_S : old.interval;
+    if (!(await ensure(interval)) || read()?.code !== codeStamp())
       throw Error("Check Lark poller after upgrade");
     console.log("Lark poller updated");
   }

@@ -26,7 +26,9 @@ export type LarkError = ChatError;
 export type LarkJson = { ok: true; data: Record<string, unknown>; identity?: string } | { ok: false; error: LarkError };
 export { localTime as larkTime };
 export const LARK_DEFAULT_TTL_MS = 24 * 3_600_000;
-export const LARK_DEFAULT_INTERVAL_S = 20;
+export const LARK_DEFAULT_INTERVAL_S = 5;
+/** The default before 0.14.3 and in OCS. A running poller's record does not say whether someone chose it. */
+export const LARK_OLD_INTERVAL_S = 20;
 /** OCS_HOME/lark: the Lark poller's state, log and pid record. */
 export const larkDir = (env: NodeJS.ProcessEnv = process.env) => platformDir(env, "lark");
 export const larkNote = (message: Message, watch: Watch, inThread: boolean, T: NoteText) => wakeNote(message, watch, inThread, T, LARK_CHAT);

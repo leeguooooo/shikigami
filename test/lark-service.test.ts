@@ -111,11 +111,11 @@ test("a poller started from a shell is handed to the login service: stopped, the
       return true;
     },
   };
-  expect(await ensurePoller(20, env, service)).toBe(managed);
+  expect(await ensurePoller(5, env, service)).toBe(managed);
   expect(managed).not.toBe(0);
   // Already the manager's, same code: left alone.
   let restarted = false;
-  expect(await ensurePoller(20, env, { pid: () => managed, start: async () => { restarted = true; return true; } })).toBe(managed);
+  expect(await ensurePoller(5, env, { pid: () => managed, start: async () => { restarted = true; return true; } })).toBe(managed);
   expect(restarted).toBe(false);
 });
 
@@ -133,14 +133,14 @@ test("the manager's own poller on an older build is restarted by the manager, ne
       return true;
     },
   };
-  expect(await ensurePoller(20, env, service)).toBe(managed);
+  expect(await ensurePoller(5, env, service)).toBe(managed);
   expect(managed).not.toBe(old);
 });
 
 test("a manager restart that fails leaves the manager's poller alone (no SIGTERM: a clean exit is not restarted)", async () => {
   const old = sleeper();
   const env = homeWithPoller(old, "old-build");
-  expect(await ensurePoller(20, env, { pid: () => old, start: async () => false })).toBe(old);
+  expect(await ensurePoller(5, env, { pid: () => old, start: async () => false })).toBe(old);
   expect(alive(old)).toBe(true);
 });
 
@@ -173,7 +173,7 @@ test("concurrent ensurePoller calls take turns: one restart, not one per caller 
       return true;
     },
   };
-  const pids = await Promise.all([ensurePoller(20, env, service), ensurePoller(20, env, service), ensurePoller(20, env, service)]);
+  const pids = await Promise.all([ensurePoller(5, env, service), ensurePoller(5, env, service), ensurePoller(5, env, service)]);
   expect(starts).toBe(1);
   expect(new Set(pids)).toEqual(new Set([managed]));
 });
@@ -181,9 +181,9 @@ test("concurrent ensurePoller calls take turns: one restart, not one per caller 
 test("no login item, or a custom interval: a running poller of the same code is left as it is", async () => {
   const p = sleeper();
   const env = homeWithPoller(p, codeStamp());
-  expect(await ensurePoller(20, env, null)).toBe(p);
+  expect(await ensurePoller(5, env, null)).toBe(p);
   let started = false;
-  expect(await ensurePoller(5, env, { pid: () => null, start: async () => { started = true; return true; } })).toBe(p);
+  expect(await ensurePoller(7, env, { pid: () => null, start: async () => { started = true; return true; } })).toBe(p);
   expect(started).toBe(false);
   expect(alive(p)).toBe(true);
 });

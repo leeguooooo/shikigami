@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { autostartPlan, type AutostartPlan } from "../../lan-autostart.ts";
 import { pollerPath, pollerLogPath, readState } from "../../wake.ts";
-import { larkDir, larkCliPath, LARK_DEFAULT_INTERVAL_S } from "./chat.ts";
+import { larkDir, larkCliPath, LARK_DEFAULT_INTERVAL_S, LARK_OLD_INTERVAL_S } from "./chat.ts";
 import { acquireLock } from "../../store.ts";
 import { selfCommand } from "../../idle.ts";
 import { spawnDetached } from "../../detach.ts";
@@ -294,13 +294,14 @@ export async function migrate(h: Hooks, dry = false) {
       if (current && current.code !== h.current())
         throw Error("Unverified replacement poller");
       if (seconds !== null && !current) {
-        const pid = await h.start(seconds),
+        const own = seconds === LARK_OLD_INTERVAL_S ? LARK_DEFAULT_INTERVAL_S : seconds;
+        const pid = await h.start(own),
           check = h.read();
         if (
           !pid ||
           check?.pid !== pid ||
           check.code !== h.current() ||
-          check.interval !== seconds
+          check.interval !== own
         )
           throw Error("Shikigami poller did not take ownership");
       }
@@ -325,7 +326,7 @@ export async function migrate(h: Hooks, dry = false) {
         control(old, oldLabel, "enable");
       }
       if (seconds !== null && !h.read()) {
-        if (legacy !== null && seconds === LARK_DEFAULT_INTERVAL_S)
+        if (legacy !== null && seconds === LARK_OLD_INTERVAL_S)
           control(old, oldLabel, "start");
         else
           spawnDetached(bin, ["lark", "serve", "--interval", String(seconds)], {
