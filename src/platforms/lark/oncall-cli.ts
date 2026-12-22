@@ -10,7 +10,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
-import { Desk, home } from "./oncall.ts";
+import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import type { PartyActions } from "./oncall-absent.ts";
 
@@ -45,19 +45,7 @@ export async function oncall(args: string[], party?: PartyActions) {
     ];
     while (true) {
       const state = desk.status();
-      const pid = desk.get<number>("pid");
-      let alive = false;
-      if (pid)
-        try {
-          process.kill(pid, 0);
-          const args = execFileSync(
-            "/bin/ps",
-            ["-p", String(pid), "-o", "args="],
-            { encoding: "utf8" },
-          );
-          alive = args.includes("lark oncall serve");
-        } catch {}
-      if (!alive) {
+      if (!receiverRunning()) {
         const sessions = JSON.parse(
           execFileSync(rex, ["session", "ls", "--json"], {
             encoding: "utf8",

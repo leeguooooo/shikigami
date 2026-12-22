@@ -55,6 +55,21 @@ export const home = () =>
   join(process.env.SHIKIGAMI_HOME || join(homedir(), ".shikigami"), "oncall");
 const report = (error: unknown) =>
   error instanceof Error ? error.message.slice(0, 100) : "check service";
+/** Whether a receiver holds the service lock. `ps` cannot tell: on a busy Mac it may leave out a live process's arguments. */
+export function receiverRunning(dir = home()): boolean {
+  const lock = new Database(join(dir, "service.sqlite"));
+  try {
+    lock.exec("begin exclusive");
+    lock.exec("rollback");
+    return false;
+  } catch (error) {
+    if (String((error as { code?: unknown }).code).startsWith("SQLITE_BUSY")) return true;
+    throw error;
+  } finally {
+    lock.close();
+  }
+}
+
 export class Desk {
   db: Database;
   stopping = false;
@@ -808,7 +823,16 @@ export class Desk {
   async serve() {
     this.activeService = true;
     this.lock = new Database(join(home(), "service.sqlite"));
-    this.lock.exec("begin exclusive");
+    // Wait out the supervisor's own short look at the lock.
+    this.lock.exec("pragma busy_timeout=2000");
+    try {
+      this.lock.exec("begin exclusive");
+    } catch (error) {
+      if (!String((error as { code?: unknown }).code).startsWith("SQLITE_BUSY")) throw error;
+      // Not a failure: Rex keeps the window of a command that failed.
+      console.log("On-call receiver is already running");
+      process.exit(0);
+    }
     const generation = this.get("generation");
     if (!generation) throw Error("Install on-call service first");
     this.set("pid", process.pid);

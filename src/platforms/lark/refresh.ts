@@ -81,10 +81,19 @@ export async function refresh(
   try {
     const pid = desk.get<number>("pid");
     if (!pid || !owned(pid, "desk") || !desk.get("generation")) return;
-    // The existing supervisor restarts the receiver using the new binary.
+    // The supervisor restarts the receiver using the new binary.
     // In-flight sends are reconciled from the durable outbox, never replayed.
     desk.set("generation", randomUUID());
-    for (let i = 0; i < 50; i++) {
+    // It still runs the old code itself. The receiver lives in Rex and is not stopped by this.
+    if (role === "supervise") {
+      const restarted = spawnSync(
+        "/bin/launchctl",
+        ["kickstart", "-k", "gui/" + process.getuid!() + "/com.leeguooooo.shikigami.oncall"],
+        { stdio: "ignore", timeout: 15000 },
+      );
+      if (restarted.status !== 0) console.error("On-call supervisor keeps the old version until the next login");
+    }
+    for (let i = 0; i < 80; i++) {
       await Bun.sleep(500);
       const next = desk.get<number>("pid");
       if (next && next !== pid && owned(next, "desk")) {
