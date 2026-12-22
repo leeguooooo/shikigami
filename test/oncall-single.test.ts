@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { receiverRunning } from "../src/platforms/lark/oncall.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
@@ -28,12 +29,18 @@ function home() {
 
 test("a second receiver cannot start while the first runs, also after garbage collection", async () => {
   const { dir, db } = home();
+  expect(receiverRunning(join(dir, "oncall"))).toBe(false);
   const first = receiver(dir);
   expect(await up(first)).toBe("up");
-  expect(await receiver(dir).exited).toBe(3);
+  expect(receiverRunning(join(dir, "oncall"))).toBe(true);
+  // Leaves quietly: Rex would keep a window open for a failed one.
+  const second = receiver(dir);
+  expect(await up(second)).toBe("On-call receiver is already running");
+  expect(await second.exited).toBe(0);
   expect(first.exitCode).toBeNull();
   expect(db.query("select v from local where k='pid'").get()).toEqual({ v: String(first.pid) });
   first.kill(); await first.exited; db.close();
+  expect(receiverRunning(join(dir, "oncall"))).toBe(false);
 }, 20_000);
 
 test("a receiver that is no longer the registered one stops", async () => {
