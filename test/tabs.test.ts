@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Desk } from "../src/platforms/lark/oncall.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
 import { markTabs, rexBlockOf, type TabDeps, type Tabs } from "../src/platforms/lark/tabs.ts";
+import { clicks, hit, jump, type Exec } from "../src/platforms/lark/oncall-jump.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
@@ -82,11 +83,60 @@ test("the on-call tab says that it runs, what it covers, who follows each group 
     { chat: "oc_1", name: "登录联调", scope: "group", party: true, owner: "claude-a", watch: false },
     { chat: "oc_2", name: "支付\u001b[31m群", scope: "group", party: true, owner: "claude-b", watch: false },
   ];
-  const text = screen(s, "zh", (owner) => (owner === "claude-a" ? "🟢" : "🔴"), new Map([["oc_9", "小林"]]));
+  const links = { icon: (owner: string) => (owner === "claude-a" ? "🟢" : "🔴"), pane: (owner: string) => (owner === "claude-a" ? B(1) : undefined), run: () => undefined, names: new Map([["oc_9", "小林"]]) };
+  const { text, buttons } = screen(s, "zh", links);
+  expect(text).toContain("🟢 登录联调  [会话]  [飞书]");
+  expect(text).toMatch(/🔴 支付.*群  \[飞书\]/);
+  expect(buttons.map((b) => b.target)).toEqual([{ kind: "pane", block: B(1) }, { kind: "chat", chat: "oc_1" }, { kind: "chat", chat: "oc_2" }]);
+  // Two spaces, 🟢 and Chinese are two cells each: "[会话]" is cells 16 to 21.
+  expect(buttons[0]).toMatchObject({ from: 16, to: 21 });
+  const row = buttons[0]!.line + 1;
+  expect(hit(text, buttons, { column: 16, row }, 80, 50)).toEqual({ kind: "pane", block: B(1) });
+  expect(hit(text, buttons, { column: 15, row }, 80, 50)).toBeUndefined();
+  expect(hit(text, buttons, { column: 24, row }, 80, 50)).toEqual({ kind: "chat", chat: "oc_1" });
   for (const part of ["式神值班", "🟢 运行正常", "待命 · 未开启自动代答", "🟢 登录联调", "🔴 支付", "已回复  小林"]) expect(text).toContain(part);
   expect(text).not.toContain("\u001b");
   expect(text).not.toContain("online");
   desk.set("error", "Lark login changed");
-  expect(screen(desk.status(), "en", () => undefined, new Map())).toContain("🔴 Check service: Lark login changed");
+  expect(screen(desk.status(), "en", links).text).toContain("🔴 Check service: Lark login changed");
   desk.db.close();
+});
+
+test("only a left press counts, and wrapped or scrolled lines keep their buttons", () => {
+  expect(clicks("\x1b[<0;5;7M\x1b[<0;5;7m\x1b[<64;5;7M")).toEqual([{ column: 5, row: 7 }]);
+  const target = { kind: "chat", chat: "oc_1" } as const, buttons = [{ line: 1, from: 3, to: 5, target }];
+  expect(hit("a".repeat(25) + "\n  [x]", buttons, { column: 4, row: 4 }, 10, 40)).toEqual(target);
+  expect(hit("1\n  [x]\n3\n4", buttons, { column: 4, row: 1 }, 10, 4)).toEqual(target);
+});
+
+test("a button goes to the session's tab, a copy of the draft session, or the Lark chat", async () => {
+  const run = "20ae196b-0000-4000-8000-000000000000", session = "01a2980b-0000-7000-8000-000000000000";
+  let calls: string[] = [], fail = "";
+  const fake: Exec = async (...c) => {
+    const line = c.join(" ");
+    calls.push(line);
+    if (fail !== "" && line.includes(fail)) return null;
+    if (line.startsWith("rex block inspect")) return JSON.stringify({ session_id: "session:1", block: { window_id: "window:1" } });
+    if (line.startsWith("ocs status")) return JSON.stringify({ host: "codex", session, cwd: "/work" });
+    if (line.startsWith("rex run")) return JSON.stringify({ window_id: "window:2", block_ids: [B(2)] });
+    return "";
+  };
+  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("ok");
+  expect(calls.slice(1)).toEqual(["rex window focus window:1 -s session:1", "rex do session.select session_id=session:1 window_id=window:1"]);
+  fail = "session.select";
+  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("blocked");
+  fail = "inspect";
+  expect(await jump({ kind: "pane", block: B(1) }, fake)).toBe("gone");
+  fail = ""; calls = [];
+  expect(await jump({ kind: "run", run, name: "小林" }, fake)).toBe("ok");
+  expect(calls).toContain("rex run --json --interactive --cwd /work -- codex fork " + session);
+  expect(await jump({ kind: "run", run, name: "小林" }, fake)).toBe("ok");
+  expect(calls.filter((c) => c.startsWith("rex run"))).toHaveLength(1); // the second click returns to the same tab
+  calls = [];
+  expect(await jump({ kind: "chat", chat: "oc_1" }, fake)).toBe("ok");
+  expect(calls[0]).toMatch(/^open lark:\/\/applink\.(larksuite\.com|feishu\.cn)\/client\/chat\/open\?openChatId=oc_1$/);
+  fail = "lark:"; calls = [];
+  expect(await jump({ kind: "chat", chat: "oc_1" }, fake)).toBe("ok");
+  expect(calls[1]).toStartWith("open https://applink.");
+  expect(await jump({ kind: "chat", chat: "-a Calculator" }, fake)).toBe("gone");
 });

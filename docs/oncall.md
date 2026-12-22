@@ -33,7 +33,14 @@ The menu uses the signed-in user's reactions in the private self-chat. It needs 
 
 ## The on-call tab in Rex
 
-The on-call service runs in a Rex tab named in your language. The tab shows whether it runs, what it covers, which groups a session follows and its recent replies. There is nothing to do in it. If you close it, the service opens it again.
+The on-call service runs in a Rex tab named in your language. The tab shows whether it runs, what it covers, which groups a session follows and its recent replies. If you close it, the service opens it again.
+
+Click a button beside a chat to go there:
+
+- **Session** opens the agent. For a group, that is the tab of the session that follows it. For a chat covered by on-call, it is a copy of the latest draft session in a new tab, so what you type there does not affect on-call and is not sent to the chat. The button appears once on-call has drafted for the chat.
+- **Lark** opens the chat in the Lark app. Send a message there to take the chat back.
+
+Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
 ## When a group's agent is gone
 
