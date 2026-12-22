@@ -1,3 +1,4 @@
+import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
 //
 // Each person takes part as themselves: their agent speaks with their own lark-cli user login, and
@@ -47,6 +48,7 @@ export interface PartyMember {
   trusted?: number;
   /** Messages from bots and apps that still wake (`--bots`: any; `--from-app`: these app ids). Unset: people only. */
   bots?: "all" | string[];
+  allowPeer?: string;
 }
 
 export interface PartyState {
@@ -164,7 +166,7 @@ export function wakesUs(message: LarkMessage, member: PartyMember, selfUser: str
     if (bots !== "all" && !bots.includes(message.sender.id)) return null;
   }
   const tenant = tenantOf(message);
-  if (member.tenant !== null && tenant !== undefined && tenant !== member.tenant) return null;
+  if (member.tenant !== null && tenant !== undefined && tenant !== member.tenant && message.sender.id!==member.allowPeer) return null;
   if (mentionsOf(message).some((x) => x.id === selfUser)) return "mention";
   if (member.mentionOnly === true) return null;
   const replyTo = message.reply_to ?? null;
@@ -324,7 +326,8 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
           if (!p.mine.includes(id)) p.mine = [...p.mine, id].slice(-KEEP);
           const pending = p.pending[chat];
           const inFlight = pending !== undefined && now() - pending < PENDING_MS;
-          if (!p.sent.includes(id) && !inFlight && (p.sends[chat] ?? 0) > 0) { p.sends[chat] = 0; delete p.times[chat]; deps.log("party: you spoke in " + chat + "; loop guard reset"); }
+          if(!p.sent.includes(id)&&!inFlight)markHuman(state,chat,self,id,m.content||"",now());
+          if (!p.sent.includes(id) && !inFlight && control(state)?.out[chat]?.id!==id && (p.sends[chat] ?? 0) > 0) { p.sends[chat] = 0; delete p.times[chat]; deps.log("party: you spoke in " + chat + "; loop guard reset"); }
         });
       } else {
         const state = party(readState(env));
@@ -424,10 +427,21 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const keyOf = (m: LarkMessage) => "p:" + String(m.message_id) + "@" + member.chat;
   // Already handed over, or in flight (a crashed poller's unknown outcome): never again.
   const items = updateState(deps.env, (state) => {
-    const fresh = all.filter((x) => !state.handled.includes(keyOf(x.message)) && !state.inflight.includes(keyOf(x.message)));
+    if(party(state).members.find(m=>m.chat===member.chat)?.owner!==member.owner)return null;
+    if(held(state,member.chat,deps.selfUser!))return [];
+    const fresh = all.filter(({message:m}) => ![keyOf(m),String(m.message_id)].some(k=>state.handled.includes(k)||state.inflight.includes(k)));
+    if(fresh.length && covered(state,member.chat,deps.selfUser!,deps.now()) && !member.owner.includes("@") && !["agy","cursor"].includes(member.owner.toLowerCase())){
+      const health=control(state)?.health[member.chat];
+      if(!health||health.owner!==member.owner||deps.now()-health.at>90000||health.state==="unknown"||health.state==="checking")return null;
+      if(health.state==="offline"){
+        if(!enqueue(state,member,deps.selfUser!,fresh.map(x=>String(x.message.message_id)),deps.now()))return null;
+        deps.log("party: fallback for "+member.owner+" in "+member.chat);return [];
+      }
+    }
     state.inflight.push(...fresh.map((x) => keyOf(x.message)));
     return fresh;
   });
+  if(items===null)return "retry";
   if (items.length === 0) return "done";
   const keys = items.map((x) => keyOf(x.message));
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
@@ -441,7 +455,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
       if (attempts < MAX_ATTEMPTS) return false;
     }
     for (const k of keys) delete state.attempts[k];
-    state.handled.push(...keys);
+    state.handled.push(...keys,...items.map(x=>String(x.message.message_id)));
     if (!retry) { const m = party(state).members.find((x) => x.chat === member.chat); if (m !== undefined) m.active = deps.now(); }
     return retry;
   });
@@ -460,19 +474,25 @@ function forgetChat(p: PartyState, chat: string): void {
   delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat];
 }
 
-export interface JoinInput { chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; reaction?: string; bots?: "all" | string[] }
+export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; reaction?: string; bots?: "all" | string[] }
 
 /** Every hand-off reaction in use (global and per group): none of them is ever read as an answer on an ask. */
 export function handoffReactions(state: LarkState): Set<string> {
   return new Set(["Typing", handoffReaction(state), ...party(state).members.flatMap((m) => (typeof m.reaction === "string" ? [m.reaction] : []))]);
 }
 
-/** Bind this machine's session for the group (one per group; a later join takes it over and sets keep / mention-only / all / reaction anew). */
+/** Bind this machine's session for the group (one per group, explicit transfers only). */
 export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.now()): { member: PartyMember; previous: string | null } {
   return updateState(env, (state) => {
     const p = party(state);
     const old = p.members.find((m) => m.chat === input.chat);
+    if(old && old.owner!==input.owner && !input.takeover)
+      throw Error("Already assigned to "+old.owner+". Keep the existing agent or repeat party join with --takeover to transfer.");
+    if(old&&old.owner!==input.owner){
+      const c=control(state);if(c){delete c.health[input.chat];delete c.jobs[input.chat]}
+    }
     const member: PartyMember = { chat: input.chat, owner: input.owner, joined: old?.joined ?? now, active: now, tenant: input.tenant ?? old?.tenant ?? null,
+      ...(input.allowPeer?{allowPeer:input.allowPeer}:{}),
       ...(input.title !== undefined ? { title: input.title } : old?.title !== undefined ? { title: old.title } : {}),
       ...(input.keep === true ? { keep: true } : {}), ...(input.mentionOnly === true ? { mentionOnly: true } : {}), ...(input.all === true ? { all: true } : {}),
       ...(input.reaction !== undefined ? { reaction: input.reaction } : {}), ...(input.bots !== undefined ? { bots: input.bots } : {}),
@@ -490,12 +510,13 @@ export function leaveParty(chat: string, env: NodeJS.ProcessEnv): PartyMember | 
     const old = p.members.find((m) => m.chat === chat) ?? null;
     p.members = p.members.filter((m) => m.chat !== chat);
     forgetChat(p, chat);
+    const c=control(state);if(c){delete c.health[chat];delete c.jobs[chat]}
     return old;
   });
 }
 
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
-  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; });
+  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; const c=control(state);if(c)c.held=c.held.filter(x=>x!==chat); });
 }
 
 /** The loop guard counts per rolling hour in a standing group (--keep) or an --all group: those answer people all day

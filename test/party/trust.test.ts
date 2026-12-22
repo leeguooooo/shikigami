@@ -68,7 +68,7 @@ test("#6: trust survives a rejoin by the same session and is dropped when anothe
   setTrusted(CHAT, true, env, 1234);
   joinParty({ chat: CHAT, owner: OWNER, cursor: 0, tenant: T1, keep: true, mentionOnly: true }, env);
   expect(party(readState(env)).members[0]!.trusted).toBe(1234);
-  joinParty({ chat: CHAT, owner: "claude-bbbb0002", cursor: 0, tenant: T1 }, env);
+  joinParty({ chat: CHAT, owner: "claude-bbbb0002", takeover:true, cursor: 0, tenant: T1 }, env);
   expect(party(readState(env)).members[0]!.trusted).toBeUndefined();
 });
 

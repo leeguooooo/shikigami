@@ -28,7 +28,8 @@ import { commitmentHits } from "./commitment.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
-import { readState } from "../../wake.ts";
+import { binding, control, held, publish } from "./routing.ts";
+import { updateState, readState } from "../../wake.ts";
 import type { LarkMessage } from "./chat.ts";
 
 type State = {
@@ -56,6 +57,7 @@ const report = (error: unknown) =>
 export class Desk {
   db: Database;
   stopping = false;
+  activeService = false;
 
   constructor(
     public api = new OncallApi(),
@@ -220,6 +222,15 @@ export class Desk {
     return this.applySelection(p, request.action, t);
   }
   applySelection(p: Plan, action: "start" | "stop", t?: Target) {
+    if (
+      t &&
+      action === "start" &&
+      !p.excluded.includes(t.chat) &&
+      binding(readState(), t.chat)
+    )
+      throw Error(
+        "Group already assigned. Use party resume or explicitly transfer it.",
+      );
     if (t && t.chat === this.get("self"))
       throw Error("Self chat is for control only");
     if (action === "start" && this.api.identity() !== p.owner)
@@ -247,6 +258,7 @@ export class Desk {
         this.event(t?.chat || "*", action);
       })
       .immediate();
+    if (this.activeService) publish(process.env, next, this.get("drill"));
     return this.status();
   }
   rooms() {
@@ -388,6 +400,16 @@ export class Desk {
     )
       return false;
     const wake = readState();
+    if (held(wake, t.chat, p.owner)) return false;
+    if (t.assignment) {
+      const job = control(wake)?.jobs[t.chat];
+      return (
+        !!p.allSince &&
+        job?.key === t.assignment.key &&
+        job.epoch === p.epoch &&
+        binding(wake, t.chat)?.owner === job.owner
+      );
+    }
     return !routes(wake).some((r) => r.chat === t.chat);
   }
   async scan(p: Plan, t: Target) {
@@ -405,6 +427,17 @@ export class Desk {
       } as State);
     if (["handoff", "review"].includes(r.status)) return;
     const { messages, has_more } = await this.api.read(r.target);
+    const assignment = t.assignment;
+    if (
+      assignment &&
+      r.status !== "sending" &&
+      messages[0]?.message_id !== assignment.key
+    ) {
+      if (r.run) ocs("cancel", r.run);
+      r.run = undefined;
+      this.save(p, r, "superseded");
+      return;
+    }
     if (!this.available(p, t)) return;
     if (r.status === "sending") {
       const i = messages.findIndex(
@@ -422,11 +455,13 @@ export class Desk {
     const cut = r.cursor
       ? messages.findIndex((m) => m.message_id === r.cursor)
       : messages.length;
-    if (cut < 0 || (!r.cursor && has_more)) {
+    if (cut < 0 || (!assignment && !r.cursor && has_more)) {
       this.save(p, r, "review");
       return;
     }
-    const fresh = messages.slice(0, cut);
+    const fresh = assignment
+      ? messages.filter((m) => assignment.ids.includes(m.message_id!))
+      : messages.slice(0, cut);
     const m = fresh[0];
     const action = classify(fresh, p.owner, t, r.own);
     if (!m && !r.run) {
@@ -499,7 +534,12 @@ export class Desk {
         const job = ocs(
           ...(r.previous && r.turns % 8 !== 0
             ? ["resume", r.previous]
-            : ["spawn", process.cwd(), "--host", "codex"]),
+            : [
+                "spawn",
+                assignment?.project || process.cwd(),
+                "--host",
+                "codex",
+              ]),
           "--via",
           "headless",
           "--run-id",
@@ -575,9 +615,12 @@ export class Desk {
         latest.messages[0]?.message_id !== m.message_id ||
         hash(
           JSON.stringify(
-            latest.messages
-              .slice(0, fresh.length)
-              .map((x) => [x.message_id, x.content, x.deleted, x.sender?.id]),
+            (assignment
+              ? latest.messages.filter((x) =>
+                  assignment.ids.includes(x.message_id!),
+                )
+              : latest.messages.slice(0, fresh.length)
+            ).map((x) => [x.message_id, x.content, x.deleted, x.sender?.id]),
           ),
         ) !== fingerprint
       )
@@ -585,9 +628,32 @@ export class Desk {
     };
     r.sent = hash(reply);
     try {
-      await this.api.send(t, m, reply, runId, guard, () =>
-        this.save(p, r, "sending"),
-      );
+      await this.api.send(t, m, reply, runId, guard, () => {
+        if (this.activeService)
+          updateState(process.env, (state) => {
+            const c = control(state);
+            if (held(state, t.chat, p.owner)) throw Error("Owner intervened");
+            if (assignment) {
+              if (
+                !c ||
+                c.jobs[t.chat]?.key !== assignment.key ||
+                c.epoch !== p.epoch ||
+                binding(state, t.chat)?.owner !== assignment.owner
+              )
+                throw Error("Assignment changed");
+              c.out[t.chat] = { hash: hash(reply), at: now() };
+            } else {
+              if (
+                binding(state, t.chat) ||
+                state.handled.includes(m.message_id!) ||
+                state.inflight.includes(m.message_id!)
+              )
+                throw Error("Already assigned");
+              state.handled.push(m.message_id!);
+            }
+          });
+        this.save(p, r, "sending");
+      });
     } catch (e) {
       if (this.plan().epoch !== p.epoch) return;
       if (r.status !== "sending") {
@@ -596,11 +662,77 @@ export class Desk {
       } else this.event(t.chat, report(e));
     }
   }
+  async assignments(p: Plan, targets: Map<string, Target>) {
+    const state = readState(),
+      c = control(state);
+    if (!c || c.epoch !== p.epoch || c.owner !== p.owner) return;
+    for (const job of Object.values(c.jobs)) {
+      const old = this.get<State>("room:" + job.chat);
+      if (old?.target.assignment?.key === job.key) {
+        if (
+          [
+            "delivered",
+            "review",
+            "silent",
+            "superseded",
+            "handoff",
+            "skip",
+          ].includes(old.status)
+        ) {
+          updateState(process.env, (s) => {
+            const ctrl = control(s);
+            if (ctrl?.jobs[job.chat]?.key === job.key)
+              delete ctrl.jobs[job.chat];
+          });
+          continue;
+        }
+        targets.set(job.chat, old.target);
+        continue;
+      }
+      if (old?.run) ocs("cancel", old.run);
+      const info = await this.api.get(
+        "im",
+        "chats",
+        "get",
+        "--params",
+        JSON.stringify({ chat_id: job.chat }),
+      );
+      const target: Target = {
+        chat: job.chat,
+        name: info.name || job.title || job.chat,
+        scope: "group",
+        assignment: job,
+        since: job.since,
+      };
+      if (!this.available(p, target)) continue;
+      this.set("room:" + job.chat, {
+        target,
+        since: job.since,
+        own: [],
+        turns: 0,
+        status: "queued",
+        at: now(),
+      });
+      this.event(job.chat, "fallback", job.owner);
+      targets.set(job.chat, target);
+    }
+    for (const r of this.rooms())
+      if (r.target.assignment && r.run && !this.available(p, r.target)) {
+        ocs("cancel", r.run);
+        r.run = undefined;
+        this.save(p, r, "superseded");
+      }
+  }
   async tick() {
     const p = this.plan();
     if (!p || this.api.identity() !== p.owner)
       throw Error("Lark login changed");
     this.api.owner = p.owner;
+    if (this.activeService) {
+      const c = control(readState());
+      if (c?.epoch !== p.epoch || c.until - now() < 55000)
+        publish(process.env, p, this.get("drill"));
+    }
     for (const { k } of this.db
       .query("select k from local where k like 'cancel:%'")
       .all() as { k: string }[]) {
@@ -611,6 +743,7 @@ export class Desk {
     }
     if (p.epoch !== this.plan().epoch) return;
     const targets = new Map(Object.values(p.targets).map((t) => [t.chat, t]));
+    if (this.activeService && p.allSince) await this.assignments(p, targets);
     let failure = "";
     const search = this.get<number>("search") || p.allSince;
     if (p.allSince && now() - search > 8000) {
@@ -624,7 +757,9 @@ export class Desk {
       if (this.plan().epoch !== p.epoch) return;
       for (const t of found)
         if (!targets.has(t.chat) && this.available(p, t)) {
-          const r = this.get<State>("room:" + t.chat);
+          let r = this.get<State>("room:" + t.chat);
+          if (r?.target.assignment && !binding(readState(), t.chat))
+            r = undefined;
           if (!r) {
             this.set("room:" + t.chat, {
               target: t,
@@ -666,6 +801,7 @@ export class Desk {
     this.set("error", null);
   }
   async serve() {
+    this.activeService = true;
     const lock = new Database(join(home(), "service.sqlite"));
     lock.exec("begin exclusive");
     const generation = this.get("generation");

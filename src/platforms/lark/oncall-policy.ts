@@ -81,6 +81,7 @@ export type Target = {
   scope: "person" | "group";
   name: string;
   peer?: string;
+  assignment?: import("./routing.ts").Assignment;
   since: number;
 };
 export type Plan = {
@@ -118,7 +119,8 @@ export function transition(
       epoch,
       allSince: action === "start" ? now : 0,
       targets: {},
-      excluded: [],
+      excluded: p.excluded,
+      exceptions: p.exceptions,
     };
   const targets = { ...p.targets };
   const exceptions = { ...p.exceptions };
