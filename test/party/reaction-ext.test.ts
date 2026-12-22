@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readState, updateState } from "../../src/wake.ts";
-import { handoffReaction, type LarkMessage, type LarkRun } from "../../src/platforms/lark/chat.ts";
+import { type LarkMessage, type LarkRun } from "../../src/platforms/lark/chat.ts";
 import { extSupportsMentions, partyCommand } from "../../src/platforms/lark/party/cli.ts";
-import { handoffReactions, joinParty, party, pollParty, reactionProblem, verdict, withMentions, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
+import { joinParty, party, pollParty, verdict, withMentions, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
 import { tempDir, autoCleanupTempDirs } from "../tmp";
 
 autoCleanupTempDirs();
@@ -14,59 +14,33 @@ const LEO = "ou_leo000001";
 const KARL = "ou_karl00001";
 const ZWSP = "\u200b";
 
-// #138: the hand-off reaction is configurable; it must be a Lark emoji_type and never one that answers an ask.
-test("hand-off reaction: Lark emoji_types only (case matters), never an answer on an ask", () => {
-  expect(reactionProblem("Get")).toBeNull();
-  expect(reactionProblem("Typing")).toBeNull();
-  expect(reactionProblem("OnIt")).toBeNull();
-  expect(reactionProblem("get")).toEqual({ kind: "unknown", like: "Get" });
-  expect(reactionProblem("Nope")).toEqual({ kind: "unknown", like: null });
-  for (const answer of ["THUMBSUP", "OK", "DONE", "CheckMark", "ThumbsDown", "No", "CrossMark", "OneSecond"]) {
-    expect(reactionProblem(answer)).toEqual({ kind: "answer" });
-  }
+test("only the user's own yes or no answers an ask", () => {
+  expect(verdict([{ emoji: "OK", by: LEO }, { emoji: "ThumbsDown", by: KARL }], LEO)).toBe("yes");
+  expect(verdict([{ emoji: "OK", by: LEO }, { emoji: "ThumbsDown", by: LEO }], LEO)).toBeNull();
+  expect(verdict([{ emoji: "Get", by: LEO }], LEO)).toBeNull();
 });
 
-test("verdict ignores the hand-off reactions in use, even one that would otherwise read as an answer", () => {
-  // OK is refused as a setting; this is the second line of defence (a hand-edited state file).
-  expect(verdict([{ emoji: "OK", by: LEO }], LEO)).toBe("yes");
-  expect(verdict([{ emoji: "OK", by: LEO }], LEO, new Set(["OK"]))).toBeNull();
-  expect(verdict([{ emoji: "OK", by: LEO }, { emoji: "ThumbsDown", by: LEO }], LEO, new Set(["OK"]))).toBe("no");
-});
-
-test("global setting, per-group override, and the set verdict ignores", () => {
+test("a message handed to its session gets no reaction, also with a setting from an earlier version", async () => {
   const env = { OCS_HOME: tempDir("ocs-reaction-") };
-  expect(handoffReaction(readState(env))).toBe("Typing");
-  updateState(env, (s) => { s.reaction = "Get"; });
-  expect(handoffReaction(readState(env))).toBe("Get");
-  updateState(env, (s) => { s.reaction = "garbage"; });
-  expect(handoffReaction(readState(env))).toBe("Typing");
-  updateState(env, (s) => { s.reaction = "Get"; });
-  joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: null, reaction: "OnIt" }, env);
-  expect(party(readState(env)).members[0]!.reaction).toBe("OnIt");
-  expect([...handoffReactions(readState(env))].sort()).toEqual(["Get", "OnIt", "Typing"]);
-  // Joining again without --reaction drops the group's own one, like the other flags.
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: null }, env);
-  expect(party(readState(env)).members[0]!.reaction).toBeUndefined();
-});
-
-test("pollParty hands the group's own reaction to react (undefined = the global one)", async () => {
-  const env = { OCS_HOME: tempDir("ocs-reaction-") };
-  joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: null, reaction: "Get" }, env);
+  updateState(env, (s) => { Object.assign(s, { reaction: "Get" }); });
+  const calls: string[] = [];
   const msg = { message_id: "om_m0000001", chat_id: CHAT, content: "@leo look", message_position: "1",
     sender: { id: KARL, name: "karl", sender_type: "user" }, mentions: [{ id: LEO, key: "@_user_1", name: "leo" }] } as unknown as LarkMessage;
   const run: LarkRun = async (args) => {
+    calls.push(args.join(" "));
     if (args[1] === "+chat-messages-list") return { code: 0, stdout: JSON.stringify({ ok: true, data: { messages: [msg] } }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ ok: true, data: { items: [] } }), stderr: "" };
   };
-  const reacted: Array<[string, string | undefined]> = [];
+  let woken = 0;
   const deps: PartyPollDeps = {
     env, run, now: () => 1_000_000, log: () => {}, selfUser: LEO,
     text: { mentioned: (s) => "M " + s, replied: (s) => "R " + s, readFirst: "", answer: "", silent: "", only: "", quoted: "" },
-    deliver: async () => 0,
-    react: async (id, emoji) => { reacted.push([id, emoji]); },
+    deliver: async () => { woken++; return 0; },
   };
   await pollParty(deps);
-  expect(reacted).toEqual([["om_m0000001", "Get"]]);
+  expect(woken).toBe(1);
+  expect(calls.filter((c) => c.startsWith("im reactions"))).toEqual([]);
 });
 
 // #139: an external group goes through lark-cli-ext, which does not read <at> tags and has no reply target.
@@ -145,15 +119,6 @@ test("external group without --reply-to or mentions: no false claims either way"
   expect(out).toContain("已经由 lark-cli-ext 发出 7400000000000000001");
   expect(out).not.toContain("没有通知到人");
   expect(out).not.toContain("没挂成");
-});
-
-test("--reaction on join is checked before anything runs", async () => {
-  const { env, log } = fakeLark();
-  const flags = new Map<string, string | true>([["reaction", "THUMBSUP"]]);
-  await expect(partyCommand(["join", CHAT], { positional: [], flags }, "en", env, core)).rejects.toThrow(/already means an answer/);
-  flags.set("reaction", "get");
-  await expect(partyCommand(["join", CHAT], { positional: [], flags }, "en", env, core)).rejects.toThrow(/did you mean Get/);
-  expect(() => readFileSync(log, "utf8")).toThrow();
 });
 
 test("lark-cli-ext version gate: 0.2.0 and later read <at> tags and --reply-to", () => {

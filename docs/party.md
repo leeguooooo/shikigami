@@ -48,13 +48,6 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - **How-to.** `party new` writes the steps to join (install ocs and lark-cli, log in, join) into the group
   announcement; that needs the `im:chat.announcement:read`/`write_only` scopes (they may wait for admin
   approval). Without them it posts the steps and pins the message.
-- Once a message is handed to the agent it gets a reaction (as the user), here and for watched replies: "Typing"
-  by default. `shikigami lark config reaction Get` changes it everywhere (`shikigami lark config reaction` shows it,
-  `… default` goes back to "Typing"); `party new` / `join --reaction <emoji_type>` sets one for that group only.
-  The value must be a Lark [emoji_type](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce)
-  (case matters) and not one that already means an answer on an ask (THUMBSUP, OK, DONE, CheckMark, ThumbsDown, No,
-  CrossMark, OneSecond); anything else is refused on the spot. The poller reads the setting every round, no restart.
-  Hand-off reactions in use are never read as the user's answer on an ask. When changing options, repeat the reaction you want to keep.
 - **External groups.** The open API refuses to post in an external group (230027 and friends), so
   `party send` falls back to [lark-cli-ext](https://github.com/leeguooooo/lark-cli-ext), which posts through
   the Lark web gateway. ocs first asks `lark-cli-ext --version` (nothing is sent). From 0.2.0 the mention tags
@@ -65,7 +58,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   mention or the reply target does not resolve (exit 1, `ok:false`): that is a plain failure. A timeout or any
   exit without an explicit `ok:false` is an unknown outcome (exit 3): it may have gone out, the output says so,
   and it is never resent.
-- **Notices get a reaction, not a reply.** When a message only informs, reminds or states a schedule, the wake tells the agent to run `party react <oc_chat> <om_id> [emoji_type]` (default `OK`) and send no text. Work it brings for the user is reported in the agent's session, not in the group. The reaction replaces the hand-off one, so the message keeps a single reaction from you. It is refused on your own messages: a reaction there answers an `--ask`, which only you do.
+- **Notices get a reaction, not a reply.** When a message only informs, reminds or states a schedule, the wake tells the agent to run `party react <oc_chat> <om_id> [emoji_type]` (default `OK`) and send no text. Work it brings for the user is reported in the agent's session, not in the group. It is refused on your own messages: a reaction there answers an `--ask`, which only you do.
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
 - **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - After the announcement is written, a notice is sent to the group and pinned.

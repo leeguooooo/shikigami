@@ -8,7 +8,7 @@ import {
 
 export const FAKE_CAPABILITIES: Capabilities = {
   tasks: true, groups: true, attachments: false, commentImages: false,
-  wake: true, threads: true, reactions: false, party: false,
+  wake: true, threads: true, party: false,
 };
 
 /** Everything the fake platform knows; tests change it directly. */

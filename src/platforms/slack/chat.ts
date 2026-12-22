@@ -17,7 +17,7 @@ export const SLACK_USER_RE = /^[UW][A-Z0-9]{6,20}$/;
 
 export const SLACK_CAPABILITIES: Capabilities = {
   tasks: false, groups: false, attachments: false, commentImages: false,
-  wake: true, threads: true, reactions: false, party: false,
+  wake: true, threads: true, party: false,
 };
 
 const API = "https://slack.com/api/";

@@ -11,7 +11,6 @@ Shikigami reaches a chat or task service through an adapter in `src/platforms/<i
 | Group questions (`groups`) | yes | yes | no | no | no |
 | Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
 | Thread replies | yes | yes | no | yes | no |
-| Hand-off reaction | yes | no | no | no | no |
 | Agent party | yes | no | no | no | no |
 | Images to task attachments | yes | no | no | no | no |
 | Checked on a real account | yes | no | send, and a chat-wide wake | no | no |

@@ -2,7 +2,7 @@ import {refresh} from "./refresh.ts";
 import {oncall} from "./oncall-cli.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
-// agent party, the PostToolUse reminder hook and the hand-off reaction setting (docs/lark.md).
+// agent party, the PostToolUse reminder hook (docs/lark.md).
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
@@ -10,7 +10,7 @@ import type { Lang } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
-  CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner, DEFAULT_HANDOFF_REACTION, handoffReaction,
+  CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner,
   chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
 } from "./chat.ts";
 import { inRex, nameRexSession } from "../../rex.ts";
@@ -25,13 +25,13 @@ import {
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
 import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
-import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
+import { memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -39,7 +39,7 @@ export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 export interface Parsed { positional: string[]; flags: Map<string, string | true> }
 
-/** Lark's part of the shared wake commands: lark-cli, the hand-off reaction, agent party rounds and status lines. */
+/** Lark's part of the shared wake commands: lark-cli, agent party rounds and status lines. */
 function larkWake(lang: Lang): WakeCli {
   const P = partyMessages(lang);
   return {
@@ -48,11 +48,6 @@ function larkWake(lang: Lang): WakeCli {
     binary: larkCliPath,
     runner: larkCliRunner,
     selfIds,
-    react: async (run, env, messageId, as, emoji) => {
-      const r = parseLarkJson(await run(["im", "reactions", "create", "--as", as, "--params", JSON.stringify({ message_id: messageId }),
-        "--data", JSON.stringify({ reaction_type: { emoji_type: emoji ?? handoffReaction(readState(env)) } }), "--format", "json"]));
-      if (!r.ok) stamp("reaction on " + messageId + " failed: " + (r.error.message || r.error.type));
-    },
     allowWatch: (state,w,msg,ids)=>{
       const me=[ids.user].flat()[0];
       if(!me)return true;
@@ -75,7 +70,7 @@ function larkWake(lang: Lang): WakeCli {
         });
       }
       const report = await pollParty({
-        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0], react: (id, emoji) => c.react(id, "user", emoji),
+        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
         text: partyNoteText(lang),
         deliver: c.deliver,
         onError: async (error) => {
@@ -117,14 +112,13 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
-    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [], style: ["days", "limit", "direct"],
-    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
+    migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], style: ["days", "limit", "direct"],
+    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
   if (sub === "cover" && rest.length === 1) return cover(rest[0]!, flag("for"), flag("reply-to"), flag("external"));
   if (sub === "hook") return hook(rest, L, env);
-  if (sub === "config") return config(rest, L, partyMessages(lang), env);
   if (process.platform === "win32" && sub==="migrate") {
     if(rest.length)throw Error(L.usage);
     // Pre-split Windows builds had no OCS Lark login service. Both CLIs
@@ -281,19 +275,6 @@ export function larkAutostartPlan(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
   return home === undefined ? platformAutostartPlan("lark", env, platform) : platformAutostartPlan("lark", env, platform, home);
 }
 
-/** `shikigami lark config reaction [<emoji_type>|default]`: the reaction put on a message once its agent has it (#138). */
-function config(rest: string[], L: ReturnType<typeof larkMessages>, P: ReturnType<typeof partyMessages>, env: NodeJS.ProcessEnv): void {
-  if (rest[0] !== "reaction" || rest.length > 2) throw new Error(L.usage);
-  const value = rest[1];
-  if (value === undefined) {
-    const state = readState(env);
-    console.log(L.reactionShow(handoffReaction(state), state.reaction === undefined));
-    return;
-  }
-  if (value !== "default") checkReaction(value, { ...L, ...P });
-  updateState(env, (state) => { if (value === "default") delete state.reaction; else state.reaction = value; });
-  console.log(L.reactionSet(value === "default" ? DEFAULT_HANDOFF_REACTION : value));
-}
 
 
 /** Start the Lark poller unless one is running; returns its pid (null = not confirmed). */
