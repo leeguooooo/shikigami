@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
+import { fresh, pausedChats, perform, type Act, type Panel, type Paused } from "../src/platforms/lark/oncall-controls.ts";
+import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
+import { screen } from "../src/platforms/lark/oncall-screen.ts";
+import { Desk } from "../src/platforms/lark/oncall.ts";
+import { control, held } from "../src/platforms/lark/routing.ts";
+import { readState, updateState } from "../src/wake.ts";
+import { autoCleanupTempDirs, tempDir } from "./tmp";
+autoCleanupTempDirs();
+
+const lin: Target = { chat: "oc_lin", scope: "person", peer: "ou_lin", name: "小林", since: 1 };
+const plan: Plan = { owner: "ou_me", epoch: "one", allSince: 0, targets: { oc_lin: lin }, excluded: [] };
+const before = process.env.OCS_HOME;
+let desk: Desk;
+beforeEach(() => {
+  process.env.OCS_HOME = tempDir("oncall-controls-ocs-");
+  const api = new OncallApi("ou_me");
+  api.identity = () => "ou_me";
+  desk = new Desk(api, tempDir("oncall-controls-"));
+  desk.activeService = true;
+  desk.set("plan", plan);
+  updateState(process.env, (s) => { (s as unknown as { party: object }).party = { members: [{ chat: "oc_g", owner: "claude-a", title: "联调群" }] }; });
+});
+afterEach(() => { desk.db.close(); if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
+
+let panel: Panel | undefined;
+/** Press the button with this label, the n-th from the top. */
+async function press(label: string, n = 0) {
+  const view = show();
+  const lines = view.text.split("\n");
+  const found = view.buttons.filter((b) => {
+    let width = 0, out = "";
+    for (const ch of lines[b.line]!) { width += Bun.stringWidth(ch); if (width >= b.from && width <= b.to) out += ch; }
+    return out === "[" + label + "]";
+  })[n];
+  if (found?.target.kind !== "act") throw Error("no button " + label + "\n" + view.text);
+  panel = await perform(desk, found.target.act, panel);
+}
+const show = () => screen(desk.status(), "zh", {
+  icon: () => "🟢", pane: () => undefined, names: new Map(), panel, paused: desk.get<Paused | null>("paused"), held: pausedChats(desk),
+  target: (chat) => desk.plan().exceptions?.[chat] ?? desk.plan().targets[chat],
+});
+
+test("covering everything asks first; turning it off goes back to the chats chosen before", async () => {
+  panel = undefined;
+  await press("开全局接管");
+  expect(desk.plan().allSince).toBe(0);
+  expect(show().text).toContain("接管「整个飞书」？");
+  await press("取消");
+  expect(panel).toBeUndefined();
+  await press("开全局接管");
+  await press("确认");
+  expect(desk.plan().allSince).toBeGreaterThan(0);
+  await press("关全局接管");
+  expect(desk.plan().allSince).toBe(0);
+  expect(Object.keys(desk.plan().targets)).toEqual(["oc_lin"]);
+  expect(desk.plan().targets.oc_lin!.since).toBeGreaterThan(1); // nothing from before is answered
+});
+
+test("a stale or foreign confirmation changes nothing", async () => {
+  const all: Act = { do: "all" };
+  await expect(perform(desk, all, undefined)).rejects.toThrow("Expired");
+  const ask = (await perform(desk, { do: "ask", name: "", then: all }, undefined, 1_000))!;
+  expect(fresh(ask, 1_000 + 121_000)).toBeUndefined();
+  await expect(perform(desk, all, ask, 1_000 + 121_000)).rejects.toThrow("Expired");
+  await expect(perform(desk, { do: "start", target: { ...lin, chat: "oc_new" } }, ask, 1_000)).rejects.toThrow("Expired");
+  desk.applySelection(desk.plan(), "stop", lin);
+  await expect(perform(desk, all, ask, 1_000)).rejects.toThrow("Expired");
+  expect(desk.plan().allSince).toBe(0);
+});
+
+test("pausing everything stops chats and followed groups, resuming brings the same ones back", async () => {
+  panel = undefined;
+  await press("全部暂停");
+  expect(desk.plan()).toMatchObject({ allSince: 0, targets: {}, excluded: ["oc_g"] });
+  expect(held(readState(), "oc_g", "ou_me")).toBeTrue();
+  const text = show().text;
+  expect(text).toContain("已全部暂停");
+  expect(text).toContain("小林");
+  expect(text).toContain("🟡 联调群");
+  expect(text).not.toContain("[全部暂停]");
+  await press("恢复接管");
+  expect(Object.keys(desk.plan().targets)).toEqual(["oc_lin"]);
+  expect(desk.plan().excluded).toEqual([]);
+  expect(held(readState(), "oc_g", "ou_me")).toBeFalse();
+  expect(show().text).not.toContain("已全部暂停");
+});
+
+test("one chat or one group can be paused and resumed", async () => {
+  panel = undefined;
+  await press("暂停", 0);
+  expect(desk.plan().targets).toEqual({});
+  await press("恢复", 0);
+  expect(desk.plan().targets.oc_lin).toMatchObject({ peer: "ou_lin", scope: "person" });
+  await press("暂停", 1);
+  expect(held(readState(), "oc_g", "ou_me")).toBeTrue();
+  expect(show().text.match(/联调群/g)).toHaveLength(1); // not listed a second time as handed back
+  updateState(process.env, (s) => { control(s)!.held.push("oc_g"); });
+  await press("恢复", 0);
+  expect(held(readState(), "oc_g", "ou_me")).toBeFalse();
+  expect(desk.plan().targets.oc_g).toBeUndefined();
+});
+
+test("paused and turned off look different, and only a pause offers to resume", async () => {
+  panel = undefined;
+  await press("暂停", 0);
+  expect(show().text).toMatch(/🟡 已暂停\n  小林 .*\[恢复\]  \[关闭\]/);
+  expect(show().text).not.toContain("⚪ 已关闭");
+  await press("关闭", 1);
+  expect(show().text).toMatch(/⚪ 已关闭\n  小林 .*\[接管\]/);
+  expect(show().text).not.toContain("🟡 已暂停\n");
+  await press("接管");
+  expect(desk.plan().targets.oc_lin).toBeDefined();
+  expect(show().text).not.toContain("已关闭");
+  // The user spoke there: neither.
+  desk.set("room:oc_lin", { target: lin, since: 1, own: [], turns: 0, status: "handoff", at: 1 });
+  expect(show().text).toMatch(/你已接手\n  小林/);
+});
+
+test("turning a followed group off asks, then stops following it", async () => {
+  panel = undefined;
+  const left: string[] = [];
+  desk.party = { members: () => [], transfer: () => false, leave: (chat, owner) => { left.push(chat + " " + owner); return true; } };
+  await press("关闭", 1);
+  expect(left).toEqual([]);
+  expect(show().text).toContain("不再跟进「联调群」？");
+  await press("确认");
+  expect(left).toEqual(["oc_g claude-a"]);
+});
+
+test("choosing a person pages through recent chats, asks, then covers only that one", async () => {
+  panel = undefined;
+  desk.api.get = async () => ({ has_more: false, chats: [
+    { chat_id: "oc_lin", name: "小林", chat_status: "normal", chat_mode: "p2p", p2p_target_type: "user", p2p_target_id: "ou_lin" },
+    ...Array.from({ length: 10 }, (_, i) => ({ chat_id: "oc_" + i, name: "同事" + i, chat_status: "normal", chat_mode: "p2p", p2p_target_type: "user", p2p_target_id: "ou_" + i })),
+  ] });
+  await press("接管私聊");
+  expect(show().text).toContain("同事7");
+  expect(show().text).not.toContain("同事8");
+  await press("下一页");
+  await press("接管", 1);
+  expect(desk.plan().targets.oc_9).toBeUndefined();
+  expect(show().text).toContain("接管「同事9」？");
+  await press("确认");
+  expect(desk.plan().targets.oc_9).toMatchObject({ peer: "ou_9", scope: "person" });
+  expect(panel).toBeUndefined();
+});

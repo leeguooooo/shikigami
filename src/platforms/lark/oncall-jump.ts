@@ -3,13 +3,16 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CHAT_ID_RE } from "./chat.ts";
+import type { Act } from "./oncall-controls.ts";
 
 export type Target =
   /** The Rex pane of the session that follows a group. */
   | { kind: "pane"; block: string }
   /** The session for a covered chat; opened when there is none. */
   | { kind: "session"; chat: string; name: string }
-  | { kind: "chat"; chat: string };
+  | { kind: "chat"; chat: string }
+  /** A switch on the tab itself. */
+  | { kind: "act"; act: Act };
 export interface Button { line: number; from: number; to: number; target: Target }
 /** Runs a command; null when it failed. */
 export type Exec = (...command: string[]) => Promise<string | null>;
@@ -59,7 +62,7 @@ async function show(block: string, run: Exec): Promise<Outcome> {
   return (await run("rex", "do", "session.select", "session_id=" + found.session_id, "window_id=" + found.block.window_id)) === null ? "blocked" : "ok";
 }
 
-export async function jump(target: Target, session: (chat: string, name: string) => Promise<string | null>, run: Exec = exec): Promise<Outcome> {
+export async function jump(target: Exclude<Target, { kind: "act" }>, session: (chat: string, name: string) => Promise<string | null>, run: Exec = exec): Promise<Outcome> {
   if (target.kind === "chat") {
     if (!CHAT_ID_RE.test(target.chat)) return "gone";
     const link = chatLink(target.chat);

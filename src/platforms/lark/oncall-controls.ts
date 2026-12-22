@@ -1,0 +1,107 @@
+// What the switches on the on-call tab do. Anything that starts automatic replies in a new place asks first.
+import type { Desk } from "./oncall.ts";
+import { candidates } from "./oncall-menu.ts";
+import type { Plan, Target } from "./oncall-policy.ts";
+import { binding } from "./routing.ts";
+import { readState } from "../../wake.ts";
+
+const PANEL_MS = 2 * 60_000;
+const ROWS = 8;
+
+export type Act =
+  | { do: "all" | "unall" | "pause" | "resume" | "close" | "more" }
+  /** A pause is remembered and offered for resuming; off means not covered any more, also under "all". */
+  | { do: "start" | "hold" | "off"; target: Target }
+  /** A group that a session follows. */
+  | { do: "mute" | "unmute"; chat: string; name: string }
+  /** Stop following it for good. The user stays in the group and the session stays open. */
+  | { do: "leave"; chat: string; name: string; owner: string }
+  | { do: "pick"; scope: "person" | "group" }
+  /** `name` empty: everything. */
+  | { do: "ask"; name: string; then: Act };
+export type Panel =
+  | { kind: "ask"; name: string; then: Act; epoch: string; at: number }
+  | { kind: "pick"; scope: "person" | "group"; items: Target[]; token?: string; at: number };
+/** What "pause everything" stopped. */
+export type Paused = { all: boolean; targets: Record<string, Target>; groups: { chat: string; name: string }[] };
+
+export const shownItems = (p: Extract<Panel, { kind: "pick" }>): Target[] => p.items.slice(0, ROWS);
+export const fresh = (p: Panel | undefined, now = Date.now()): Panel | undefined => (p !== undefined && now - p.at < PANEL_MS ? p : undefined);
+
+const since = (targets: Record<string, Target>, at: number) => Object.fromEntries(Object.entries(targets).map(([k, t]) => [k, { ...t, since: at }]));
+
+/** The next panel; undefined closes it. Throws when nothing was changed. */
+export async function perform(desk: Desk, act: Act, panel: Panel | undefined, now = Date.now()): Promise<Panel | undefined> {
+  const p = desk.plan();
+  const held = (chat: string, on: boolean) => {
+    const others = pausedChats(desk).filter((c) => c !== chat);
+    desk.set("held-chats", on ? [...others, chat] : others);
+  };
+  switch (act.do) {
+    case "ask": return { kind: "ask", name: act.name, then: act.then, epoch: p.epoch, at: now };
+    case "close": return undefined;
+    case "pick": return { kind: "pick", scope: act.scope, ...(await page(desk, act.scope)), at: now };
+    case "more": {
+      if (panel?.kind !== "pick") return undefined;
+      const rest = panel.items.slice(ROWS);
+      return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token)), at: now };
+    }
+    case "all":
+    case "start":
+      // Only the question that is on the screen may start replies, and only while nothing else changed.
+      if (act.do !== "start" || !known(p, act.target)) {
+        if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
+      }
+      if (act.do === "start") { desk.applySelection(p, "start", { ...act.target, since: now }); held(act.target.chat, false); return undefined; }
+      if (!p.allSince) desk.set("selected", p.targets);
+      desk.replan(() => ({ allSince: now, targets: {} }), "start");
+      return undefined;
+    case "unall": {
+      const before = desk.get<Record<string, Target> | null>("selected") ?? {};
+      desk.replan((q) => ({ allSince: 0, targets: since(Object.fromEntries(Object.entries(before).filter(([c]) => !q.excluded.includes(c))), now) }), "stop");
+      desk.set("selected", null);
+      return undefined;
+    }
+    case "hold":
+    case "off": desk.applySelection(p, "stop", act.target); held(act.target.chat, act.do === "hold"); return undefined;
+    case "leave":
+      if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined || !desk.party?.leave(act.chat, act.owner)) throw Error("Expired");
+      if (p.excluded.includes(act.chat)) desk.mute(act.chat, act.name, false);
+      return undefined;
+    case "mute": desk.mute(act.chat, act.name, true); return undefined;
+    case "unmute": desk.mute(act.chat, act.name, false); return undefined;
+    case "pause": {
+      const groups = desk.status().coverage.separate.filter((x) => x.party && x.priority !== "manual").map((x) => ({ chat: x.chat, name: x.name || x.chat }));
+      desk.set("paused", { all: p.allSince > 0, targets: p.targets, groups } satisfies Paused);
+      desk.replan((q) => ({
+        allSince: 0, targets: {}, excluded: [...new Set([...q.excluded, ...groups.map((g) => g.chat)])],
+        exceptions: { ...q.exceptions, ...Object.fromEntries(groups.map((g) => [g.chat, { ...g, scope: "group" as const, since: now }])) },
+      }), "stop");
+      return undefined;
+    }
+    case "resume": {
+      const old = desk.get<Paused | null>("paused");
+      if (!old) return undefined;
+      const back = new Set(old.groups.map((g) => g.chat));
+      desk.replan((q) => {
+        const exceptions = { ...q.exceptions };
+        for (const chat of back) delete exceptions[chat];
+        const all = old.all || q.allSince > 0;
+        return { allSince: all ? now : 0, targets: since({ ...old.targets, ...q.targets }, now), excluded: q.excluded.filter((c) => !back.has(c)), exceptions };
+      }, "start");
+      desk.set("paused", null);
+      return undefined;
+    }
+  }
+}
+
+/** Chats paused one by one; the other excluded ones are off. */
+export const pausedChats = (desk: Desk): string[] => desk.get<string[]>("held-chats") ?? [];
+
+/** Covered before, by the user's own choice: going on needs no question. */
+const known = (p: Plan, t: Target): boolean => p.exceptions?.[t.chat] !== undefined || p.targets[t.chat] !== undefined;
+
+async function page(desk: Desk, scope: "person" | "group", token?: string): Promise<{ items: Target[]; token?: string }> {
+  const p = desk.plan(), found = await candidates(desk, scope, token), wake = readState();
+  return { token: found.token, items: found.items.filter((t) => p.targets[t.chat] === undefined && binding(wake, t.chat) === undefined) };
+}

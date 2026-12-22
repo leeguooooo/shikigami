@@ -5,14 +5,16 @@ import { safe } from "./oncall-menu.ts";
 import { nameRexTab } from "../../rex.ts";
 import { readTabs, tabIcon } from "./tabs.ts";
 import { openHandovers, sessionFor } from "./oncall-session.ts";
+import { fresh, pausedChats, perform, shownItems, type Act, type Panel, type Paused } from "./oncall-controls.ts";
+import type { Target as Chat } from "./oncall-policy.ts";
 import { clicks, exec, hit, jump, type Button, type Outcome, type Target } from "./oncall-jump.ts";
 
 const words = {
-  zh: { title: "式神值班", ok: "运行正常", since: "启动于", followed: "已有会话接管的群", hint: "点「会话」看 AI 的会话，点「飞书」打开聊天，你在聊天里一开口就由你接手。\n标签被关掉会自动重开。要接管或交还聊天，在飞书里给自己发「式神 帮助」。", session: "会话", lark: "飞书", gone: "打不开，会话可能已经关了。", blocked: "Rex 不让切换。请在 Rex 设置 > General > Client Info 打开 Remote Control。", legend: "🟢 接管中  🔴 已断开" },
-  en: { title: "Shikigami on call", ok: "Running", since: "since", followed: "Groups followed by a session", session: "Session", lark: "Lark", gone: "Could not open it. The session may be closed.", blocked: "Rex refused to switch. Turn on Remote Control in Rex Settings > General > Client Info.", hint: "Click Session to see the agent, or Lark to open the chat. Once you write there, the chat is yours.\nA closed tab opens again by itself. To hand over or take back chats, send yourself “Shikigami help” in Lark.", legend: "🟢 following  🔴 cut off" },
-  ja: { title: "式神 当番", ok: "正常に動作中", since: "開始", followed: "セッションが担当するグループ", session: "セッション", lark: "Lark", gone: "開けません。セッションが終了した可能性があります。", blocked: "Rex が切り替えを拒否しました。Rex の設定 > General > Client Info で Remote Control をオンにしてください。", hint: "「セッション」で AI の画面、「Lark」でチャットを開きます。チャットに書き込むと本人の対応に戻ります。\nタブを閉じても自動で開き直します。対応を任せる、戻すときは Lark で自分宛に「Shikigami ヘルプ」と送ってください。", legend: "🟢 担当中  🔴 切断" },
-  es: { title: "Shikigami de guardia", ok: "En marcha", since: "desde", followed: "Grupos que sigue una sesión", session: "Sesión", lark: "Lark", gone: "No se pudo abrir. Puede que la sesión esté cerrada.", blocked: "Rex no permitió cambiar. Activa Remote Control en Rex, Settings > General > Client Info.", hint: "Pulsa Sesión para ver el agente o Lark para abrir el chat. Si escribes allí, el chat vuelve a ti.\nSi se cierra la pestaña, se vuelve a abrir sola. Para ceder o retomar chats, envíate «Shikigami ayuda» en Lark.", legend: "🟢 siguiendo  🔴 desconectada" },
-} satisfies Record<Locale, unknown>;
+  zh: { off: "关闭", held: "🟡 已暂停", closed: "⚪ 已关闭", drop: (n: string) => "不再跟进「" + n + "」？你仍在群里，会话也不会关。", all: "开全局接管", unall: "关全局接管", pause: "全部暂停", resume: "恢复接管", stop: "暂停", start: "恢复", cover: "接管", person: "接管私聊", group: "接管群", yes: "确认", no: "取消", more: "下一页", close: "收起", paused: "🟡 已全部暂停，恢复后会接着管", everything: "整个飞书", ask: (n: string) => "接管「" + n + "」？确认后，新消息会用你的账号自动回复。", none: "没有可选的聊天", failed: "没有改动，请再点一次。", working: "处理中…", title: "式神值班", ok: "运行正常", since: "启动于", followed: "已有会话接管的群", hint: "点「会话」看 AI 的会话，点「飞书」打开聊天，你在聊天里一开口就由你接手。\n暂停期间的消息不补回。不在电脑前时，在飞书里给自己发「式神」也能操作。标签被关掉会自动重开。", session: "会话", lark: "飞书", gone: "打不开，会话可能已经关了。", blocked: "Rex 不让切换。请在 Rex 设置 > General > Client Info 打开 Remote Control。", legend: "🟢 接管中  🟡 已暂停  🔴 已断开" },
+  en: { off: "Turn off", held: "🟡 Paused", closed: "⚪ Turned off", drop: (n: string) => "Stop following " + n + "? You stay in the group and the session stays open.", all: "Cover all", unall: "Stop covering all", pause: "Pause everything", resume: "Resume", stop: "Pause", start: "Resume", cover: "Cover", person: "Cover a person", group: "Cover a group", yes: "Confirm", no: "Cancel", more: "Next", close: "Close", paused: "🟡 Everything is paused. Resume continues with", everything: "all of Lark", ask: (n: string) => "Cover " + n + "? New messages will be answered automatically from your account.", none: "No chats to choose from", failed: "Nothing changed. Try again.", working: "Working…", title: "Shikigami on call", ok: "Running", since: "since", followed: "Groups followed by a session", session: "Session", lark: "Lark", gone: "Could not open it. The session may be closed.", blocked: "Rex refused to switch. Turn on Remote Control in Rex Settings > General > Client Info.", hint: "Click Session to see the agent, or Lark to open the chat. Once you write there, the chat is yours.\nMessages that arrive during a pause are not answered later. Away from the Mac, send yourself “Shikigami” in Lark. A closed tab opens again by itself.", legend: "🟢 following  🟡 paused  🔴 cut off" },
+  ja: { off: "終了", held: "🟡 一時停止中", closed: "⚪ 終了済み", drop: (n: string) => "「" + n + "」の担当を終了しますか？グループには残り、セッションも閉じません。", all: "すべて対応", unall: "全体対応を解除", pause: "すべて一時停止", resume: "再開", stop: "一時停止", start: "再開", cover: "対応", person: "個人を追加", group: "グループを追加", yes: "確認", no: "キャンセル", more: "次へ", close: "閉じる", paused: "🟡 すべて一時停止中。再開後に続ける対象", everything: "Lark 全体", ask: (n: string) => "「" + n + "」に対応しますか？新着メッセージに本人のアカウントで自動返信します。", none: "選べるチャットがありません", failed: "変更されていません。もう一度お試しください。", working: "処理中…", title: "式神 当番", ok: "正常に動作中", since: "開始", followed: "セッションが担当するグループ", session: "セッション", lark: "Lark", gone: "開けません。セッションが終了した可能性があります。", blocked: "Rex が切り替えを拒否しました。Rex の設定 > General > Client Info で Remote Control をオンにしてください。", hint: "「セッション」で AI の画面、「Lark」でチャットを開きます。チャットに書き込むと本人の対応に戻ります。\n一時停止中のメッセージには後から返信しません。外出先では Lark で自分宛に「Shikigami」と送ってください。タブを閉じても自動で開き直します。", legend: "🟢 担当中  🟡 一時停止  🔴 切断" },
+  es: { off: "Desactivar", held: "🟡 En pausa", closed: "⚪ Desactivados", drop: (n: string) => "¿Dejar de seguir " + n + "? Sigues en el grupo y la sesión no se cierra.", all: "Cubrir todo", unall: "Dejar de cubrir todo", pause: "Pausar todo", resume: "Reanudar", stop: "Pausar", start: "Reanudar", cover: "Cubrir", person: "Cubrir a una persona", group: "Cubrir un grupo", yes: "Confirmar", no: "Cancelar", more: "Siguiente", close: "Cerrar", paused: "🟡 Todo en pausa. Al reanudar sigue con", everything: "todo Lark", ask: (n: string) => "¿Cubrir " + n + "? Los mensajes nuevos se responderán desde tu cuenta.", none: "No hay chats para elegir", failed: "Sin cambios. Inténtalo de nuevo.", working: "Un momento…", title: "Shikigami de guardia", ok: "En marcha", since: "desde", followed: "Grupos que sigue una sesión", session: "Sesión", lark: "Lark", gone: "No se pudo abrir. Puede que la sesión esté cerrada.", blocked: "Rex no permitió cambiar. Activa Remote Control en Rex, Settings > General > Client Info.", hint: "Pulsa Sesión para ver el agente o Lark para abrir el chat. Si escribes allí, el chat vuelve a ti.\nLos mensajes recibidos durante una pausa no se responden después. Fuera del Mac, envíate «Shikigami» en Lark. Si se cierra la pestaña, se vuelve a abrir sola.", legend: "🟢 siguiendo  🟡 en pausa  🔴 desconectada" },
+} satisfies Record<Locale, Record<string, string | ((n: string) => string)>>;
 
 type Status = ReturnType<Desk["status"]>;
 const shown = ["delivered", "sending", "drafting", "silent", "review", "handoff"] as const;
@@ -22,45 +24,81 @@ export interface Links {
   icon: (owner: string) => string | undefined;
   pane: (owner: string) => string | undefined;
   names: Map<string, string>;
+  /** Who a chat is with, needed to cover it again. */
+  target?: (chat: string) => Chat | undefined;
+  paused?: Paused | null;
+  /** Chats paused one by one. */
+  held?: string[];
+  panel?: Panel;
 }
 
 export function screen(s: Status, lang: Locale, links: Links): { text: string; buttons: Button[] } {
   const w = words[lang], c = copy[lang], { names } = links;
   const time = (at: number) => new Date(at).toLocaleString(lang, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
   const lines: string[] = [], buttons: Button[] = [];
-  const list = (title: string, rows: { text: string; to?: [string, Target | undefined][] }[]) => {
+  type To = [string, Target | undefined][];
+  const put = (start: string, to: To = []) => {
+    let text = start;
+    for (const [label, target] of to) {
+      if (target === undefined) continue;
+      const gap = text === "" ? "" : "  ";
+      const from = Bun.stringWidth(text + gap) + 1;
+      text += gap + "[" + label + "]";
+      buttons.push({ line: lines.length, from, to: Bun.stringWidth(text), target });
+    }
+    lines.push(text);
+  };
+  const list = (title: string, rows: { text: string; to?: To }[]) => {
     if (rows.length === 0) return;
     lines.push("", title);
-    for (const row of rows) {
-      let text = "  " + row.text;
-      for (const [label, target] of row.to ?? []) {
-        if (target === undefined) continue;
-        const from = Bun.stringWidth(text) + 3;
-        text += "  [" + label + "]";
-        buttons.push({ line: lines.length, from, to: Bun.stringWidth(text), target });
-      }
-      lines.push(text);
-    }
+    for (const row of rows) put("  " + row.text, row.to);
   };
-  const covered = (x: { chat: string; name: string }) => {
-    const name = safe(names.get(x.chat) ?? x.name);
-    return { text: name, to: [[w.session, { kind: "session", chat: x.chat, name }], [w.lark, { kind: "chat", chat: x.chat }]] as [string, Target | undefined][] };
+  const act = (a: Act): Target => ({ kind: "act", act: a });
+  const covered = (on: boolean, off = true) => (x: { chat: string; name: string }) => {
+    const name = safe(names.get(x.chat) ?? x.name), target = links.target?.(x.chat);
+    const toggle = target === undefined ? undefined : act({ do: on ? "hold" : "start", target });
+    const close = target === undefined || !off ? undefined : act({ do: "off", target });
+    return { text: name, to: [[w.session, { kind: "session", chat: x.chat, name }], [w.lark, { kind: "chat", chat: x.chat }], [on ? w.stop : off ? w.start : w.cover, toggle], [w.off, close]] as To };
   };
   const v = s.coverage;
   const events = (s.events as { at: number; chat: string; state: string }[]).filter((e) => (shown as readonly string[]).includes(e.state));
   lines.push(
     w.title,
     (s.error ? "🔴 " + c.error + ": " + safe(String(s.error)) : "🟢 " + w.ok) + (typeof s.started === "number" ? " · " + w.since + " " + time(s.started) : ""),
-    c[v.mode as "all" | "selected" | "standby"],
+    (v.mode === "standby" ? (links.paused ? "🟡 " : "⚪ ") : "🟢 ") + c[v.mode as "all" | "selected" | "standby"],
   );
-  list(c.person, v.people.map(covered));
-  list(c.group, v.groups.map(covered));
-  list(w.followed + "   " + w.legend, v.separate.filter((x) => x.party).map((x) => {
-    const block = links.pane(x.owner ?? "");
-    return { text: (links.icon(x.owner ?? "") ?? "·") + " " + safe(x.name || x.chat), to: [[w.session, block === undefined ? undefined : { kind: "pane", block }], [w.lark, { kind: "chat", chat: x.chat }]] };
+  const all: Act = { do: "all" }, party = v.separate.filter((x) => x.party), { paused, panel } = links;
+  put("", [
+    [w.resume, paused ? act({ do: "resume" }) : undefined],
+    v.mode === "all" ? [w.unall, act({ do: "unall" })] : [w.all, act({ do: "ask", name: "", then: all })],
+    [w.pause, !paused && (v.mode !== "standby" || party.some((x) => x.priority !== "manual")) ? act({ do: "pause" }) : undefined],
+    [w.person, act({ do: "pick", scope: "person" })],
+    [w.group, act({ do: "pick", scope: "group" })],
+  ]);
+  if (panel?.kind === "ask") {
+    lines.push("", (panel.then.do === "leave" ? w.drop : w.ask)(panel.name === "" ? w.everything : safe(panel.name)));
+    put("  ", [[w.yes, act(panel.then)], [w.no, act({ do: "close" })]]);
+  } else if (panel?.kind === "pick") {
+    lines.push("", panel.scope === "person" ? c.person : c.group);
+    if (panel.items.length === 0) lines.push("  " + w.none);
+    for (const t of shownItems(panel)) put("  " + safe(t.name), [[w.cover, act({ do: "ask", name: t.name, then: { do: "start", target: t } })]]);
+    put("  ", [[w.more, panel.items.length > shownItems(panel).length || panel.token !== undefined ? act({ do: "more" }) : undefined], [w.close, act({ do: "close" })]]);
+  }
+  if (paused) list(w.paused, [...(paused.all ? [w.everything] : []), ...Object.values(paused.targets).map((t) => t.name), ...paused.groups.map((g) => names.get(g.chat) ?? g.name)].map((n) => ({ text: safe(n) })));
+  list(c.person, v.people.map(covered(true)));
+  list(c.group, v.groups.map(covered(true)));
+  list(w.followed + "   " + w.legend, party.map((x) => {
+    const block = links.pane(x.owner ?? ""), off = x.priority === "manual", name = safe(x.name || x.chat);
+    return { text: (off ? "🟡" : links.icon(x.owner ?? "") ?? "·") + " " + name, to: [[w.session, block === undefined ? undefined : { kind: "pane", block }], [w.lark, { kind: "chat", chat: x.chat }], [off ? w.start : w.stop, act({ do: off ? "unmute" : "mute", chat: x.chat, name })], [w.off, act({ do: "ask", name, then: { do: "leave", chat: x.chat, name, owner: x.owner ?? "" } })]] };
   }));
-  list(c.manual, v.manual.map(covered));
-  list(c.review, s.held.filter((h) => h.state === "review").map(covered));
+  // Three different reasons for "not covered now": paused, turned off, or the user spoke there.
+  const spoke = new Set(s.held.filter((h) => h.state === "handoff").map((h) => h.chat));
+  const rest = v.manual.filter((x) => !party.some((y) => y.chat === x.chat));
+  const pausedNow = rest.filter((x) => links.held?.includes(x.chat));
+  list(w.held, pausedNow.map(covered(false)));
+  list(c.manual, rest.filter((x) => spoke.has(x.chat) && !pausedNow.includes(x)).map(covered(false)));
+  list(w.closed, rest.filter((x) => !spoke.has(x.chat) && !pausedNow.includes(x)).map(covered(false, false)));
+  list(c.review, s.held.filter((h) => h.state === "review").map(covered(false)));
   list(c.recent, events.slice(0, 8).map((e) => ({ text: time(e.at) + "  " + (e.state === "handoff" ? c.manual : c[e.state as "delivered"]) + "  " + safe(names.get(e.chat) ?? "") })));
   lines.push("", ...w.hint.split("\n"));
   return { text: lines.join("\n"), buttons };
@@ -70,6 +108,7 @@ export function screen(s: Status, lang: Locale, links: Links): { text: string; b
 export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): void {
   if (!process.stdout.isTTY) return;
   let before = "", looked = 0, notice = "", lang: Locale = "en";
+  let panel: Panel | undefined;
   let now: ReturnType<typeof screen> = { text: "", buttons: [] };
   const names = new Map<string, string>();
   const paint = () => {
@@ -100,7 +139,9 @@ export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): vo
       for (const r of desk.rooms()) names.set(r.target.chat, r.target.name);
       for (const x of s.coverage.separate) x.name ||= names.get(x.chat) ?? "";
       const tabs = readTabs(env);
-      now = screen(s, lang, { icon: (owner) => tabIcon(tabs[owner]), pane: (owner) => tabs[owner]?.block, names });
+      now = screen(s, lang, { icon: (owner) => tabIcon(tabs[owner]), pane: (owner) => tabs[owner]?.block, names,
+        target: (chat) => { const p = desk.plan(); return p.exceptions?.[chat] ?? p.targets[chat] ?? desk.rooms().find((r) => r.target.chat === chat)?.target; },
+        paused: desk.get<Paused | null>("paused"), held: pausedChats(desk), panel: (panel = fresh(panel)) });
       paint();
     } catch { /* the service matters, not its screen */ }
   };
@@ -109,14 +150,21 @@ export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): vo
     process.stdin.setRawMode(true);
     process.stdout.write("\x1b[?1000h\x1b[?1006h");
     process.on("exit", () => process.stdout.write("\x1b[?1000l\x1b[?1006l\x1b[?25h"));
-    let busy = false;
+    let busy = false, done = 0;
     process.stdin.on("data", (chunk: Buffer) => {
       const input = chunk.toString("utf8");
       if (input.includes("\x03")) process.kill(process.pid, "SIGINT"); // raw mode swallows Ctrl-C
       const at = clicks(input).at(-1);
       const target = at && hit(before, now.buttons, at, process.stdout.columns || 80, process.stdout.rows || 24);
-      if (target === undefined || busy) return;
+      // The screen has just moved: the second half of a double click must not hit another button.
+      if (target === undefined || busy || Date.now() - done < 500) return;
       busy = true;
+      if (target.kind === "act") {
+        say(words[lang].working);
+        void perform(desk, target.act, panel).then((next) => { panel = next; notice = ""; }, () => { panel = undefined; notice = words[lang].failed; })
+          .then(draw).finally(() => { busy = false; done = Date.now(); });
+        return;
+      }
       void jump(target, (chat, name) => sessionFor(desk, chat, name, exec)).catch((): Outcome => "gone").then((r) => { busy = false; say(r === "ok" ? "" : words[lang][r]); });
     });
   }

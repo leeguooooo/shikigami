@@ -290,6 +290,57 @@ export class Desk {
     if (this.activeService) publish(process.env, next, this.get("drill"));
     return this.status();
   }
+  /** Replace the whole selection at once. Every covered chat starts from now; nothing older is answered. */
+  replan(change: (p: Plan) => Partial<Plan>, event: string) {
+    const p = this.plan();
+    if (this.api.identity() !== p.owner) throw Error("Lark account changed");
+    const next: Plan = { ...p, ...change(p), epoch: randomUUID() };
+    this.db
+      .transaction(() => {
+        if (this.plan().epoch !== p.epoch) throw Error("Plan changed");
+        for (const r of this.rooms())
+          if (r.run) this.set("cancel:" + r.run, true);
+        this.db.exec(
+          "delete from local where k like 'room:%' or k like 'alert:%' or k like 'open:%'",
+        );
+        this.set("plan", next);
+        this.set("search", next.allSince);
+        this.event("*", event);
+      })
+      .immediate();
+    if (this.activeService) publish(process.env, next, this.get("drill"));
+  }
+  /** Pause or resume a group that a session follows. The session stays; it is not woken and cannot send. */
+  mute(chat: string, name: string, on: boolean) {
+    const p = this.plan();
+    if (on)
+      return this.applySelection(p, "stop", {
+        chat,
+        name,
+        scope: "group",
+        since: now(),
+      });
+    const exceptions = { ...p.exceptions };
+    delete exceptions[chat];
+    const next: Plan = {
+      ...p,
+      epoch: randomUUID(),
+      excluded: p.excluded.filter((c) => c !== chat),
+      exceptions,
+    };
+    this.db
+      .transaction(() => {
+        if (this.plan().epoch !== p.epoch) throw Error("Plan changed");
+        this.set("plan", next);
+        this.event(chat, "start");
+      })
+      .immediate();
+    if (this.activeService) publish(process.env, next, this.get("drill"));
+    updateState(process.env, (s) => {
+      const c = control(s);
+      if (c) c.held = c.held.filter((x) => x !== chat);
+    });
+  }
   rooms() {
     return this.db
       .query("select v from local where k like 'room:%' and v!='null'")

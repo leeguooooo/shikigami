@@ -145,6 +145,7 @@ The tab of a session that follows a [Party group](party.md) also shows its state
 | Mark | Meaning |
 | --- | --- |
 | 🟢 | Follows a group. |
+| 🟡 | Paused. |
 | 🔴 | Cut off: for about three minutes the session has not been running, or Lark has refused to let us read the group. |
 | ⚪ | No longer follows a group, because it was handed over or left. |
 
