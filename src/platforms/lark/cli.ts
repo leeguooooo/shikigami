@@ -118,7 +118,14 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   if (sub === "cover" && rest.length === 1) return cover(rest[0]!, flag("for"), flag("reply-to"), flag("external"));
   if (sub === "hook") return hook(rest, L, env);
   if (sub === "config") return config(rest, L, partyMessages(lang), env);
-  if (process.platform === "win32" && !["list", "status", "unwatch"].includes(sub)) throw new Error(L.windows);
+  if (process.platform === "win32" && sub==="migrate") {
+    if(rest.length)throw Error(L.usage);
+    // Pre-split Windows builds had no OCS Lark login service. Both CLIs
+    // use OCS_HOME/lark directly. Never rewrite cursors or adopt foreign PIDs.
+    const state=readState(env);
+    console.log(JSON.stringify({status:"shared-state",watches:state.watches.length,groups:party(state).members.length}));
+    return;
+  }
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,

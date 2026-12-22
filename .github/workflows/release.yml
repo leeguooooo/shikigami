@@ -138,8 +138,46 @@ jobs:
           path: shikigami-*.tar.gz*
           compression-level: 0
           if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun build --compile --minify --target=bun-windows-x64 src/cli.ts --outfile shikigami.exe
+      - run: bun build --compile test/fixtures/lark-native.ts --outfile lark-cli.exe
+      - name: Check native Windows state migration and CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:OCS_HOME = "$env:RUNNER_TEMP/ocs fixture"
+          $env:SHIKIGAMI_HOME = "$env:RUNNER_TEMP/shikigami fixture"
+          $env:SHIKIGAMI_NO_UPDATE_CHECK = '1'
+          Copy-Item -Recurse test/fixtures/legacy/ocs $env:OCS_HOME
+          if ((.\shikigami.exe --version) -ne "shikigami $($env:TAG.Substring(1))") { throw 'version mismatch' }
+          $state = .\shikigami.exe lark migrate --json | ConvertFrom-Json
+          if ($state.watches -ne 1) { throw 'watch lost' }
+          .\shikigami.exe lark party list --json
+          if ($LASTEXITCODE) { throw 'party list failed' }
+          $env:OCS_LARK_CLI = (Resolve-Path .\lark-cli.exe).Path
+          $read = .\shikigami.exe lark party read oc_chat0001
+          if ($LASTEXITCODE -or !($read -match 'native-read-ok')) { throw 'native read failed' }
+          .\shikigami.exe lark oncall status
+          if ($LASTEXITCODE) { throw 'status failed' }
+          $zip = 'shikigami-windows-x64.zip'
+          Compress-Archive -Path shikigami.exe -DestinationPath $zip
+          "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: shikigami-windows-x64.zip*
+          compression-level: 0
+          if-no-files-found: error
   release:
-    needs: build
+    needs: [build, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -157,8 +195,9 @@ jobs:
             test -s "$file"
             test "$(sha256sum "$file" | cut -d' ' -f1)" = "$(awk 'NR==1 {print $1}' "$file.sha256")"
           done
-          set -- shikigami-*.tar.gz*
-          test "$#" = 8
+          sha256sum -c shikigami-windows-x64.zip.sha256
+          set -- shikigami-*.tar.gz* shikigami-windows-x64.zip*
+          test "$#" = 10
           notes="docs/releases/$TAG.md"
           if [ -f "$notes" ]; then
             gh release create "$TAG" --verify-tag -R "$GITHUB_REPOSITORY" --notes-file "$notes" "$@"

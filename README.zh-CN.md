@@ -77,6 +77,12 @@ shikigami --version
 shikigami help
 ```
 
+Windows x64 用户在 PowerShell 中安装，完成后重新打开终端。
+
+```powershell
+irm https://raw.githubusercontent.com/leeguooooo/shikigami/main/install.ps1 | iex
+```
+
 Mac 上的[值班服务](docs/oncall.md)从 v0.4.0 起支持群代理掉线后由全局值班接手。配置好 OCS、Codex 和飞书 CLI 后，在可信的 Git 项目目录里运行 `shikigami lark oncall install`。给自己发「式神」打开菜单，选定范围后才开始代答。
 
 升级用 `shikigami upgrade`（`--check` 只查不改）。正在运行的 `shikigami serve` 会在没有任务运行时自动换成新版。0.2.0 之前的版本没有 `upgrade`，需要重跑一次上面的安装命令。想每天自动升级 shikigami 和你装的其他工具，用 [use 管理器](https://github.com/leeguooooo/plugins/blob/main/docs/use-manager.md) 的 `use auto enable`（默认关闭）。

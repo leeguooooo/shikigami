@@ -27,7 +27,7 @@ export class User implements TaskPlatform {
   constructor(public config: Config) {}
   check() {
     const config = this.config;
-    if (!isAbsolute(config.lark))
+    if (!isAbsolute(config.lark) || (process.platform==="win32"&&!/\.exe$/i.test(config.lark)))
       throw Error("Use absolute upstream lark-cli path");
     const fd = openSync(config.lark, "r"),
       head = Buffer.alloc(512);

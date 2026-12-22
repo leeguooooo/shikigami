@@ -10,7 +10,7 @@ import {
 import type { Target, Drill } from "./oncall-policy.ts";
 
 export class OncallApi {
-  bin = larkCliPath() || "lark-cli";
+  bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
   run = larkCliRunner(this.bin, process.env, 18000);
   identity(): string {
     const user = invoke(this.bin, ["auth", "status", "--json"]).identities

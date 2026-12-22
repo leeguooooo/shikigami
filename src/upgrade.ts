@@ -89,7 +89,9 @@ export async function cmdUpgrade(current: string, flags: { check: boolean; json:
   log(NAME + ": a running shikigami serve switches to the new version once no task is running");
   log(`${NAME} ${current} -> ${latestV}`);
   const local = env[INSTALLER_ENV];
-  const run = spawnSync("sh", local ? [local] : ["-c", 'curl -fsSL "$1" | sh', "sh", INSTALL_URL], {
+  const windows = process.platform === "win32" && !local;
+  const run = spawnSync(windows?"powershell.exe":"sh", windows ?
+    ["-NoProfile","-NonInteractive","-Command",`irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex`] : local ? [local] : ["-c", 'curl -fsSL "$1" | sh', "sh", INSTALL_URL], {
     stdio: ["ignore", "inherit", "inherit"],
     env: { ...env, SHIKIGAMI_VERSION: latest.tag, SHIKIGAMI_INSTALL_DIR: dirname(bin) },
   });

@@ -75,6 +75,12 @@ shikigami --version
 shikigami help
 ```
 
+Windows x64 (PowerShell). Reopen the terminal after installation.
+
+```powershell
+irm https://raw.githubusercontent.com/leeguooooo/shikigami/main/install.ps1 | iex
+```
+
 For [on-call coverage](docs/oncall.md) on macOS, use v0.4.0 or later for automatic group fallback. With OCS, Codex and Lark CLI ready, run `shikigami lark oncall install` from a trusted Git checkout. Send yourself `Shikigami` to open the menu. Coverage starts only when you select a scope.
 
 To upgrade, run `shikigami upgrade` (`--check` only looks). A running `shikigami serve` switches to the new binary once no task is running. Versions before 0.2.0 have no `upgrade`: rerun the install line once. For daily upgrades of shikigami and the other tools you installed, use the [use manager](https://github.com/leeguooooo/plugins/blob/main/docs/use-manager.md) (`use auto enable`, off by default).

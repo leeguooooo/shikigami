@@ -136,10 +136,16 @@ export const LARK_CHAT: ChatPlatform = {
 /** lark-cli path: $OCS_LARK_CLI, else PATH, else the usual install dirs (launchd gives a bare PATH). */
 export function larkCliPath(env: NodeJS.ProcessEnv = process.env): string | null {
   const explicit = env.OCS_LARK_CLI;
-  if (typeof explicit === "string" && explicit !== "") return existsSync(explicit) ? explicit : null;
+  if (typeof explicit === "string" && explicit !== "") return existsSync(explicit) && (process.platform !== "win32" || /\.exe$/i.test(explicit)) ? explicit : null;
   const dirs = [...(env.PATH ?? "").split(delimiter), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   for (const dir of dirs) {
     if (dir === "") continue;
+    if (process.platform === "win32") {
+      // The npm wrapper is a .cmd file. Invoke its native payload directly.
+      for (const path of [join(dir,"lark-cli.exe"),join(dir,"node_modules","@larksuite","cli","bin","lark-cli.exe")])
+        if (existsSync(path)) return path;
+      continue;
+    }
     const candidate = join(dir, "lark-cli");
     if (existsSync(candidate)) return candidate;
   }
@@ -155,6 +161,7 @@ export function larkChildEnv(bin: string, env: NodeJS.ProcessEnv): NodeJS.Proces
 export function larkCliRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 60_000): LarkRun {
   const childEnv = larkChildEnv(bin, env);
   return (args) => new Promise((resolve) => {
+    if(process.platform==="win32"&&!/\.exe$/i.test(bin)){resolve({code:2,stdout:"",stderr:"Native lark-cli.exe required"});return;}
     if (args.some((v,i)=>v==="--as=bot" || (v==="--as" && args[i+1]==="bot"))) {
       resolve({code:2,stdout:"",stderr:"Shikigami requires the signed-in user"});
       return;
@@ -162,7 +169,7 @@ export function larkCliRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 6
     let stdout = "";
     let stderr = "";
     let settled = false;
-    const child = spawn(bin, [...args], { env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(bin, [...args], { windowsHide:true, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => { child.kill("SIGTERM"); finish(null); }, timeoutMs);
     const finish = (code: number | null) => {
       if (settled) return;
@@ -188,11 +195,11 @@ export function isExternalChatError(json: LarkJson): boolean {
 /** lark-cli-ext (the external-send plugin) path: $OCS_LARK_EXT, else PATH, else the usual install dirs. */
 export function larkExtPath(env: NodeJS.ProcessEnv = process.env): string | null {
   const explicit = env.OCS_LARK_EXT;
-  if (typeof explicit === "string" && explicit !== "") return existsSync(explicit) ? explicit : null;
+  if (typeof explicit === "string" && explicit !== "") return existsSync(explicit) && (process.platform !== "win32" || /\.exe$/i.test(explicit)) ? explicit : null;
   const dirs = [...(env.PATH ?? "").split(delimiter), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   for (const dir of dirs) {
     if (dir === "") continue;
-    const candidate = join(dir, "lark-cli-ext");
+    const candidate = join(dir, process.platform==="win32"?"lark-cli-ext.exe":"lark-cli-ext");
     if (existsSync(candidate)) return candidate;
   }
   return null;

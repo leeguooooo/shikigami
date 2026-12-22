@@ -23,8 +23,7 @@ that `--as user` is added when no `--as` is given and `--format json` is always 
   anyway: people answer a DM with plain messages, not quotes (#126). The watch lasts its `--for`, so end it
   with `shikigami lark unwatch` (or send with `--once`) once you have the answer.
 
-Needs [lark-cli](https://github.com/larksuite/cli) logged in (`lark-cli auth login`). macOS and Linux.
-Not on Windows yet: lark-cli is a `.cmd` shim there, and cmd.exe would re-parse the message text.
+Needs [lark-cli](https://github.com/larksuite/cli) logged in (`lark-cli auth login`). On Windows, Shikigami locates `lark-cli.exe` on PATH or under the official npm installation. Set `OCS_LARK_CLI` to its full executable path for a custom install. Batch wrappers are rejected. Windows reads existing watches, group owners and cursors directly from the same OCS home. Previous Windows builds had no Lark login service to transfer. The macOS on-call login service is separate.
 
 ## Migrate from OCS Lark
 
