@@ -108,7 +108,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
   if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
-  if (sub === "oncall" && !parsed.flags.size) return oncall(rest, {
+  if (sub === "oncall" && (!parsed.flags.size || (rest[0] === "bar" && parsed.flags.size === 1 && parsed.flags.has("json")))) return oncall(rest, {
     members: () => party(readState(env)).members,
     leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null,
     transfer: (chat, owner, to) => transferParty(chat, owner, to, env),

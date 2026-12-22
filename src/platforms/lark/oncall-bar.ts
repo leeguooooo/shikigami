@@ -1,0 +1,126 @@
+// On-call in a status bar: a small read-only summary, and the links that act on it (docs/oncall.md).
+// A link can be opened by any web page, so one that changes something carries a code that is valid only
+// for the state it was made in.
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { selfCommand } from "../../idle.ts";
+import type { Desk } from "./oncall.ts";
+import { perform, type Paused } from "./oncall-controls.ts";
+import { exec, jump, type Exec } from "./oncall-jump.ts";
+
+export const serviceLabel = "com.leeguooooo.shikigami.oncall";
+export const servicePlist = (home = homedir()) => join(home, "Library", "LaunchAgents", serviceLabel + ".plist");
+const barDir = (home: string) => join(home, ".cache", "claude-statusbar");
+const appPath = (home: string) => join(home, "Applications", "Shikigami.app");
+const appId = "com.leeguooooo.shikigami.links";
+
+export interface Bar {
+  v: 1;
+  state: "on" | "idle" | "paused" | "down";
+  all: boolean;
+  people: number | null;
+  groups: number | null;
+  open: string | null;
+  toggle: string | null;
+}
+
+function code(desk: Desk, action: "pause" | "resume"): string {
+  let secret = desk.get<string>("link-secret");
+  if (!secret) desk.set("link-secret", (secret = randomBytes(32).toString("base64url")));
+  return createHmac("sha256", secret).update(action + " " + desk.plan().epoch).digest("base64url").slice(0, 32);
+}
+
+/** No chat names or IDs: this ends up on screen in every session. `links` false: nothing on this Mac opens them. */
+export function bar(desk: Desk, links: boolean): Bar | null {
+  if (!desk.plan()) return null;
+  const s = desk.status(), v = s.coverage;
+  const people = v.people.length, groups = v.groups.length + v.separate.filter((x) => x.party && x.priority !== "manual").length;
+  const all = v.mode === "all";
+  const state = !s.online ? "down" : desk.get<Paused | null>("paused") ? "paused" : all || people + groups > 0 ? "on" : "idle";
+  const action = state === "on" ? "pause" : state === "paused" ? "resume" : undefined;
+  return {
+    v: 1, state, all, people, groups,
+    open: links ? "shikigami://oncall/open" : null,
+    toggle: links && action !== undefined ? "shikigami://oncall/" + action + "?t=" + code(desk, action) : null,
+  };
+}
+
+export const linksWork = (home = homedir()): boolean => existsSync(appPath(home));
+
+/** Tell the status bar to look again. Nothing happens where it is not installed. */
+export function touchBar(home = homedir()): void {
+  try { if (existsSync(barDir(home))) writeFileSync(join(barDir(home), "shikigami.dirty"), ""); } catch { /* it looks again by itself */ }
+}
+
+/** Run a clicked link. False: unknown, or made for a state that is over. */
+export async function openLink(desk: Desk, url: string, run: Exec = exec): Promise<boolean> {
+  if (url === "shikigami://oncall/open") {
+    const block = desk.get<string | null>("block");
+    return !!block && (await jump({ kind: "pane", block }, async () => null, run)) === "ok";
+  }
+  const [, action, given] = /^shikigami:\/\/oncall\/(pause|resume)\?t=([A-Za-z0-9_-]{32})$/.exec(url) ?? [];
+  if ((action !== "pause" && action !== "resume") || !desk.plan() || given !== code(desk, action)) return false;
+  if ((action === "resume") !== !!desk.get<Paused | null>("paused")) return false;
+  await perform(desk, { do: action }, undefined);
+  return true;
+}
+
+/** For the service loop: signal every change, whoever made it, and set the links up once. */
+export function watchBar(desk: Desk, home = homedir()): () => void {
+  let before = "", tried = false;
+  return () => {
+    try {
+      if (!existsSync(barDir(home))) return;
+      if (!tried) { tried = true; installLinks(desk, home); }
+      const next = JSON.stringify(bar(desk, linksWork(home)));
+      if (next !== before) { before = next; touchBar(home); }
+    } catch { /* the service matters, not its status bar */ }
+  };
+}
+
+const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+
+/** What the app runs. macOS starts it without the user's PATH, so the service's own is written in. */
+export function linkScript(command: string[], env: NodeJS.ProcessEnv): string {
+  const vars = ["PATH", "SHIKIGAMI_HOME", "OCS_HOME"].filter((k) => env[k]).map((k) => k + "=" + quote(env[k]!));
+  const line = ["/usr/bin/env", ...vars, ...command.map(quote), "lark", "oncall", "link", ""].join(" ");
+  return "on open location u\n\ttry\n\t\tdo shell script " + '"' + line.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"' + " & quoted form of u\n\tend try\nend open location\n";
+}
+
+const ours = (app: string) => spawnSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents", "Info.plist")], { encoding: "utf8" }).stdout?.trim() === appId;
+const register = (flag: string, app: string) => spawnSync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", [flag, app], { stdio: "ignore", timeout: 15_000 });
+
+/** macOS opens a custom link only through an app: a small one that passes it to this program. */
+export function installLinks(desk: Desk, home = homedir(), env: NodeJS.ProcessEnv = process.env): void {
+  if (process.platform !== "darwin" || !existsSync(servicePlist(home))) return;
+  const app = appPath(home), script = linkScript(selfCommand(), env);
+  if (existsSync(app)) {
+    if (!ours(app) || desk.get("link-script") === script) return;
+  }
+  mkdirSync(join(home, "Applications"), { recursive: true });
+  // Built beside its final place, so a failure leaves nothing half-made there.
+  const dir = mkdtempSync(join(home, "Applications", ".shikigami-")), made = join(dir, "Shikigami.app"), plist = join(made, "Contents", "Info.plist");
+  try {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { stdio: "ignore", timeout: 30_000 });
+    writeFileSync(join(dir, "links.applescript"), script);
+    run("/usr/bin/osacompile", "-o", made, join(dir, "links.applescript"));
+    run("/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", appId, plist);
+    run("/usr/bin/plutil", "-replace", "LSUIElement", "-bool", "true", plist);
+    run("/usr/bin/plutil", "-replace", "CFBundleURLTypes", "-json", '[{"CFBundleURLName":"Shikigami","CFBundleURLSchemes":["shikigami"]}]', plist);
+    run("/usr/bin/codesign", "--force", "--deep", "-s", "-", made);
+    rmSync(app, { recursive: true, force: true });
+    renameSync(made, app);
+    register("-f", app);
+    desk.set("link-script", script);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+export function removeLinks(home = homedir()): void {
+  const app = appPath(home);
+  if (process.platform !== "darwin" || !existsSync(app) || !ours(app)) return;
+  register("-u", app);
+  rmSync(app, { recursive: true, force: true });
+}

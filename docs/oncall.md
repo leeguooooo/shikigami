@@ -55,6 +55,18 @@ Two more buttons beside a chat take you there:
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
+## On-call in the Claude Code status bar
+
+[claude-statusbar](https://github.com/leeguooooo/claude-code-usage-bar), in a version that supports Shikigami, shows on-call in every Claude Code session: how many people and groups are covered, and a link that pauses everything or resumes it. Cmd-click the name to open the on-call tab.
+
+The links need macOS and a terminal that opens links, such as Rex. For them the service puts a small app, `~/Applications/Shikigami.app`, on Macs where the status bar is installed. `oncall uninstall` removes it. Any web page can open such a link, so the one that pauses or resumes carries a code that stops working as soon as the state changes. Covering all chats is not offered there.
+
+Other tools can read the same summary. It has no chat names, and exits with 1 when on-call is not installed:
+
+```sh
+shikigami lark oncall bar --json
+```
+
 ## A session for each chat you hand over
 
 On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It is told to send and change nothing until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.

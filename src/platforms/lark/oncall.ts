@@ -1,4 +1,5 @@
 import { textHash } from "./sent-log.ts";
+import { watchBar } from "./oncall-bar.ts";
 import { appropriateLanguage } from "./oncall-policy.ts";
 import { menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
@@ -135,6 +136,7 @@ export class Desk {
       lastPoll: this.get("lastPoll"),
       error: this.get("error") || this.get("commandError"),
       drill: !!this.get("drill"),
+      writing: rooms.filter((r) => r.run && r.status === "drafting").map((r) => r.run!),
       scope: p?.allSince
         ? "all"
         : Object.values(p?.targets || {})
@@ -291,7 +293,7 @@ export class Desk {
     return this.status();
   }
   /** Replace the whole selection at once. Every covered chat starts from now; nothing older is answered. */
-  replan(change: (p: Plan) => Partial<Plan>, event: string) {
+  replan(change: (p: Plan) => Partial<Plan>, event: string, also: () => void = () => {}) {
     const p = this.plan();
     if (this.api.identity() !== p.owner) throw Error("Lark account changed");
     const next: Plan = { ...p, ...change(p), epoch: randomUUID() };
@@ -305,6 +307,7 @@ export class Desk {
         );
         this.set("plan", next);
         this.set("search", next.allSince);
+        also();
         this.event("*", event);
       })
       .immediate();
@@ -913,6 +916,7 @@ export class Desk {
     check.unref();
     this.set("started", now());
     this.event("", "online");
+    const bar = watchBar(this);
     const monitor = async () => {
       while (!this.stopping) {
         this.set("heartbeat", now());
@@ -927,6 +931,7 @@ export class Desk {
         } catch (e) {
           this.set("commandError", report(e));
         }
+        bar();
         const minute = Math.floor(now() / 60000);
         const good =
           !this.get("commandError") &&
