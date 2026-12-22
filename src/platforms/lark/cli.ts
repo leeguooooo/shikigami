@@ -1,3 +1,4 @@
+import {refresh} from "./refresh.ts";
 import {oncall} from "./oncall-cli.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
@@ -97,6 +98,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const W = wakeCommands(larkWake(lang));
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
+  if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
   if (sub === "oncall" && !parsed.flags.size) return oncall(rest);
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {

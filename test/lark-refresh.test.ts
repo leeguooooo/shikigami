@@ -55,3 +55,16 @@ test("no probing for a different owner, no writes after switching users or a fai
     expect(f.calls().some((c) => c.includes("+comment"))).toBeFalse();
   }
 });
+
+import { matchesService } from "../src/platforms/lark/refresh.ts";
+test("only refresh matching service processes from the same user and binary",()=>{
+  const bin="/tmp/with spaces/shikigami";
+  const check=(line:string)=>matchesService(line,501,bin,"poller");
+  expect(check("  501 "+bin+" lark serve")).toBeTrue();
+  expect(check("501 "+bin+" lark serve --interval 30")).toBeTrue();
+  expect(check("502 "+bin+" lark serve")).toBeFalse();
+  expect(check("501 /other/shikigami lark serve")).toBeFalse();
+  expect(check("501 "+bin+" lark serve --once")).toBeFalse();
+  expect(matchesService("501 "+bin+" lark oncall serve",501,bin,"desk")).toBeTrue();
+  expect(matchesService("501 "+bin+" lark oncall supervise",501,bin,"desk")).toBeFalse();
+});
