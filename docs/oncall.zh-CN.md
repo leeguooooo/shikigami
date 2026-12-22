@@ -79,6 +79,18 @@ Mac 要保持唤醒、已登录和联网。装有 Rex 时，值班会在 Rex 的
 
 跳到另一个 Rex 会话里的标签，需要在 Rex 设置的 General > Client Info 里打开 Remote Control。
 
+## Claude Code 状态栏里的值班
+
+装有支持式神的 [claude-statusbar](https://github.com/leeguooooo/claude-code-usage-bar) 时，每个 Claude Code 会话的状态栏都会显示值班状态：接管了几个人、几个群，后面有「暂停」或「恢复」。按住 Cmd 点「式神」会打开值班标签。
+
+点击需要 macOS 和支持链接的终端，比如 Rex。装了状态栏的 Mac 上，值班服务会放一个小程序 `~/Applications/Shikigami.app` 来接收点击，`oncall uninstall` 会一起移除。网页也能打开这类链接，所以暂停和恢复的链接带口令，状态一变就失效。状态栏里不能开全局接管。
+
+其他工具可以用下面的命令读同一份状态。输出不含聊天名，没装值班时退出码是 1：
+
+```sh
+shikigami lark oncall bar --json
+```
+
 ## 接管时自动开会话
 
 值班只回接管之后的新消息。之前没回的由单独的会话处理：接管一个人或一个群时，式神会在值班标签旁边自动开一个 Claude Code 会话（没装就用 Codex），标签用聊天名。它会读最近的消息，查清事实，把每件事的草稿给你看。

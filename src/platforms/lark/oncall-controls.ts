@@ -53,13 +53,11 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
         if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
       }
       if (act.do === "start") { desk.applySelection(p, "start", { ...act.target, since: now }); held(act.target.chat, false); return undefined; }
-      if (!p.allSince) desk.set("selected", p.targets);
-      desk.replan(() => ({ allSince: now, targets: {} }), "start");
+      desk.replan(() => ({ allSince: now, targets: {} }), "start", () => { if (!p.allSince) desk.set("selected", p.targets); });
       return undefined;
     case "unall": {
       const before = desk.get<Record<string, Target> | null>("selected") ?? {};
-      desk.replan((q) => ({ allSince: 0, targets: since(Object.fromEntries(Object.entries(before).filter(([c]) => !q.excluded.includes(c))), now) }), "stop");
-      desk.set("selected", null);
+      desk.replan((q) => ({ allSince: 0, targets: since(Object.fromEntries(Object.entries(before).filter(([c]) => !q.excluded.includes(c))), now) }), "stop", () => desk.set("selected", null));
       return undefined;
     }
     case "hold":
@@ -72,11 +70,10 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "unmute": desk.mute(act.chat, act.name, false); return undefined;
     case "pause": {
       const groups = desk.status().coverage.separate.filter((x) => x.party && x.priority !== "manual").map((x) => ({ chat: x.chat, name: x.name || x.chat }));
-      desk.set("paused", { all: p.allSince > 0, targets: p.targets, groups } satisfies Paused);
       desk.replan((q) => ({
         allSince: 0, targets: {}, excluded: [...new Set([...q.excluded, ...groups.map((g) => g.chat)])],
         exceptions: { ...q.exceptions, ...Object.fromEntries(groups.map((g) => [g.chat, { ...g, scope: "group" as const, since: now }])) },
-      }), "stop");
+      }), "stop", () => desk.set("paused", { all: p.allSince > 0, targets: p.targets, groups } satisfies Paused));
       return undefined;
     }
     case "resume": {
@@ -88,8 +85,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
         for (const chat of back) delete exceptions[chat];
         const all = old.all || q.allSince > 0;
         return { allSince: all ? now : 0, targets: since({ ...old.targets, ...q.targets }, now), excluded: q.excluded.filter((c) => !back.has(c)), exceptions };
-      }, "start");
-      desk.set("paused", null);
+      }, "start", () => desk.set("paused", null));
       return undefined;
     }
   }

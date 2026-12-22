@@ -14,15 +14,23 @@ import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { project, say, setProject } from "./oncall-session.ts";
 import { showScreen } from "./oncall-screen.ts";
+import { bar, linksWork, openLink, removeLinks, serviceLabel, servicePlist, touchBar, watchBar } from "./oncall-bar.ts";
 import type { PartyActions } from "./oncall-absent.ts";
 
-const label = "com.leeguooooo.shikigami.oncall";
+const label = serviceLabel;
 const xml = (x: string) =>
   "<string>" +
   x.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") +
   "</string>";
 export async function oncall(args: string[], party?: PartyActions) {
   process.umask(0o077);
+  if (args[0] === "bar") {
+    // Exit 1 hides it: on-call is not set up here.
+    const shown = existsSync(servicePlist()) ? bar(new Desk(undefined, undefined, party), linksWork()) : null;
+    if (shown === null) process.exitCode = 1;
+    else console.log(JSON.stringify(shown));
+    return;
+  }
   const desk = new Desk(undefined, undefined, party);
   const [op, ...rest] = args;
   if (op === "serve") {
@@ -49,7 +57,9 @@ export async function oncall(args: string[], party?: PartyActions) {
       "oncall",
       "serve",
     ];
+    const changed = watchBar(desk);
     while (true) {
+      changed();
       const state = desk.status();
       if (!receiverRunning()) {
         const sessions = JSON.parse(
@@ -109,6 +119,8 @@ export async function oncall(args: string[], party?: PartyActions) {
         if (state.status === 0) throw Error("Could not stop service");
       }
       unlinkSync(plist);
+      removeLinks();
+      touchBar();
       return;
     }
     const drill = rest.length
@@ -155,6 +167,13 @@ export async function oncall(args: string[], party?: PartyActions) {
   if (op === "say") {
     if (rest.length !== 2) throw Error("say <oc_chat> <text>");
     return say(desk, rest[0]!, rest[1]!);
+  }
+  if (op === "link") {
+    desk.activeService = receiverRunning(); // it routes group messages by what is published
+    const done = await openLink(desk, rest[0] ?? "");
+    touchBar();
+    if (!done) process.exitCode = 1;
+    return;
   }
   if (op === "project") {
     if (rest.length > 1) throw Error("project [directory]");
