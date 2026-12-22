@@ -21,6 +21,8 @@ import type { ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } f
 
 export const DEFAULT_TTL_MS = 24 * 3_600_000;
 export const DEFAULT_INTERVAL_S = 20;
+/** Calls to the chat platform at a time: one slow chat does not hold up the others. */
+const AT_ONCE = 6;
 const MAX_ATTEMPTS = 5;
 const HANDLED_KEEP = 2000;
 const REPLIES_KEEP = 200;
@@ -224,6 +226,8 @@ export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: N
 }
 
 export interface PollDeps {
+  /** false: leave out what can wait for a later round (threads newly opened under a watched message). */
+  full?: boolean;
   allowWatch?: (state:WakeState,watch:Watch,message:Message,ids:PollDeps["selfIds"])=>boolean;
   env: NodeJS.ProcessEnv;
   /** Runs the platform's CLI; the platform's ChatSource is built on it unless `source` is given. */
@@ -240,6 +244,14 @@ export interface PollDeps {
   selfIds: Partial<Record<Identity, string | string[]>>;
   /** Called once per hour at most when the platform reports an auth failure. */
   authFailed?: (owners: string[], error: ChatError) => Promise<void>;
+}
+
+/** Run `work` on every item, a few at a time. */
+export async function each<T>(items: Iterable<T>, work: (item: T) => Promise<void>, atOnce = AT_ONCE): Promise<void> {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(atOnce, queue.length) }, async () => {
+    while (queue.length > 0) await work(queue.shift()!);
+  }));
 }
 
 export interface PollReport { delivered: number; failed: number; errors: string[]; watches: number }
@@ -288,8 +300,8 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
 
   // 1. Fill in positions and threads of registered messages (mget takes up to 50 ids).
   const lookup = snapshot.watches.filter((w) => w.position === null || w.thread === null);
-  for (const as of ["user", "bot"] as const) {
-    const ids = lookup.filter((w) => w.as === as).map((w) => w.id);
+  const lookUp = (wanted: readonly Watch[]) => each(["user", "bot"] as const, async (as) => {
+    const ids = wanted.filter((w) => w.as === as).map((w) => w.id);
     for (let i = 0; i < ids.length; i += 50) {
       const batch = ids.slice(i, i + 50);
       const parsed = await source.lookup(as, batch);
@@ -304,17 +316,20 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
         }
       });
     }
-  }
+  });
+  // Without a position a chat cannot be read. A missing thread is the usual case and does not hold up the listings.
+  await lookUp(lookup.filter((w) => w.position === null));
+  const threadsFound = lookUp(deps.full === false ? [] : lookup.filter((w) => w.position !== null));
   // 1b. Whether each watched chat is a one-to-one chat: there any later message is an answer.
   const modes = new Map<string, Watch>();
   for (const w of snapshot.watches) if (w.p2p === undefined) modes.set(w.as + ":" + w.chat, w);
-  for (const [key, w] of modes) {
+  await each(modes, async ([key, w]) => {
     const parsed = await source.chatMode(w.as, w.chat);
-    if (!parsed.ok && isAuthError(parsed.error)) { await authFailure(parsed.error); continue; } // ask again next round
+    if (!parsed.ok && isAuthError(parsed.error)) { await authFailure(parsed.error); return; } // ask again next round
     const p2p = parsed.ok && parsed.value === "p2p";
     if (!parsed.ok) deps.log("chat type of " + w.chat + " unknown (" + (parsed.error.message || parsed.error.type) + "); treating it as a group");
     updateState(env, platform, (state) => { for (const x of state.watches) if (x.as + ":" + x.chat === key) x.p2p = p2p; });
-  }
+  });
   snapshot = readState(env, platform);
 
   const deliverOne = async (message: Message, watch: Watch, inThread: boolean): Promise<"done" | "retry"> => {
@@ -364,18 +379,18 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   // 2. Main chat streams, one listing per (identity, chat).
   const groups = new Map<string, Watch[]>();
   for (const w of snapshot.watches) groups.set(w.as + ":" + w.chat, [...(groups.get(w.as + ":" + w.chat) ?? []), w]);
-  for (const [key, watches] of groups) {
+  await each(groups, async ([key, watches]) => {
     const as = watches[0]!.as;
     const chat = watches[0]!.chat;
-    if (watches.some((w) => w.p2p === undefined)) continue; // chat type unknown yet; next round
+    if (watches.some((w) => w.p2p === undefined)) return; // chat type unknown yet; next round
     const known = watches.map((w) => w.position).filter((p): p is number => p !== null);
     const cursor = snapshot.chats[key] ?? (known.length === watches.length ? Math.min(...known) : null);
-    if (cursor === null) continue; // positions unknown yet; next round
+    if (cursor === null) return; // positions unknown yet; next round
     const from = Math.max(Math.min(...watches.map((w) => w.created)), snapshot.polled[key] ?? 0);
     const start = new Date(from - 10 * 60_000).toISOString();
     const listedAt = now();
     const parsed = await source.listChat(as, chat, start);
-    if (!parsed.ok) { await authFailure(parsed.error); continue; }
+    if (!parsed.ok) { await authFailure(parsed.error); return; }
     const listed = parsed.value.messages;
     // More pages than we fetched (busy chat, or the machine slept): continue next round from the newest
     // message actually read, never from "now", or the messages in between would never be listed.
@@ -398,15 +413,16 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       state.chats[key] = Math.max(state.chats[key] ?? -Infinity, reached);
       if (complete) state.polled[key] = Math.max(state.polled[key] ?? 0, partial ? lastRead : listedAt);
     });
-  }
+  });
+  await threadsFound;
 
   // 3. Threads: replies in a thread never show up in the main stream.
   const threads = new Map<string, Watch[]>();
   for (const w of readState(env, platform).watches) if (w.thread !== null) threads.set(w.thread, [...(threads.get(w.thread) ?? []), w]);
-  for (const [thread, watches] of threads) {
+  await each(threads, async ([thread, watches]) => {
     const root = watches.reduce((a, b) => (a.created <= b.created ? a : b));
     const parsed = await source.listThread(root.as, thread, root.chat);
-    if (!parsed.ok) { await authFailure(parsed.error); continue; }
+    if (!parsed.ok) { await authFailure(parsed.error); return; }
     const cursor = readState(env, platform).threads[thread] ?? -1;
     const messages = parsed.value
       .filter((m) => after(num(m.thread_message_position) ?? -1, cursor))
@@ -421,7 +437,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       reached = num(m.thread_message_position)!;
     }
     if (reached !== cursor) updateState(env, platform, (state) => { state.threads[thread] = Math.max(state.threads[thread] ?? -1, reached); });
-  }
+  });
   return report;
 }
 

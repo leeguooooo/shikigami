@@ -11,7 +11,7 @@ import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
   CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner,
-  chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
+  LARK_DEFAULT_INTERVAL_S, chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
 } from "./chat.ts";
 import { inRex, nameRexSession } from "../../rex.ts";
 import { readTabs, refreshTabs } from "./tabs.ts";
@@ -30,6 +30,8 @@ import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
+/** Two misses in a row hand a group to on call; a health record counts for 90 s (routing.ts). */
+const HEALTH_MS = 20_000;
 
 export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
@@ -46,7 +48,9 @@ function larkWake(lang: Lang): WakeCli {
     platform: LARK_CHAT,
     L: larkMessages(lang),
     binary: larkCliPath,
-    runner: larkCliRunner,
+    // One call that hangs holds up the round: give up on it and read that chat again in the next one.
+    runner: (bin, env) => larkCliRunner(bin, env, 30_000),
+    interval: LARK_DEFAULT_INTERVAL_S,
     selfIds,
     allowWatch: (state,w,msg,ids)=>{
       const me=[ids.user].flat()[0];
@@ -58,7 +62,9 @@ function larkWake(lang: Lang): WakeCli {
     },
     round: async (c) => {
       const me=[c.ids.user].flat()[0],snapshot=readState(c.env);
-      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me))){
+      // Not every round: `ocs who` looks at every session on the machine.
+      const due=(m:{chat:string;owner:string})=>{const h=control(snapshot)?.health[m.chat];return !h||h.owner!==m.owner||Date.now()-h.at>=HEALTH_MS;};
+      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m))){
         const projects=new Map<string,string>();
         const live=await liveAddresses(c.env,projects);
         updateState(c.env,s=>{
@@ -70,7 +76,7 @@ function larkWake(lang: Lang): WakeCli {
         });
       }
       const report = await pollParty({
-        env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
+        env: c.env, run: c.run, full: c.full, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
         text: partyNoteText(lang),
         deliver: c.deliver,
         onError: async (error) => {
@@ -84,7 +90,7 @@ function larkWake(lang: Lang): WakeCli {
         title: (chat) => chatName(c.run, "user", chat, async () => me),
         transfer: (chat, owner, to) => { const done = transferParty(chat, owner, to, c.env); if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });
-      return { errors: report.errors, active: report.members > 0 };
+      return { errors: report.errors, active: report.members > 0, delivered: report.delivered };
     },
     status: () => {
       const p = party(readState());
@@ -158,7 +164,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
       return W.unwatch(rest[0], L, env);
     case "start": case "serve": {
       if (rest.length !== 0) throw new Error(L.usage);
-      const interval = parseInterval(flag("interval"), L);
+      const interval = parseInterval(flag("interval"), L, LARK_DEFAULT_INTERVAL_S);
       if (sub === "serve") return W.serve(interval, parsed.flags.has("once"), env);
       const pid = await W.ensurePoller(interval, env);
       if (pid === null) throw new Error(L.pollerFailed(pollerLogPath(env)));

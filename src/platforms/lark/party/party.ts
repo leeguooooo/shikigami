@@ -9,7 +9,7 @@ import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 // (from your account, not sent by your agent) or `party resume` resets it. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
-import { readState, updateState } from "../../../wake.ts";
+import { each, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
@@ -253,6 +253,8 @@ export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeK
 }
 
 export interface PartyPollDeps {
+  /** false: leave the user's reactions on asks for a later round. */
+  full?: boolean;
   env: NodeJS.ProcessEnv;
   run: LarkRun;
   deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
@@ -283,15 +285,15 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
   report.members = snapshot.members.length;
   if (deps.selfUser === undefined) { if (snapshot.members.length > 0) report.errors.push("party: own open_id unknown (lark-cli auth status)"); return report; }
   const self = deps.selfUser;
-  for (const member of snapshot.members) {
+  await Promise.all([deps.full === false ? undefined : pollAsks(deps, self, report), each(snapshot.members, async (member) => {
     const chat = member.chat;
     const cursor = snapshot.cursors[chat];
-    if (cursor === undefined) continue;
+    if (cursor === undefined) return;
     const from = Math.max(member.joined, snapshot.polled[chat] ?? 0) - 10 * 60_000;
     const listedAt = now();
     const parsed = parseLarkJson(await deps.run(["im", "+chat-messages-list", "--chat-id", chat, "--start", new Date(from).toISOString(),
       "--as", "user", "--order", "asc", "--page-all", "--page-limit", "5", "--no-reactions", "--format", "json"]));
-    if (!parsed.ok) { report.unread.push(chat); report.errors.push(parsed.error.type + ": " + parsed.error.message); await deps.onError?.(parsed.error); continue; }
+    if (!parsed.ok) { report.unread.push(chat); report.errors.push(parsed.error.type + ": " + parsed.error.message); await deps.onError?.(parsed.error); return; }
     const listed = (parsed.data.messages as LarkMessage[] | undefined) ?? [];
     const partial = parsed.data.has_more === true;
     const lastRead = Math.max(...listed.map((m) => larkTime(m.create_time)).filter((t): t is number => t !== null), 0);
@@ -336,8 +338,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       if (reached !== cursor && p.cursors[chat] !== undefined) p.cursors[chat] = Math.max(p.cursors[chat]!, reached);
       if (complete && p.cursors[chat] !== undefined) p.polled[chat] = Math.max(p.polled[chat] ?? 0, partial ? lastRead : listedAt);
     });
-  }
-  await pollAsks(deps, self, report);
+  })]);
   return report;
 }
 
@@ -355,12 +356,12 @@ async function pollAsks(deps: PartyPollDeps, self: string, report: PartyReport):
     const listed = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: a.id, page_size: 50 }), "--format", "json"]));
     if (listed.ok) await unmarkAsk(deps, self, a.id, (listed.data.items as ReactionItem[] | undefined) ?? []);
   }
-  for (const ask of party(readState(env)).asks.slice(0, 20)) {
+  await each(party(readState(env)).asks.slice(0, 20), async (ask) => {
     const parsed = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: ask.id, page_size: 50 }), "--format", "json"]));
-    if (!parsed.ok) { report.errors.push(parsed.error.type + ": " + parsed.error.message); continue; }
+    if (!parsed.ok) { report.errors.push(parsed.error.type + ": " + parsed.error.message); return; }
     const items = (parsed.data.items as ReactionItem[] | undefined) ?? [];
     const v = verdict(items.map((i) => ({ emoji: i.reaction_type?.emoji_type, by: i.operator?.operator_id })), self);
-    if (v === null || deps.text.decided === undefined) continue;
+    if (v === null || deps.text.decided === undefined) return;
     const note = [deps.text.decided(v === "yes", ask.chat, ask.id), "", deps.text.quoted, ...ask.text.split("\n").map((l) => "> " + l)].join("\n");
     const key = "a:" + ask.id;
     const go = updateState(env, (state) => {
@@ -371,7 +372,7 @@ async function pollAsks(deps: PartyPollDeps, self: string, report: PartyReport):
       if (v === "yes") p.approved = [...p.approved.filter((x) => x !== ask.id), ask.id].slice(-50);
       return true;
     });
-    if (!go) continue;
+    if (!go) return;
     const code = await deps.deliver(ask.owner, note);
     const retry = code === null || code === 1;
     const done = updateState(env, (state) => {
@@ -387,7 +388,7 @@ async function pollAsks(deps: PartyPollDeps, self: string, report: PartyReport):
     if (done) await unmarkAsk(deps, self, ask.id, items);
     if (!retry) { report.delivered++; deps.log("party: woke " + ask.owner + " with your " + (v === "yes" ? "yes" : "no") + " on " + ask.id); }
     else { report.failed++; deps.log("party: " + (done ? "gave up on" : "will retry") + " decision " + ask.id); }
-  }
+  });
 }
 
 /** An ask no longer tracked (evicted past the last 50): look its marker up and take it off. Best effort. */
