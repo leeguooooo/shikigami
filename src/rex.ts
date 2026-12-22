@@ -10,7 +10,12 @@ export function nameRexSession(label: string, env: NodeJS.ProcessEnv): boolean {
   if (!inRex(env) || name === "") return false;
   try {
     // Without a target rex takes the session and window (shown as a tab) that hold REX_BLOCK, which are the caller's own.
-    return ["session", "window"].map((what) =>
-      spawnSync("rex", [what, "rename", "--autostart=false", "--timeout", "3s", "--", [...name].slice(0, 60).join("")], { env, stdio: "ignore", timeout: 5_000 }).status === 0).every(Boolean);
+    const rex = (...args: string[]) => spawnSync("rex", args, { env, encoding: "utf8", timeout: 5_000 });
+    const rename = (what: string) => rex(what, "rename", "--autostart=false", "--timeout", "3s", "--", [...name].slice(0, 60).join("")).status === 0;
+    if (!rename("window")) return false;
+    // Several tabs are one project: its session name must not follow whichever chat spoke last.
+    const seen = rex("session", "inspect", "--autostart=false", "--timeout", "3s", "--json");
+    const windows = (JSON.parse(seen.stdout) as { windows?: unknown[] }).windows;
+    return windows?.length === 1 ? rename("session") : true;
   } catch { return false; }
 }
