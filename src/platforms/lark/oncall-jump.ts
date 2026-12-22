@@ -7,15 +7,13 @@ import { CHAT_ID_RE } from "./chat.ts";
 export type Target =
   /** The Rex pane of the session that follows a group. */
   | { kind: "pane"; block: string }
-  /** The latest background run that drafted for a chat. */
-  | { kind: "run"; run: string; name: string }
+  /** The session for a covered chat; opened when there is none. */
+  | { kind: "session"; chat: string; name: string }
   | { kind: "chat"; chat: string };
 export interface Button { line: number; from: number; to: number; target: Target }
 /** Runs a command; null when it failed. */
 export type Exec = (...command: string[]) => Promise<string | null>;
 export type Outcome = "ok" | "gone" | "blocked";
-
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export const exec: Exec = async (...command) => {
   try {
@@ -61,33 +59,12 @@ async function show(block: string, run: Exec): Promise<Outcome> {
   return (await run("rex", "do", "session.select", "session_id=" + found.session_id, "window_id=" + found.block.window_id)) === null ? "blocked" : "ok";
 }
 
-/** Tabs opened for a run, so a second click goes back to the same one. */
-const opened = new Map<string, string>();
-
-export async function jump(target: Target, run: Exec = exec): Promise<Outcome> {
+export async function jump(target: Target, session: (chat: string, name: string) => Promise<string | null>, run: Exec = exec): Promise<Outcome> {
   if (target.kind === "chat") {
     if (!CHAT_ID_RE.test(target.chat)) return "gone";
     const link = chatLink(target.chat);
     return (await run("open", "lark" + link)) !== null || (await run("open", "https" + link)) !== null ? "ok" : "gone";
   }
-  if (target.kind === "pane") return show(target.block, run);
-  const before = opened.get(target.run);
-  if (before !== undefined) {
-    const again = await show(before, run);
-    if (again !== "gone") return again;
-  }
-  const out = await run("ocs", "status", target.run);
-  if (out === null) return "gone";
-  const status = JSON.parse(out) as { host?: string; session?: string; cwd?: string };
-  if (status.host !== "codex" || !UUID.test(status.session ?? "") || !status.cwd) return "gone";
-  // A copy: the receiver may resume the original at any moment, and two writers would mix.
-  const tab = await run("rex", "run", "--json", "--interactive", "--cwd", status.cwd, "--", "codex", "fork", status.session!);
-  if (tab === null) return "gone";
-  const made = JSON.parse(tab) as { window_id: string; block_ids?: string[] };
-  const block = made.block_ids?.[0];
-  if (block !== undefined) {
-    opened.set(target.run, block);
-    await run("rex", "window", "rename", made.window_id, "-s", block, "--", target.name);
-  }
-  return "ok";
+  const block = target.kind === "pane" ? target.block : await session(target.chat, target.name);
+  return block === null ? "gone" : show(block, run);
 }

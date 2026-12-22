@@ -4,7 +4,8 @@ import { copy, type Locale } from "./oncall-view.ts";
 import { safe } from "./oncall-menu.ts";
 import { nameRexTab } from "../../rex.ts";
 import { readTabs, tabIcon } from "./tabs.ts";
-import { clicks, hit, jump, type Button, type Outcome, type Target } from "./oncall-jump.ts";
+import { openHandovers, sessionFor } from "./oncall-session.ts";
+import { clicks, exec, hit, jump, type Button, type Outcome, type Target } from "./oncall-jump.ts";
 
 const words = {
   zh: { title: "式神值班", ok: "运行正常", since: "启动于", followed: "已有会话接管的群", hint: "点「会话」看 AI 的会话，点「飞书」打开聊天，你在聊天里一开口就由你接手。\n标签被关掉会自动重开。要接管或交还聊天，在飞书里给自己发「式神 帮助」。", session: "会话", lark: "飞书", gone: "打不开，会话可能已经关了。", blocked: "Rex 不让切换。请在 Rex 设置 > General > Client Info 打开 Remote Control。", legend: "🟢 接管中  🔴 已断开" },
@@ -20,8 +21,6 @@ export interface Links {
   /** The state mark and Rex pane of the session that follows a group. */
   icon: (owner: string) => string | undefined;
   pane: (owner: string) => string | undefined;
-  /** The latest run that drafted for a chat. */
-  run: (chat: string) => string | undefined;
   names: Map<string, string>;
 }
 
@@ -44,8 +43,8 @@ export function screen(s: Status, lang: Locale, links: Links): { text: string; b
     }
   };
   const covered = (x: { chat: string; name: string }) => {
-    const name = safe(names.get(x.chat) ?? x.name), run = links.run(x.chat);
-    return { text: name, to: [[w.session, run === undefined ? undefined : { kind: "run", run, name }], [w.lark, { kind: "chat", chat: x.chat }]] as [string, Target | undefined][] };
+    const name = safe(names.get(x.chat) ?? x.name);
+    return { text: name, to: [[w.session, { kind: "session", chat: x.chat, name }], [w.lark, { kind: "chat", chat: x.chat }]] as [string, Target | undefined][] };
   };
   const v = s.coverage;
   const events = (s.events as { at: number; chat: string; state: string }[]).filter((e) => (shown as readonly string[]).includes(e.state));
@@ -101,7 +100,7 @@ export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): vo
       for (const r of desk.rooms()) names.set(r.target.chat, r.target.name);
       for (const x of s.coverage.separate) x.name ||= names.get(x.chat) ?? "";
       const tabs = readTabs(env);
-      now = screen(s, lang, { icon: (owner) => tabIcon(tabs[owner]), pane: (owner) => tabs[owner]?.block, run: (chat) => desk.lastRun(chat), names });
+      now = screen(s, lang, { icon: (owner) => tabIcon(tabs[owner]), pane: (owner) => tabs[owner]?.block, names });
       paint();
     } catch { /* the service matters, not its screen */ }
   };
@@ -118,9 +117,9 @@ export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): vo
       const target = at && hit(before, now.buttons, at, process.stdout.columns || 80, process.stdout.rows || 24);
       if (target === undefined || busy) return;
       busy = true;
-      void jump(target).catch((): Outcome => "gone").then((r) => { busy = false; say(r === "ok" ? "" : words[lang][r]); });
+      void jump(target, (chat, name) => sessionFor(desk, chat, name, exec)).catch((): Outcome => "gone").then((r) => { busy = false; say(r === "ok" ? "" : words[lang][r]); });
     });
   }
   process.stdout.on("resize", () => { before = " "; paint(); });
-  void (async () => { while (!desk.stopping) { await draw(); await Bun.sleep(5_000); } })();
+  void (async () => { while (!desk.stopping) { await draw(); await openHandovers(desk, exec).catch(() => {}); await Bun.sleep(5_000); } })();
 }

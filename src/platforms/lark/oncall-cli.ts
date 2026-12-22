@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
 import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
+import { project, say, setProject } from "./oncall-session.ts";
 import { showScreen } from "./oncall-screen.ts";
 import type { PartyActions } from "./oncall-absent.ts";
 
@@ -150,6 +151,14 @@ export async function oncall(args: string[], party?: PartyActions) {
     return console.log(
       "Installed on standby. Send yourself “Shikigami status”.",
     );
+  }
+  if (op === "say") {
+    if (rest.length !== 2) throw Error("say <oc_chat> <text>");
+    return say(desk, rest[0]!, rest[1]!);
+  }
+  if (op === "project") {
+    if (rest.length > 1) throw Error("project [directory]");
+    return console.log(rest[0] ? setProject(desk, rest[0]) : project(desk));
   }
   const line = args.join(" ");
   if (intent(line).action === "help")

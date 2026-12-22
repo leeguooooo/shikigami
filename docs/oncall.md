@@ -37,10 +37,18 @@ The on-call service runs in a Rex tab named in your language. The tab shows whet
 
 Click a button beside a chat to go there:
 
-- **Session** opens the agent. For a group, that is the tab of the session that follows it. For a chat covered by on-call, it is a copy of the latest draft session in a new tab, so what you type there does not affect on-call and is not sent to the chat. The button appears once on-call has drafted for the chat.
+- **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, a new one opens.
 - **Lark** opens the chat in the Lark app. Send a message there to take the chat back.
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
+
+## A session for each chat you hand over
+
+On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It is told to send and change nothing until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.
+
+Replies you agree to go out with `shikigami lark oncall say`, so on-call keeps covering the chat. Covering all chats and drills open no sessions. Without Rex none open.
+
+Sessions start in the directory on-call was installed from. To use another project, run `shikigami lark oncall project ~/code/app`.
 
 ## When a group's agent is gone
 
