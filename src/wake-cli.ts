@@ -98,6 +98,7 @@ export interface RoundContext {
 /** What a platform adds to the shared wake commands. */
 export interface WakeCli {
   platform: ChatPlatform;
+  allowWatch?: import("./wake.ts").PollDeps["allowWatch"];
   /** Text in the user's language. */
   L: WakeText;
   /** The platform's CLI, or null when it is not installed. */
@@ -143,7 +144,7 @@ export function platformAutostartPlan(id: string, env: NodeJS.ProcessEnv, platfo
 }
 
 /** Lower-cased addresses `ocs who` lists as live (ids, names, workspace aliases); null when it could not tell. */
-async function liveAddresses(env: NodeJS.ProcessEnv): Promise<Map<string, string> | null> {
+export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>): Promise<Map<string, string> | null> {
   const command = "ocs", args: string[] = [];
   return new Promise((resolve) => {
     let out = "";
@@ -156,12 +157,13 @@ async function liveAddresses(env: NodeJS.ProcessEnv): Promise<Map<string, string
     child.on("close", (code) => {
       if (code !== 0) return finish(null);
       try {
-        const entries = (JSON.parse(out) as { entries?: Array<Record<string, unknown>> }).entries ?? [];
+        const entries = (JSON.parse(out) as { entries?: Array<Record<string, unknown>> }).entries;
+        if (!Array.isArray(entries)) return finish(null);
         // Every address a live session answers to → its id (claude-<8hex>, codex-<8hex>, …).
         const map = new Map<string, string>();
         for (const e of entries) {
-          const id = typeof e.id === "string" ? e.id : "";
-          for (const key of ["id", "name", "workspaceAlias", "address"]) if (typeof e[key] === "string") map.set((e[key] as string).toLowerCase(), id);
+          const id = String(e.id ?? e.target ?? "");
+          for (const key of ["id", "name", "workspaceAlias", "address","target","threadId"]) if (typeof e[key] === "string") { const k=(e[key] as string).toLowerCase(); map.set(k,id); if(typeof e.cwd==="string")projects?.set(k,e.cwd); }
         }
         finish(map);
       } catch { finish(null); }
@@ -527,7 +529,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, onWake?: (wa
         if (++round % 60 === 0) ids = await cli.selfIds(run);
         try {
           const report = await pollOnce({
-            env, run, platform: P, now: Date.now, log: stamp, selfIds: ids,
+            env, run, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
             text: { replied: L.replied, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
             react,

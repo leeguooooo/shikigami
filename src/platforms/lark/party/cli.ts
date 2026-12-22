@@ -1,3 +1,4 @@
+import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // `shikigami lark party …` (docs/party.md): the agent party commands.
 //
 // Agent party is an add-on to ocs, kept in src/platforms/lark/party/. It builds on the core library (src/wake.ts and ../chat.ts for
@@ -61,7 +62,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "reaction", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "reaction", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], read: ["limit"], resume: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -159,11 +160,20 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if (action === "join") {
     if (rest.length !== 2) throw new Error(L.usage);
     const owner = core.resolveOwner(flag("to"));
+    const current=party(readState(env)).members.find(m=>m.chat===chat);
+    if(current && current.owner!==owner&&!parsed.flags.has("takeover"))
+      throw Error(lang==="zh"?"该群已由 "+current.owner+" 代理，未改动。确认转交后加 --takeover。":"Already assigned to "+current.owner+". No changes. Use --takeover to explicitly transfer.");
+    if(current&&current.owner===owner&&!["allow-peer","keep","mention-only","all","reaction","bots","from-app"].some(k=>parsed.flags.has(k))){
+      console.error(lang==="zh"?"该会话已在代理此群，保留原设置。":"Already assigned to this session. Existing settings preserved.");
+      await core.reportPoller();await core.followed?.(run, chat);return;
+    }
     const users = await groupUsers(run, chat, L);
+    const allowPeer=flag("allow-peer");
+    if(allowPeer&&(!/^ou_\w+$/.test(allowPeer)||allowPeer===me||!users.some(x=>x.id===allowPeer)))throw Error("Expected one current group member open_id");
     const listed = parseLarkJson(await run(["im", "+chat-messages-list", "--chat-id", chat, "--as", "user", "--order", "desc", "--page-size", "1", "--no-reactions", "--format", "json"]));
     if (!listed.ok) throw new Error(L.lookupFailed(chat, listed.error.message || listed.error.type));
     const top = Number(((listed.data.messages as LarkMessage[] | undefined) ?? [])[0]?.message_position);
-    const { member, previous } = joinParty({ chat, owner, cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction, bots }, env);
+    const { member, previous } = joinParty({ chat, owner, allowPeer,takeover:parsed.flags.has("takeover"), cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, reaction, bots }, env);
     if (previous !== null) console.error(L.partyTakenOver(previous));
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
@@ -255,8 +265,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: await selfNames(run, me, users) }, L);
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  const snap=readState(env),ctrl=control(snap);
+  if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
+  if(replyTo&&!reserveReply(env,chat,me,replyTo))throw Error("Another owner has already claimed this reply");
   const budget = beginSend(chat, env);
-  if (!budget.ok) { console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
+  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
     ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
@@ -291,6 +304,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   const viaExt = ext !== null;
   if (result.ok && (MESSAGE_ID_RE.test(id) || viaExt)) {
+    if(viaExt)updateState(env,state=>{const c=control(state);if(c)c.out[chat]={at:Date.now(),hash:digest(converted.text)}});
+    if(replyTo)settleReply(env,replyTo,false);
     endSend(chat, { id }, env);
     // In a trusted group nothing stops a commitment: keep it so the user can see what was promised for them.
     if (trusted && !approvedReply && commitmentHits(body).length > 0) recordPromise({ chat, id, at: Date.now(), text: body }, env);
@@ -319,6 +334,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
   // Timed out or no id: it may have gone out. Keep the budget spent and never resend.
   const unknown = raw.code === null || result.ok || extUnknown;
+  if(replyTo)settleReply(env,replyTo,!unknown);
   endSend(chat, unknown ? "unknown" : "failed", env);
   if (!extUnknown) console.error(L.sendFailed + " " + (result.ok ? "no message_id" : result.error.message || result.error.type));
   process.exitCode = unknown ? 3 : 1;
@@ -523,8 +539,8 @@ function afterJoin(member: PartyMember, L: Text, env: NodeJS.ProcessEnv, core: P
       console.error(L.autostartOn(enableAutostart(plan)));
     }
   }
-  if (member.all === true) {
-    // Any watch on the same chat would wake the session a second time (a --wide one for every message).
+  {
+    // A matching Party delivery takes priority over ordinary watches.
     const dupes = readState(env).watches.filter((w) => w.chat === member.chat && w.expires > Date.now()).map((w) => w.id);
     if (dupes.length > 0) console.error(L.partyWideDupes(dupes));
   }

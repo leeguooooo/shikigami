@@ -1,3 +1,4 @@
+import { control } from "./routing.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import type { WakeState } from "../../wake.ts";
 
@@ -9,23 +10,41 @@ type Route = {
   name: string;
   scope: string;
   party: boolean;
+  owner?: string;
+  priority?: string;
   watch: boolean;
 };
 export function routes(
   wake: WakeState & {
-    party?: { members?: { chat: string; title?: string }[] };
+    party?: { members?: { chat: string; title?: string; owner?: string }[] };
   },
   now = Date.now(),
 ) {
   const byChat = new Map<string, Route>();
-  for (const m of wake.party?.members ?? [])
+  const c = control(wake);
+  for (const m of wake.party?.members ?? []) {
+    const h = c?.health[m.chat];
+    const current =
+      c && c.since && c.until > now && (!c.only || c.only === m.chat);
     byChat.set(m.chat, {
       chat: m.chat,
       name: m.title || "",
       scope: "group",
       party: true,
+      owner: m.owner,
+      priority:
+        c?.held.includes(m.chat) || c?.excluded.includes(m.chat)
+          ? "manual"
+          : current
+            ? h?.owner === m.owner && h && now - h.at < 90000
+              ? h.state === "offline"
+                ? "fallback"
+                : h.state
+              : "unknown"
+            : undefined,
       watch: false,
     });
+  }
   for (const w of wake.watches) {
     if (w.expires <= now) continue;
     const route = byChat.get(w.chat) ?? {
@@ -215,6 +234,8 @@ export function render(
       scope: string;
       watch?: boolean;
       party?: boolean;
+      owner?: string;
+      priority?: string;
     }[],
   ][] = [
     [c.person, v.people],
@@ -239,6 +260,26 @@ export function render(
       const tags = [
         type !== label ? type : "",
         x.party ? "Party" : "",
+        x.owner ? clean(x.owner) : "",
+        x.priority === "manual"
+          ? c.manual
+          : x.priority === "fallback"
+            ? {
+                zh: "全局兜底",
+                en: "Global fallback",
+                ja: "全体で代行",
+                es: "Respaldo global",
+              }[lang]
+            : x.priority === "online"
+              ? {
+                  zh: "专项在线",
+                  en: "Primary online",
+                  ja: "担当オンライン",
+                  es: "Agente en línea",
+                }[lang]
+              : x.priority
+                ? c.pending
+                : "",
         x.watch ? c.watch : "",
       ].filter(Boolean);
       return (

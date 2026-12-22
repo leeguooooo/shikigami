@@ -19,16 +19,17 @@ import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } 
 import type { AutostartPlan } from "../../lan-autostart.ts";
 import type { PollerService } from "../../poller-service.ts";
 import {
-  cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
+  liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { partyTitle, LOOP_LIMIT, party, pollParty, sendCount } from "./party/party.ts";
+import { partyTitle, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
 import { checkReaction, memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
+import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 
-export const LARK_SPEC = { value: ["external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction", "days"], bool: ["direct", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "reaction", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -50,7 +51,27 @@ function larkWake(lang: Lang): WakeCli {
         "--data", JSON.stringify({ reaction_type: { emoji_type: emoji ?? handoffReaction(readState(env)) } }), "--format", "json"]));
       if (!r.ok) stamp("reaction on " + messageId + " failed: " + (r.error.message || r.error.type));
     },
+    allowWatch: (state,w,msg,ids)=>{
+      const me=[ids.user].flat()[0];
+      if(!me)return true;
+      const p=party(state),m=p.members.find(x=>x.chat===w.chat);
+      if(held(state,w.chat,me))return false;
+      // Party wins only on matching messages. Keep thread-only watches.
+      return !m||!!msg.thread_message_position||!wakesUs(msg,m,me,new Set(p.mine),[ids.bot].flat()[0]);
+    },
     round: async (c) => {
+      const me=[c.ids.user].flat()[0],snapshot=readState(c.env);
+      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me))){
+        const projects=new Map<string,string>();
+        const live=await liveAddresses(c.env,projects);
+        updateState(c.env,s=>{
+          for(const m of party(s).members)if(covered(s,m.chat,me)){
+            const previous=control(s)?.health[m.chat]?.state;
+            const h=probe(s,m,live,Date.now(),projects.get(m.owner.toLowerCase()));
+            if(h&&previous!==h.state)c.log("party: "+m.owner+" "+h.state+" in "+m.chat);
+          }
+        });
+      }
       const report = await pollParty({
         env: c.env, run: c.run, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0], react: (id, emoji) => c.react(id, "user", emoji),
         text: partyNoteText(lang),
@@ -84,7 +105,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], config: [], style: ["days", "limit", "direct"],
-    party: ["to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
+    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all", "reaction"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
@@ -144,6 +165,10 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   }
   const owner = W.resolveOwner(flag("to"), L, env);
   const ttl = parseTtl(flag("for"), L);
+  const overlap=(chat:string)=>{
+    const bound=party(readState(env)).members.find(m=>m.chat===chat);
+    if(bound) console.error(lang==="zh"?"此群已由 "+bound.owner+" 代理。重叠的消息只交给群代理。":"Group assigned to "+bound.owner+". Party handles overlapping messages once.");
+  };
 
   if (sub === "watch") {
     const id = rest[0];
@@ -154,6 +179,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
     if (!result.ok) throw new Error(L.lookupFailed(id, result.error.message || result.error.type));
     const message = ((result.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
     if (message === undefined || typeof message.chat_id !== "string" || !CHAT_ID_RE.test(message.chat_id)) throw new Error(L.lookupFailed(id, "not found"));
+    overlap(message.chat_id);
     await W.watch({ id, chat: message.chat_id, as, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once"),
       thread: typeof message.thread_id === "string" && THREAD_ID_RE.test(message.thread_id) ? message.thread_id : null,
       position: Number.isFinite(Number(message.message_position)) ? Number(message.message_position) : null }, L, env);
@@ -182,6 +208,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   if (!MESSAGE_ID_RE.test(id) || !CHAT_ID_RE.test(chat)) { console.error(L.lookupFailed(id, "lark-cli returned no message_id/chat_id")); process.exitCode = 1; return; }
   // Chat-wide is opt-in: as the user, a direct chat is that person's whole conversation with them.
   const sentAs = parsedResult.identity === "bot" || parsedResult.identity === "user" ? parsedResult.identity : as;
+  overlap(chat);
   await W.watch({ id, chat, as: sentAs, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") }, L, env);
   await nameAfterChat(run, chat, flag("to"), env, sentAs);
 }
