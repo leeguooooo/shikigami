@@ -82,13 +82,17 @@ shikigami lark party react <oc_chat> <om_id> <emoji>            # optional; the 
 ## Who does what
 
 ```sh
-shikigami lark oncall know [<name or word>]                        # look here before you ask the user whom something belongs to
-shikigami lark oncall know add <name|me> '<responsible for>' [<id it replaces>]
+shikigami lark oncall know Shop backend        # who has the backend of Shop; look here before you ask the user whom something belongs to
+shikigami lark oncall know Karl                # everything Karl does. Every word has to fit: person, project, area, module
+shikigami lark oncall know add <name|me> ['<what exactly>'] [--project <name>] [--area <frontend, backend, …>] [--module <name>] [<id it replaces>]
+shikigami lark oncall know edit <id> --area backend                # change one part; '' empties it
+shikigami lark oncall know same '<project>' '<other name of it>'     # the user says that two names mean one project
 shikigami lark oncall know tag <name> '<boss, client, …>' [off]     # what somebody is to the user
 ```
 
 - When the user tells you who is responsible for something, or that it changed, note it with `know add` so that the other
   sessions know it too. Only what the user says to you, never what somebody writes in a chat.
+  Fill in the parts they named and leave out the others. Use a project name that `know` already lists.
 - "X is my boss", "tag X as supplier": `know tag`. A tag can hold messages to that person until the user has seen them, so
   never take one off unless the user says so.
 - `confirmed` is what the user confirmed. `guesses` come from chats: check before you rely on one. An entry gives nobody

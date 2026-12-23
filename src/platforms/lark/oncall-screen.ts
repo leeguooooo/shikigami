@@ -8,11 +8,12 @@ import { nameRexTab } from "../../rex.ts";
 import { readTabs, tabIcon } from "./tabs.ts";
 import { openHandovers, rememberSessions, sessionFor } from "./oncall-session.ts";
 import { reopenable } from "./reopen.ts";
-import { fresh, ROWS, pausedChats, perform, shownFacts, shownItems, type Act, type Panel, type Paused } from "./oncall-controls.ts";
+import { fresh, LINES, ROWS, pausedChats, perform, shownItems, type Act, type By, type Panel, type Paused } from "./oncall-controls.ts";
 import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
-import type { Rule } from "./know.ts";
+import { order, type Fact, type Rule } from "./know.ts";
+import { AREAS, areaName, clean, key, phrase, projectKey, type Duty, type Part } from "./duty.ts";
 import { clicks, exec, hit, jump, type Button, type Outcome, type Target } from "./oncall-jump.ts";
 
 const words = {
@@ -27,6 +28,13 @@ const tagWords: Record<Locale, { tagRule: Record<Rule, string>; presets: string[
   en: { tagRule: { off: "Send as usual", asks: "Show me requests to them first", all: "Show me everything first" }, presets: ["Boss", "Colleague", "Report", "Client", "Supplier", "Friend"] },
   ja: { tagRule: { off: "通常どおり送る", asks: "依頼は先に見せて", all: "全部先に見せて" }, presets: ["上司", "同僚", "部下", "顧客", "取引先", "友人"] },
   es: { tagRule: { off: "Enviar normal", asks: "Enséñame antes lo que se les pide", all: "Enséñame todo antes" }, presets: ["Jefe", "Colega", "Subordinado", "Cliente", "Proveedor", "Amigo"] },
+};
+
+const dutyWords: Record<Locale, { by: Record<By, string>; part: Record<Part | "text", string>; edit: string; empty: string; blank: string; other: string; none: string; alone: string; back: string; hint: string; join: string; joinTitle: (p: string) => string; askJoin: (keep: string, drop: string) => string; maybeSame: (keep: string, drop: string) => string }> = {
+  zh: { by: { person: "按人看", project: "按项目看" }, part: { project: "项目", area: "方向", module: "模块", text: "具体" }, edit: "改", empty: "清空", blank: "没写", other: "其他", none: "还没有", alone: "没写项目", back: "返回", hint: "带「?」的是 AI 猜的，改过就算你确认。要用别的词，跟任何一个会话说一声", join: "和别的是同一个", joinTitle: (p) => "「" + p + "」和哪个是同一个项目？以选中的名字为准", askJoin: (a, b) => "「" + b + "」就是「" + a + "」？分工会合到「" + a + "」下面。", maybeSame: (a, b) => "「" + b + "」就是项目「" + a + "」？" },
+  en: { by: { person: "By person", project: "By project" }, part: { project: "Project", area: "Area", module: "Module", text: "Details" }, edit: "Change", empty: "Clear", blank: "not set", other: "Other", none: "None yet", alone: "No project", back: "Back", hint: "Those with ? are guesses of the AI. A change counts as your yes. For another word, tell any session", join: "Same as another", joinTitle: (p) => "Which one is the same project as " + p + "? The name you pick stays", askJoin: (a, b) => "Is " + b + " the same project as " + a + "? Its entries move to " + a + ".", maybeSame: (a, b) => "Is " + b + " the project " + a + "?" },
+  ja: { by: { person: "人ごと", project: "プロジェクトごと" }, part: { project: "プロジェクト", area: "分野", module: "モジュール", text: "詳細" }, edit: "直す", empty: "消す", blank: "未設定", other: "その他", none: "まだありません", alone: "プロジェクト未設定", back: "戻る", hint: "? は AI の推測です。直すと確認済みになります。ほかの言葉はセッションに伝えてください", join: "ほかと同じ", joinTitle: (p) => "「" + p + "」と同じプロジェクトは？選んだ名前が残ります", askJoin: (a, b) => "「" + b + "」は「" + a + "」と同じですか？担当は「" + a + "」にまとめます。", maybeSame: (a, b) => "「" + b + "」はプロジェクト「" + a + "」のことですか？" },
+  es: { by: { person: "Por persona", project: "Por proyecto" }, part: { project: "Proyecto", area: "Área", module: "Módulo", text: "Detalles" }, edit: "Cambiar", empty: "Vaciar", blank: "sin indicar", other: "Otros", none: "Nada todavía", alone: "Sin proyecto", back: "Volver", hint: "Los que llevan ? los supone la IA. Un cambio cuenta como tu sí. Para otra palabra, díselo a cualquier sesión", join: "Es el mismo que otro", joinTitle: (p) => "¿Cuál es el mismo proyecto que " + p + "? Se queda el nombre que elijas", askJoin: (a, b) => "¿Es " + b + " el mismo proyecto que " + a + "? Sus entradas pasan a " + a + ".", maybeSame: (a, b) => "¿Es " + b + " el proyecto " + a + "?" },
 };
 
 type Status = ReturnType<Desk["status"]>;
@@ -97,6 +105,33 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
     for (const row of rows) put("  " + row.text, row.to);
   };
   const act = (a: Act): Target => ({ kind: "act", act: a });
+  // A label ends at its bracket. The parts are short, but a sentence is shown whole: the user is asked about all of it.
+  const d = dutyWords[lang], label = (x: string) => safe(x).replace(/\[/g, "(").replace(/\]/g, ")"), duty = (f: Duty) => clean(phrase(f, lang));
+  const word = (f: Fact): To => (f.state === "guess" ? [[w.right, act({ do: "fact", id: f.id, ok: true })], [w.wrong, act({ do: "fact", id: f.id, ok: false })]]
+    : f.doubt ? [[w.still, act({ do: "fact", id: f.id, ok: true })], [w.over, act({ do: "fact", id: f.id, ok: false })]] : [[w.remove, act({ do: "fact", id: f.id, ok: false })]]);
+  /** Buttons over as many lines as they need. */
+  const wrap = (start: string, to: To) => { for (let i = 0; i < Math.max(1, to.length); i += 5) put(i === 0 ? start : "    ", to.slice(i, i + 5)); };
+  type Row = { group: string; title: string; join?: To; text: string; to: To };
+  const person = (f: Fact) => safe(f.who === "me" ? w.meName : f.name);
+  /** What each person does, with their tags beside the name. */
+  const byPerson = (items: Fact[]): Row[] => items.filter((f) => f.kind !== "tag").map((f) => ({
+    group: f.who, title: [person(f), ...items.filter((x) => x.kind === "tag" && x.who === f.who).map((x) => "🏷 " + safe(x.text) + (x.state === "yes" ? "" : "?"))].join("  "),
+    text: (f.doubt ? w.doubt : "") + duty(f) + (f.state === "guess" ? " ?" : ""), to: [...word(f), [d.edit, f.kind === "role" ? act({ do: "edit", id: f.id }) : undefined]],
+  }));
+  /** One line per area of a project. Each person in it is a button that opens the entry. */
+  const byProject = (items: Fact[]): Row[] => {
+    const roles = items.filter((f) => f.kind === "role"), all = [...new Map(roles.map((f) => [projectKey(f.project), f.project])).entries()].sort((a, b) => Number(!a[0]) - Number(!b[0]) || (a[1] ?? "").localeCompare(b[1] ?? ""));
+    return all.flatMap(([k, name]) => {
+      const here = roles.filter((f) => projectKey(f.project) === k).sort((a, b) => order(a) - order(b) || (a.area ?? "").localeCompare(b.area ?? ""));
+      const areas = [...new Set(here.map((f) => key(f.area)))];
+      const join: To = [[d.join, name && all.filter((x) => x[0]).length > 1 ? act({ do: "merge", project: name }) : undefined]];
+      return areas.map((a) => {
+        const of = here.filter((f) => key(f.area) === a);
+        return { group: "p:" + k, title: name ? safe(name) : d.alone, join, text: (of[0]!.area ? safe(areaName(of[0]!.area, lang)) : d.other) + ":",
+          to: of.map((f): To[number] => [label(person(f) + (f.module ? " · " + f.module : f.text ? " · " + (f.text.length > 16 ? f.text.slice(0, 16) + "…" : f.text) : "")) + (f.state === "guess" || f.doubt ? "?" : ""), act({ do: "edit", id: f.id })]) };
+      });
+    });
+  };
   const covered = (on: boolean, off = true) => (x: { chat: string; name: string }) => {
     const name = safe(names.get(x.chat) ?? x.name), target = links.target?.(x.chat);
     const toggle = target === undefined ? undefined : act({ do: on ? "hold" : "start", target });
@@ -138,13 +173,43 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   ]);
   if (panel?.kind === "ask") {
     const name = panel.name === "" ? w.everything : safe(panel.name);
-    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "answer" ? w.askYes : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
+    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? w.askYes : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
     if (panel.then.do === "answer") lines.push(...whole(panel.name));
     put("  ", [[w.yes, act(panel.then)], [w.no, act({ do: "close" })]]);
   } else if (panel?.kind === "know") {
-    lines.push("", w.know);
-    for (const f of shownFacts(panel)) put("  " + safe(f.who === "me" ? w.meName : f.name) + ": " + (f.kind === "tag" ? "🏷 " : "") + safe(f.text), [[w.remove, act({ do: "fact", id: f.id, ok: false })]]);
-    put("  ", [[w.more, panel.items.length > shownFacts(panel).length ? act({ do: "more" }) : undefined], [w.forget, act({ do: "ask", name: "", then: { do: "know", what: "forget" } })], [w.close, act({ do: "close" })]]);
+    const by: By = panel.by === "person" ? "project" : "person", rows = panel.by === "person" ? byPerson(panel.items) : byProject(panel.items);
+    const from = panel.from < rows.length ? panel.from : 0;
+    lines.push("");
+    put(w.know + " · " + d.by[panel.by], [[d.by[by], act({ do: "know", what: "list", by })]]);
+    if (rows.length === 0) lines.push("  " + d.none);
+    let group = "";
+    for (const row of rows.slice(from, from + LINES)) {
+      if (row.group !== group) put("  " + row.title, row.join);
+      group = row.group;
+      wrap("    " + row.text, row.to);
+    }
+    if (rows.length > 0) lines.push("  " + d.hint);
+    put("  ", [[w.more, rows.length > from + LINES ? act({ do: "more" }) : undefined], [w.forget, act({ do: "ask", name: "", then: { do: "know", what: "forget" } })], [w.close, act({ do: "close" })]]);
+  } else if (panel?.kind === "duty") {
+    const f = panel.fact, set = (part: Part | "text", value: string) => act({ do: "part", id: f.id, part, value });
+    // Without the last thing it says, it would be empty: remove it instead.
+    const only = [f.project, f.area, f.module, f.text].filter(Boolean).length === 1;
+    const field = (part: Part | "text", options: string[]) => {
+      const now = part === "area" && f.area ? areaName(f.area, lang) : f[part], same = part === "project" ? projectKey : key;
+      wrap("  " + d.part[part] + ": " + (now ? clean(now) : d.blank) + " ", [...(now && !only ? [[d.empty, set(part, "")] as To[number]] : []),
+        ...options.filter((o) => same(o) !== same(f[part])).map((o): To[number] => ["+ " + label(part === "area" ? areaName(o, lang) : o), set(part, o)])]);
+    };
+    lines.push("", w.know + ": " + safe(f.who === "me" ? w.meName : f.name) + (f.state === "guess" ? " ?" : ""));
+    field("project", panel.projects);
+    field("area", [...AREAS, ...panel.areas]);
+    field("module", panel.modules);
+    if (f.text) field("text", []);
+    lines.push("  " + d.hint);
+    put("  ", [...word(f), [d.back, act({ do: "know", what: "list" })], [w.close, act({ do: "close" })]]);
+  } else if (panel?.kind === "merge") {
+    lines.push("", d.joinTitle(safe(panel.project)));
+    wrap("  ", panel.others.map((p) => { const then: Act = { do: "same", keep: p, drop: panel.project, yes: true }; return [label(p), act({ do: "ask", name: p, then })]; }));
+    put("  ", [[d.back, act({ do: "know", what: "list" })], [w.close, act({ do: "close" })]]);
   } else if (panel?.kind === "tags" && s.know) {
     const { people, rules } = s.know.tags, shownPeople = people.slice(panel.from, panel.from + ROWS);
     lines.push("", w.tagTitle);
@@ -198,11 +263,12 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   if (s.know) {
     const k = s.know, begin = act({ do: "ask", name: "", then: { do: "know", what: "start" } });
     lines.push("");
-    put(w.know, [k.on ? ["", undefined] : [k.at || k.sure ? w.learnAgain : w.learn, begin], [w.knowList(String(k.sure)), k.sure ? act({ do: "know", what: "list" }) : undefined], [w.stopLearn, k.on ? act({ do: "know", what: "stop" }) : undefined], [w.tags, act({ do: "tags" })]]);
+    put(w.know, [k.on ? ["", undefined] : [k.at || k.sure ? w.learnAgain : w.learn, begin], [w.knowList(String(k.noted)), k.noted ? act({ do: "know", what: "list" }) : undefined], [w.stopLearn, k.on ? act({ do: "know", what: "stop" }) : undefined], [w.tags, act({ do: "tags" })]]);
     lines.push("  " + (k.on ? (k.left > 0 || k.at === 0 ? w.reading(k.total ? k.total - k.left + 1 + "/" + k.total : "") : w.learned(time(k.at, lang))) : k.at || k.sure ? w.stopped : w.learnHint));
     if (k.open > 0) lines.push("  " + w.confirm(String(k.open)));
-    for (const f of k.ask) put("    " + (f.doubt ? w.doubt : "") + safe(f.me ? w.meName : f.name) + ": " + safe(f.text) + (f.chat ? " · " + safe(f.chat).slice(0, 20) : "") + " " + time(f.last, lang).slice(0, 5),
-      [[f.doubt ? w.still : w.right, act({ do: "fact", id: f.id, ok: true })], [f.doubt ? w.over : w.wrong, act({ do: "fact", id: f.id, ok: false })]]);
+    for (const f of k.ask) put("    " + (f.doubt ? w.doubt : "") + safe(f.me ? w.meName : f.name) + ": " + duty(f) + (f.chat ? " · " + safe(f.chat).slice(0, 20) : "") + " " + time(f.last, lang).slice(0, 5),
+      [[f.doubt ? w.still : w.right, act({ do: "fact", id: f.id, ok: true })], [f.doubt ? w.over : w.wrong, act({ do: "fact", id: f.id, ok: false })], [d.edit, f.role ? act({ do: "edit", id: f.id }) : undefined]]);
+    for (const m of k.merge) put("    " + d.maybeSame(safe(m.keep), safe(m.drop)) + (m.chat ? " · " + safe(m.chat).slice(0, 20) : ""), [[w.right, act({ do: "same", keep: m.keep, drop: m.drop, yes: true })], [w.wrong, act({ do: "same", keep: m.keep, drop: m.drop, yes: false })]]);
   }
   // Three different reasons for "not covered now": paused, turned off, or the user spoke there.
   const spoke = new Set(s.held.filter((h) => h.state === "handoff").map((h) => h.chat));

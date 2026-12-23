@@ -1,7 +1,8 @@
 import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
-import { knows } from "../know.ts";
+import { concerned, knows } from "../know.ts";
+import type { Locale } from "../oncall-view.ts";
 import { readsAsAi } from "../style.ts";
 import { unmark } from "../mark.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
@@ -260,6 +261,10 @@ export interface PartyNoteText {
   know?: string;
   /** `only` for a trusted group: no "--ask and wait". */
   onlyTrusted?: string;
+  /** Line before the people whose duties fit the messages, as the user confirmed them; `duties` is that line, filled in per wake. */
+  whose?: (people: string) => string;
+  duties?: string;
+  lang?: Locale;
   quoted: string;
   /** Header of the wake for a decided ask. */
   decided?: (yes: boolean, chat: string, id: string) => string;
@@ -286,7 +291,7 @@ function clip(text: string, bytes: number): string {
  * budget are counted, never silently left out. A single message keeps the one-message note. */
 export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, T: PartyNoteText, brief = false, people: Trusted | null = null): string {
   if (items.length === 1) return partyNote(items[0]!.message, member, items[0]!.kind, T, brief, people);
-  const trust = trustLine(items.map((x) => x.message), member, T, people), room = BATCH_BYTES - Buffer.byteLength(trust.join("\n"));
+  const trust = [...trustLine(items.map((x) => x.message), member, T, people), ...(T.duties !== undefined ? [T.duties] : [])], room = BATCH_BYTES - Buffer.byteLength(trust.join("\n"));
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
   const shown: string[][] = [];
   let used = 0;
@@ -294,7 +299,7 @@ export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind
     const { message, kind } = items[i]!;
     const speaker = message.sender?.name || message.sender?.id || "?";
     const head = T.item !== undefined ? T.item(speaker, kind, String(message.message_id)) : speaker + " (" + kind + ", " + String(message.message_id) + "):";
-    const body = clip(plainText(message), BATCH_ITEM_BYTES).split("\n").map((line) => "> " + line);
+    const body = clip(plainText(message), Math.min(BATCH_ITEM_BYTES, Math.max(200, room - Buffer.byteLength(head) - 20))).split("\n").map((line) => "> " + line);
     const size = Buffer.byteLength([head, ...body].join("\n")) + 1;
     if (shown.length > 0 && used + size > room) break;
     shown.unshift([head, ...body]);
@@ -339,10 +344,16 @@ function trustLine(messages: LarkMessage[], member: PartyMember, T: PartyNoteTex
   return names.size === 0 ? [] : [T.person([...names.values()].slice(0, 5).join(", "))];
 }
 
+/** Who is responsible for what the messages are about, when the user's notes say so. */
+function dutyLine(text: string, deps: Pick<PartyPollDeps, "env" | "text">): string | undefined {
+  const { whose, lang } = deps.text, people = whose === undefined ? [] : concerned(deps.env, text, lang ?? "en");
+  return whose === undefined || people.length === 0 ? undefined : whose(clip(people.join("; "), 400));
+}
+
 export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText, brief = false, people: Trusted | null = null): string {
   const speaker = message.sender?.name || message.sender?.id || "?";
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
-  const trust = trustLine([message], member, T, people), room = NOTE_CONTENT_BYTES - Buffer.byteLength(trust.join("\n"));
+  const trust = [...trustLine([message], member, T, people), ...(T.duties !== undefined ? [T.duties] : [])], room = NOTE_CONTENT_BYTES - Buffer.byteLength(trust.join("\n"));
   let content = plainText(message);
   if (Buffer.byteLength(content) > room) {
     while (Buffer.byteLength(content) > room - 4) content = content.slice(0, Math.floor(content.length * 0.9));
@@ -657,7 +668,8 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
   const context = deps.context?.(member.owner) ?? null;
   const brief = deps.text.brief !== undefined && knowsRules(member, context, deps.now());
-  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text.know !== undefined && !brief && knows(deps.env) ? { ...deps.text, silent: deps.text.silent + "\n" + deps.text.know } : deps.text, brief, readTrusted(deps.env, deps.selfUser)));
+  const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), duties: dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps) };
+  const code = await deps.deliver(member.owner, partyBatchNote(items, member, text, brief, readTrusted(deps.env, deps.selfUser)));
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {
     state.inflight = state.inflight.filter((x) => !keys.includes(x));

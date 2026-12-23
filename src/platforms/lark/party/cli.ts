@@ -56,7 +56,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
   return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, topic: P.partyTopic, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
-    silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, know: P.partyKnow, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
+    silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, know: P.partyKnow, whose: P.partyWhose, lang, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     quiet: P.partyQuiet, unmarked: P.partyUnmarked, marked: P.partyMarked, brief: P.partyBrief,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
