@@ -69,11 +69,12 @@ test("the list belongs to one account, and anything unreadable trusts nobody", (
 
 test("on call: a promise passes only when everybody who wrote is trusted, and the draft is told the limits", () => {
   const inner = desk as unknown as { sound(p: Plan, reply: unknown, messages: LarkMessage[], fresh: LarkMessage[]): boolean; trusts(m: LarkMessage[], owner: string): boolean; prompt(t: Target, text: string, earlier: string, trusted: boolean): string };
+  // English: a Chinese draft also needs stop-slop, which CI does not have.
   const one = [said("om_1", LIN)], both = [...one, said("om_2", KARL)];
-  expect(inner.sound(plan, "我来改", one, one)).toBeFalse();
+  expect(inner.sound(plan, "I'll fix it", one, one)).toBeFalse();
   desk.setTrusted(LIN, "小林");
-  expect(inner.sound(plan, "我来改", one, one)).toBeTrue();
-  expect(inner.sound(plan, "我来改", both, both)).toBeFalse();
+  expect(inner.sound(plan, "I'll fix it", one, one)).toBeTrue();
+  expect(inner.sound(plan, "I'll fix it", both, both)).toBeFalse();
   expect(inner.trusts([said("om_3", ME)], ME)).toBeFalse();
   expect(inner.trusts([], ME)).toBeFalse();
   expect(inner.prompt(lin, "x", "", true)).toContain("production releases, deleting data, money");
