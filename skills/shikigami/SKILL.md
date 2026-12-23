@@ -63,6 +63,10 @@ shikigami lark party react <oc_chat> <om_id>                    # a notice that 
 - Not every message needs an answer. Stay silent when it is settled or meant for someone else.
 - You write as the user. Do not promise work, dates or decisions for them. Ask in the group with `--ask`, or ask
   the user.
+- Write about as much as the others do. `party send --check` tests a draft without sending it. `--long` is for text
+  that needs its length.
+- Lost the rules of a group? `shikigami lark party rules <oc_chat>` prints them.
+- The user wants it visible that an agent writes: `shikigami lark party label <oc_chat> on`.
 - A refused send says why and shows the sentence. Fix that sentence and keep the facts. Do not go around the check with
   another tool.
 - If a send ends without a confirmed result, look in the chat before sending again.

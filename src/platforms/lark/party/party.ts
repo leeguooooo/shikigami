@@ -25,6 +25,8 @@ export const ALL_WINDOW_MS = 3_600_000;
 const PENDING_MS = 5 * 60_000;
 const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
+/** lark-cli gives message times to the minute. */
+const LATE_MS = 90_000;
 const NOTE_CONTENT_BYTES = 2100;
 
 export interface PartyMember {
@@ -49,6 +51,10 @@ export interface PartyMember {
   /** Messages from bots and apps that still wake (`--bots`: any; `--from-app`: these app ids). Unset: people only. */
   bots?: "all" | string[];
   allowPeer?: string;
+  /** The user wants agent-written messages marked as such in this group (`party label`). */
+  label?: boolean;
+  /** When this session last got the full rules, how big its context was then, and the short wakes since. */
+  told?: { owner: string; at: number; context: number | null; wakes: number };
   /** Sends an hour the user allows in this group (`party limit`). Unset: LOOP_LIMIT. */
   limit?: number;
 }
@@ -67,6 +73,25 @@ export function setLimit(chat: string, limit: number | null, env: NodeJS.Process
   });
 }
 
+/** Set or clear the mark on agent-written messages. Null when this machine has not joined the group. */
+export function setLabel(chat: string, on: boolean, env: NodeJS.ProcessEnv): PartyMember | null {
+  return updateState(env, (state) => {
+    const m = party(state).members.find((x) => x.chat === chat);
+    if (m === undefined) return null;
+    if (on) m.label = true;
+    else delete m.label;
+    return m;
+  });
+}
+
+/** The full rules go out again after this many short wakes, this long, or once the session's context shrank (compacted, cleared). */
+const TOLD_WAKES = 30, TOLD_MS = 12 * 3_600_000;
+export function knowsRules(member: PartyMember, context: number | null, now: number): boolean {
+  const t = member.told;
+  return t !== undefined && t.owner === member.owner && t.wakes < TOLD_WAKES && now - t.at < TOLD_MS &&
+    (t.context === null || context === null || context >= t.context);
+}
+
 export interface PartyState {
   members: PartyMember[];
   cursors: Record<string, number>;
@@ -81,6 +106,10 @@ export interface PartyState {
   mine: string[];
   /** Questions the agent left for the user to decide with a reaction (👍 yes, 👎 no). */
   asks: PartyAsk[];
+  /** chat → when our agent reacted in the last hour. */
+  reacts: Record<string, number[]>;
+  /** chat → an unfinished run of messages in an --all group: its newest id, when that one and the first were seen. */
+  settle: Record<string, { id: string; at: number; first: number }>;
   /** chat → when our agent started each send in the last hour (--all groups: at most LOOP_LIMIT per rolling hour). */
   times: Record<string, number[]>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
@@ -128,7 +157,7 @@ export function verdict(reactions: Array<{ emoji?: string; by?: string }>, self:
 }
 
 export function emptyParty(): PartyState {
-  return { members: [], cursors: {}, polled: {}, sends: {}, pending: {}, sent: [], mine: [], asks: [], times: {}, approved: [], promises: [] };
+  return { members: [], cursors: {}, polled: {}, sends: {}, pending: {}, sent: [], mine: [], asks: [], times: {}, reacts: {}, settle: {}, approved: [], promises: [] };
 }
 
 export function party(state: LarkState): PartyState {
@@ -187,6 +216,13 @@ export interface PartyNoteText {
   notice?: (chat: string, id: string) => string;
   silent: string;
   only: string;
+  /** For messages of an --all group that nobody addressed to the user: no reaction either. */
+  quiet?: string;
+  /** Replaces the words in `only` that say there is no AI marker, where the user wants one. */
+  unmarked?: string;
+  marked?: string;
+  /** Instead of the rules, once the session has them. */
+  brief?: (chat: string, id: string, trusted: boolean) => string;
   /** `only` for a trusted group: no "--ask and wait". */
   onlyTrusted?: string;
   quoted: string;
@@ -213,8 +249,8 @@ function clip(text: string, bytes: number): string {
 
 /** Several messages for us from one round in one group: one wake. Newest kept whole first; older ones beyond the
  * budget are counted, never silently left out. A single message keeps the one-message note. */
-export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, T: PartyNoteText): string {
-  if (items.length === 1) return partyNote(items[0]!.message, member, items[0]!.kind, T);
+export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, T: PartyNoteText, brief = false): string {
+  if (items.length === 1) return partyNote(items[0]!.message, member, items[0]!.kind, T, brief);
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
   const shown: string[][] = [];
   let used = 0;
@@ -233,11 +269,7 @@ export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind
   return [
     T.batch !== undefined ? T.batch(items.length, group) : "[lark party] " + items.length + " new messages for you in Lark group " + group + ":",
     ...(left > 0 ? [T.more !== undefined ? T.more(left) : left + " earlier message(s) not shown:"] : []),
-    T.readFirst + " shikigami lark party read " + member.chat,
-    T.answer + " shikigami lark party send " + member.chat + " --reply-to " + latest + " -- '…'",
-    ...(T.notice !== undefined ? [T.notice(member.chat, "<om_id>")] : []),
-    T.silent,
-    member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
+    ...guidance(member, T, latest, "<om_id>", items.some((x) => x.kind !== "message"), brief),
     "",
     T.quoted,
     ...shown.flatMap((lines) => ["", ...lines]),
@@ -249,7 +281,21 @@ export function plainText(message: LarkMessage): string {
   return message.content ?? "";
 }
 
-export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText): string {
+/** What the agent has to know to answer: everything, or for a session that has the rules just the commands. */
+export function guidance(member: PartyMember, T: PartyNoteText, id: string, reactTo: string, addressed: boolean, brief = false): string[] {
+  const trusted = member.trusted !== undefined;
+  if (brief && T.brief !== undefined) return [T.brief(member.chat, id, trusted)];
+  const only = trusted && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only;
+  return [
+    T.readFirst + " shikigami lark party read " + member.chat,
+    T.answer + " shikigami lark party send " + member.chat + " --reply-to " + id + " -- '…'",
+    ...(addressed ? (T.notice !== undefined ? [T.notice(member.chat, reactTo)] : []) : T.quiet !== undefined ? [T.quiet] : []),
+    T.silent,
+    member.label === true && T.marked !== undefined ? only.replace(T.unmarked ?? "", "") + " " + T.marked : only,
+  ];
+}
+
+export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText, brief = false): string {
   const speaker = message.sender?.name || message.sender?.id || "?";
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
   let content = plainText(message);
@@ -259,11 +305,7 @@ export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeK
   }
   return [
     (kind === "mention" ? T.mentioned : kind === "reply" ? T.replied : T.wrote ?? T.mentioned)(speaker, group),
-    T.readFirst + " shikigami lark party read " + member.chat,
-    T.answer + " shikigami lark party send " + member.chat + " --reply-to " + String(message.message_id) + " -- '…'",
-    ...(T.notice !== undefined ? [T.notice(member.chat, String(message.message_id))] : []),
-    T.silent,
-    member.trusted !== undefined && T.onlyTrusted !== undefined ? T.onlyTrusted : T.only,
+    ...guidance(member, T, String(message.message_id), String(message.message_id), kind !== "message", brief),
     "",
     T.quoted,
     ...content.split("\n").map((line) => "> " + line),
@@ -280,17 +322,21 @@ export interface PartyPollDeps {
   log: (line: string) => void;
   text: PartyNoteText;
   selfUser: string | undefined;
+  /** How long an --all group must be quiet before its messages wake the session, so that one thought sent in pieces is one wake. */
+  settleMs?: number;
+  /** Tokens in the context of the session behind an address, when it can be told. */
+  context?: (owner: string) => number | null;
   /** Our own app id (lark-cli's appId): its messages never wake, even with --bots. */
   selfBot?: string;
   onError?: (error: LarkError) => Promise<void>;
 }
 
-export interface PartyReport { delivered: number; failed: number; members: number; errors: string[]; /** Groups Lark would not let us read. */ unread: string[] }
+export interface PartyReport { delivered: number; failed: number; members: number; errors: string[]; /** Groups Lark would not let us read. */ unread: string[]; /** Groups whose messages wait for the next ones. */ settling: number }
 
 /** One round over every group this machine has joined. */
 export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
   const { env, now } = deps;
-  const report: PartyReport = { delivered: 0, failed: 0, members: 0, errors: [], unread: [] };
+  const report: PartyReport = { delivered: 0, failed: 0, members: 0, errors: [], unread: [], settling: 0 };
   const expired = updateState(env, (state) => {
     const p = party(state);
     const gone = p.members.filter((m) => m.keep !== true && now() - m.active > PARTY_IDLE_MS);
@@ -347,7 +393,12 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       reached = num(m.message_position)!;
     }
     const current = party(readState(env)).members.find((x) => x.chat === chat);
-    if (batch.length > 0 && current !== undefined && (await deliverTo(deps, batch, current, report)) === "retry") {
+    const waits = batch.length > 0 && current !== undefined && unsettled(deps, chat, batch);
+    if (waits === true) {
+      reached = beforeBatch;
+      complete = false;
+      report.settling++;
+    } else if (batch.length > 0 && current !== undefined && (await deliverTo(deps, await stillOpen(deps, batch, listed, self, chat), current, report)) === "retry") {
       reached = beforeBatch;
       complete = false;
     }
@@ -358,6 +409,40 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     });
   })]);
   return report;
+}
+
+/** Are the people in an --all group still writing? An @-mention or a reply to us goes out at once, and nothing waits longer than three times settleMs. */
+function unsettled(deps: PartyPollDeps, chat: string, batch: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>): boolean {
+  const quiet = deps.settleMs ?? 0, now = deps.now(), id = String(batch[batch.length - 1]!.message.message_id);
+  return updateState(deps.env, (state) => {
+    const p = party(state), old = p.settle[chat];
+    if (quiet > 0 && batch.every((x) => x.kind === "message")) {
+      const s = { id, at: old?.id === id ? old.at : now, first: old?.first ?? now };
+      if (now - s.at < quiet && now - s.first < 3 * quiet) { p.settle[chat] = s; return true; }
+    }
+    delete p.settle[chat];
+    return false;
+  });
+}
+
+/** Without the messages the user or their agent has already answered or reacted to (#42). The reaction is looked up only when
+ * the wake is late: a fresh one is delivered before anybody could have reacted. */
+async function stillOpen<T extends { message: LarkMessage; kind: WakeKind }>(deps: PartyPollDeps, batch: T[], listed: readonly LarkMessage[], self: string, chat: string): Promise<T[]> {
+  const state = readState(deps.env);
+  const replied = new Set(listed.filter((m) => m.sender?.id === self && m.deleted !== true && m.reply_to).map((m) => String(m.reply_to)));
+  const done = new Set(batch.map((x) => String(x.message.message_id)).filter((id) => replied.has(id) || state.handled.includes("answered:" + id) || state.handled.includes("reacted:" + id)));
+  const late = batch.filter((x) => { const id = String(x.message.message_id), at = larkTime(x.message.create_time); return !done.has(id) && ((state.attempts["p:" + id + "@" + chat] ?? 0) > 0 || (at !== null && deps.now() - at > LATE_MS)); });
+  await each(late.slice(0, 10), async (x) => {
+    const id = String(x.message.message_id);
+    try {
+      const found = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: id, page_size: 50 }), "--format", "json"]));
+      if (found.ok && ((found.data.items as ReactionItem[] | undefined) ?? []).some((i) => i.operator?.operator_id === self)) done.add(id);
+    } catch { /* not known: wake */ }
+  });
+  if (done.size === 0) return batch;
+  updateState(deps.env, (s) => { s.handled.push(...[...done].flatMap((id) => ["p:" + id + "@" + chat, id]).filter((k) => !s.handled.includes(k))); });
+  deps.log("party: no wake for " + [...done].join(", ") + " in " + chat + ": already answered or reacted to");
+  return batch.filter((x) => !done.has(String(x.message.message_id)));
 }
 
 /** Asks: the user's 👍 / 👎 on the question wakes the agent that asked. Dropped after 3 days. */
@@ -456,7 +541,9 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   if (items.length === 0) return "done";
   const keys = items.map((x) => keyOf(x.message));
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
-  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text));
+  const context = deps.context?.(member.owner) ?? null;
+  const brief = deps.text.brief !== undefined && knowsRules(member, context, deps.now());
+  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text, brief));
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {
     state.inflight = state.inflight.filter((x) => !keys.includes(x));
@@ -467,7 +554,12 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
     }
     for (const k of keys) delete state.attempts[k];
     state.handled.push(...keys,...items.map(x=>String(x.message.message_id)));
-    if (!retry) { const m = party(state).members.find((x) => x.chat === member.chat); if (m !== undefined) m.active = deps.now(); }
+    if (!retry) { const m = party(state).members.find((x) => x.chat === member.chat); if (m !== undefined) {
+      m.active = deps.now();
+      // Only a wake that surely arrived has told the rules.
+      if (brief && m.told !== undefined) m.told = { ...m.told, wakes: m.told.wakes + 1, context: context ?? m.told.context };
+      else if (code === 0 && deps.text.brief !== undefined) m.told = { owner: member.owner, at: deps.now(), context, wakes: 0 };
+    } }
     return retry;
   });
   if (!retry) {
@@ -481,7 +573,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.settle[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
@@ -503,6 +595,7 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
       ...(input.bots !== undefined ? { bots: input.bots } : {}),
       // The limit is the user's setting for the group, whichever session answers there.
       ...(old?.limit !== undefined ? { limit: old.limit } : {}),
+      ...(old?.label === true ? { label: true } : {}),
       // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     p.members = [...p.members.filter((m) => m !== old), member];
@@ -584,6 +677,16 @@ export function endSend(chat: string, outcome: { id: string } | "failed" | "unkn
     p.mine = [...p.mine, outcome.id].slice(-KEEP);
     const m = p.members.find((x) => x.chat === chat);
     if (m !== undefined) m.active = now;
+  });
+}
+
+/** Note a reaction: its message needs no wake any more. Returns how many there were in the last hour. */
+export function noteReaction(chat: string, id: string, env: NodeJS.ProcessEnv, now = Date.now()): number {
+  return updateState(env, (state) => {
+    const p = party(state);
+    if (!state.handled.includes("reacted:" + id)) state.handled.push("reacted:" + id);
+    p.reacts[chat] = [...(p.reacts[chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS), now];
+    return p.reacts[chat].length;
   });
 }
 

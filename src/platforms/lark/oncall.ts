@@ -33,6 +33,7 @@ import {
   type Target,
 } from "./oncall-policy.ts";
 import { commitmentHits } from "./commitment.ts";
+import { mark } from "./mark.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
@@ -790,7 +791,9 @@ export class Desk {
       !passesChatCheck(reply, history)
     )
       return this.save(p, r, "review", "draft");
-    return this.reply(p, r, t, m, reply, runId, fresh.length);
+    // Standing in for a session in a group where the user wants agent-written messages marked.
+    const labelled = assignment && (binding(readState(), t.chat) as { label?: boolean } | undefined)?.label === true;
+    return this.reply(p, r, t, m, labelled ? mark(reply) : reply, runId, fresh.length);
   }
   /** What was said before the new messages, by whom. Without it the draft only sees what came after the hand-over. */
   private async earlier(p: Plan, t: Target, fresh: LarkMessage[]): Promise<string> {

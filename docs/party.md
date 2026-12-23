@@ -142,6 +142,29 @@ Before drafting, read stop-slop-zh and your private chat-style.md if configured.
 
 Chinese drafts require stop-slop 1.12.0 or newer on PATH. The CLI passes prior text via stdin to `detect --chat --history -` and removes its private draft file after checking. A failed lookup or missing compatible checker stops delivery. The same checks apply before the external fallback. Use `--ask` for a decision, not to skip writing checks.
 
+`party send --check` runs all of these checks, prints every reason and how many sends are left this hour, and sends
+nothing. It costs no send. Exit 4 means the message would be refused.
+
+A message several times longer than what the other people in the group usually write is refused too (at least five of
+their recent messages to compare with, links not counted). Keep what the reader has to do next and put the rest in a
+document, or send it with `--long` when the length is needed. After a send, the CLI says when a third or more of the
+latest messages are yours.
+
+### Fewer and shorter wakes
+
+- In an `--all` group, messages that do not address you wait until nobody has written for 8 seconds (at most 24), so a
+  thought sent in pieces is one wake. An @-mention or a reply to you goes out at once and takes the waiting ones along.
+- A message you or your agent already answered or reacted to does not wake the session.
+- A session gets the full rules with its first wake, then short wakes with the commands only. They come again after 30
+  wakes, after 12 hours, or when its context got smaller (compacted or cleared). `party rules <oc_chat>` prints them.
+- For a notice in an `--all` group that nobody addressed to you, the agent stays silent and adds no reaction.
+
+### Marking messages as sent by AI
+
+`party label <oc_chat> on` puts "[sent by AI]" (Chinese text: "[AI 代发]") in front of what the agent sends there, and
+"[sent by AI, approved by me]" when it carries out an `--ask` you approved. Off by default, kept across a rejoin and a
+transfer. It also covers what the on-call service writes while it stands in for the group's session.
+
 ### After an approval
 
 A thumbs-up to `--ask` covers the action described in that question. For an actual change, record the requester, owner, original message link and approved scope in the team's existing tracker. Use a Lark task if that is where the team tracks work. Link the result (PR, deployment or configuration version) and note what was verified. Reuse an existing record for the same request. Keep the record within the original audience and permissions. Ordinary questions need no extra record. A thumbs-down stops the proposed action. This is guidance in the wake message. Shikigami does not create a task automatically.

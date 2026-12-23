@@ -6,6 +6,7 @@ import { cover } from "./cover.ts";
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
+import { claudeContextTokens } from "../../claude-context.ts";
 import type { Lang } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
@@ -33,7 +34,7 @@ export { codeStamp, legacyContent };
 /** Two misses in a row hand a group to on call; a health record counts for 90 s (routing.ts). */
 const HEALTH_MS = 20_000;
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "keep", "mention-only", "all"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -77,7 +78,8 @@ function larkWake(lang: Lang): WakeCli {
       }
       const report = await pollParty({
         env: c.env, run: c.run, full: c.full, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
-        text: partyNoteText(lang),
+        text: partyNoteText(lang), settleMs: 8_000,
+        context: (owner) => claudeContextTokens(owner.replace(/^claude-/, ""), c.env),
         deliver: c.deliver,
         onError: async (error) => {
           if (!isAuthError(error)) return;
@@ -90,7 +92,7 @@ function larkWake(lang: Lang): WakeCli {
         title: (chat) => chatName(c.run, "user", chat, async () => me),
         transfer: (chat, owner, to) => { const done = transferParty(chat, owner, to, c.env); if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });
-      return { errors: report.errors, active: report.members > 0, delivered: report.delivered };
+      return { errors: report.errors, active: report.members > 0, delivered: report.delivered + report.settling };
     },
     status: () => {
       const p = party(readState());
@@ -123,7 +125,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], style: ["days", "limit", "direct"],
-    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "keep", "mention-only", "all"],
+    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots", "from-app"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);

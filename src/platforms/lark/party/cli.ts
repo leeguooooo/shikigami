@@ -4,7 +4,8 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // Agent party is an add-on to ocs, kept in src/platforms/lark/party/. It builds on the core library (src/wake.ts and ../chat.ts for
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
 // core command layer (../cli.ts); what it needs from there comes in as PartyCore.
-import { checkProfile, recentOwn, slopHits } from "./check.ts";
+import { mark } from "../mark.ts";
+import { checkProfile, outOfScale, recentTexts, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
 import { reportMessages } from "../../../report.ts";
@@ -15,6 +16,7 @@ import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiType
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
   ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
+  guidance, noteReaction, setLabel,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
 
@@ -48,6 +50,7 @@ export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
   return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
     silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
+    quiet: P.partyQuiet, unmarked: P.partyUnmarked, marked: P.partyMarked, brief: P.partyBrief,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
 
@@ -62,7 +65,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask", "check", "long"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -111,6 +114,15 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       if (typed.trim() !== name && typed.trim() !== chat) { console.error(L.partyTrustMismatch); process.exitCode = 4; return; }
       setTrusted(chat, true, env);
       console.log(L.partyTrustOn(chat, m.owner));
+      return;
+    }
+    if (action === "rules" || action === "label") {
+      const m = party(readState(env)).members.find((x) => x.chat === chat);
+      if (action === "rules" ? rest.length !== 2 : rest.length !== 3 || !["on", "off"].includes(rest[2]!)) throw new Error(L.usage);
+      if (m === undefined) { console.error(L.partyNotMember(chat)); process.exitCode = 1; return; }
+      if (action === "label") { setLabel(chat, rest[2] === "on", env); console.log(L.partyLabelSet(chat, rest[2] === "on")); return; }
+      const T = partyNoteText(lang);
+      console.log([...guidance(m, T, "<om_id>", "<om_id>", true), ...(m.all === true && T.quiet !== undefined ? [T.quiet] : [])].join("\n"));
       return;
     }
     if (action === "limit") {
@@ -257,6 +269,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const failed = await reactAs(run, id, emoji);
     if (failed !== null) throw new Error(L.partyReactFailed(id, failed.message || failed.type));
     console.log(L.partyReacted(id, emoji));
+    const count = noteReaction(chat, id, env);
+    if (count >= 4) console.log(L.partyReactsMany(count));
     return;
   }
 
@@ -269,7 +283,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const body = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\n+$/, "") : words.join(" ");
   if (body.trim() === "") throw new Error(L.usage);
   // Everything the checks need, asked at once: one after the other took seconds on every send.
-  const recentLookup = recentOwn(run, chat, me);
+  const recentLookup = recentTexts(run, chat, me);
   const contactLookup = contactNames(run, me);
   recentLookup.catch(() => {}); // reported below, where a failed lookup stops the send
   const users = await groupUsers(run, chat, L);
@@ -281,7 +295,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   let slop: string[] | null = null;
   try {
     checkProfile(env);
-    const recent = await recentLookup;
+    const recent = (await recentLookup).own;
     if (replyTo && recent.some(m => m.reply_to === replyTo && m.content?.trim() === body.trim())) {
       console.error("shikigami lark: already replied with this text");
       process.exitCode = 4;
@@ -297,6 +311,15 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: selfNames(me, users, await contactLookup) }, L);
+  const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
+  if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
+  if (parsed.flags.has("check")) {
+    const p = party(readState(env)), m = p.members.find((x) => x.chat === chat)!;
+    if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; }
+    console.log(L.partyChecked(refusals.length === 0));
+    if (!trusted) console.log(L.partyLoopLeft(sendCount(p, m), sendLimit(m), hourlyGuard(m)));
+    return;
+  }
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
   const snap=readState(env),ctrl=control(snap);
   if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
@@ -306,6 +329,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const member = party(readState(env)).members.find((m) => m.chat === chat);
   const budget = beginSend(chat, env);
   if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, sendLimit(member), chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
+  if (member?.label === true) {
+    // `ask`: still the agent's question. Only what carries out an approved ask was confirmed by the user.
+    converted.text = mark(converted.text, approvedReply);
+    converted.plain = mark(converted.plain, approvedReply);
+  }
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
     ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
@@ -350,6 +378,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     console.log(ext !== null ? L.partySentExt(id, ext)
       : L.partySent(id, converted.mentioned.map((u) => u.name).join(", ")));
     if (!trusted) console.log(L.partyLoopLeft(sendCount(party(readState(env)), member!), sendLimit(member), hourlyGuard(member)));
+    const { mine, total } = await recentLookup;
+    if (total >= 10 && (mine + 1) * 3 >= total) console.log(L.partyShare(mine + 1, total + 1));
     if (parsed.flags.has("ask")) {
       const owner = party(readState(env)).members.find((m) => m.chat === chat)?.owner;
       if (owner !== undefined) {
