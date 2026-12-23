@@ -46,7 +46,7 @@ Send yourself `Shikigami` in Lark and tap a reaction below the menu: ☕ for a p
 - **Groups keep their agent.** A group followed by a coding session is still answered by that session. With all chats covered, on-call steps in if the session goes offline. Once it has been closed for about half an hour, Shikigami asks whether to choose another.
 - **The state is visible.** In Rex, the tab of a session that follows a group shows 🟢 following, 🔴 cut off or ⚪ no longer following. The on-call tab shows the service state and recent replies.
 
-On-call currently needs macOS and Lark. It stops while the Mac sleeps, is offline or has an expired login. See the [on-call guide](docs/oncall.md) for setup and limits.
+On-call needs macOS and Lark. It can also answer [WeChat chats](docs/oncall.md#wechat) that you choose. It stops while the Mac sleeps, is offline or has an expired login. See the [on-call guide](docs/oncall.md) for setup and limits.
 
 If the client and backend teams need to debug together, [join an existing Lark group](docs/party.md) or create one. Running this command creates a private group and invites the people listed.
 

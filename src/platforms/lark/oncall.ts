@@ -1,7 +1,7 @@
 import { textHash } from "./sent-log.ts";
 import { watchBar } from "./oncall-bar.ts";
 import { appropriateLanguage } from "./oncall-policy.ts";
-import { menu, pollMenu } from "./oncall-menu.ts";
+import { candidates, menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
 import { reopener } from "./reopen.ts";
 import { exec } from "./oncall-jump.ts";
@@ -20,7 +20,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { OncallApi } from "./oncall-api.ts";
+import { OncallApi, type DeskApi } from "./oncall-api.ts";
 import {
   draftState,
   intent,
@@ -100,11 +100,15 @@ export class Desk {
   /** Held for the life of the receiver: a local variable is garbage collected, which closes it and frees the lock. */
   private lock?: Database;
   sessions = liveSessions;
+  /** The chat app this desk answers in. */
+  app: "lark" | "wechat" = "lark";
+  /** Desks of other chat apps, run by the same service. */
+  others: Desk[] = [];
   /** Opens the closed session of a group again. */
   reopen = reopener(process.env, exec);
 
   constructor(
-    public api = new OncallApi(),
+    public api: DeskApi = new OncallApi(),
     dir = home(),
     public party?: PartyActions,
   ) {
@@ -113,6 +117,13 @@ export class Desk {
     this.db.exec(
       "pragma busy_timeout=4000;create table if not exists local(k text primary key,v text);create table if not exists events(at integer,chat text,state text,run text);create table if not exists health(minute integer primary key,good integer)",
     );
+  }
+  /** Which chats already belong to a session or wait for a reply. */
+  wake() {
+    return readState();
+  }
+  candidates(scope: Target["scope"], token?: string) {
+    return candidates(this, scope, token);
   }
   get<T>(k: string): T | undefined {
     const row = this.db.query("select v from local where k=?").get(k) as {
@@ -148,7 +159,7 @@ export class Desk {
       .get(Math.floor(now() / 60000) - 1440);
     const held = rooms.filter((r) => ["handoff", "review"].includes(r.status));
     return {
-      coverage: coverage(p, rooms, routes(readState())),
+      coverage: coverage(p, rooms, routes(this.wake())),
       online:
         now() - beat < 60000 &&
         now() - (this.get<number>("lastPoll") || 0) < 90000,
@@ -194,6 +205,11 @@ export class Desk {
             );
             if (typeof info.name === "string" && info.name)
               item.name = info.name;
+            else if (info.chat_mode === "p2p") {
+              // Lark names no direct chat: take the other person's name from what they wrote.
+              const { messages } = await this.api.read({ ...item, scope: "person", since: now() - 30 * 86400000 });
+              item.name = messages.find((m) => m.sender?.id !== this.plan().owner && m.sender?.name)?.sender?.name ?? "";
+            }
           } catch {
             /* Keep the stable chat ID when access is unavailable. */
           }
@@ -265,6 +281,9 @@ export class Desk {
       request.scope === "all"
         ? undefined
         : await this.api.resolve(request.scope, request.name);
+    // "Take back" everything means every chat app.
+    if (!t && request.action === "stop")
+      for (const other of this.others) if (other.plan()) other.applySelection(other.plan(), "stop");
     return this.applySelection(p, request.action, t);
   }
   applySelection(p: Plan, action: "start" | "stop", t?: Target) {
@@ -272,7 +291,7 @@ export class Desk {
       t &&
       action === "start" &&
       !p.excluded.includes(t.chat) &&
-      binding(readState(), t.chat)
+      binding(this.wake(), t.chat)
     )
       throw Error(
         "Group already assigned. Use party resume or explicitly transfer it.",
@@ -280,7 +299,7 @@ export class Desk {
     if (t && t.chat === this.get("self"))
       throw Error("Self chat is for control only");
     if (action === "start" && this.api.identity() !== p.owner)
-      throw Error("Lark account changed");
+      throw Error((this.app === "lark" ? "Lark" : "WeChat") + " account changed");
     const next = transition(p, action, t, now(), randomUUID());
     if (t && action === "start" && !permitted(next, t, this.get("drill")))
       throw Error("Outside test scope");
@@ -318,7 +337,7 @@ export class Desk {
   /** Replace the whole selection at once. Every covered chat starts from now; nothing older is answered. */
   replan(change: (p: Plan) => Partial<Plan>, event: string, also: () => void = () => {}) {
     const p = this.plan();
-    if (this.api.identity() !== p.owner) throw Error("Lark account changed");
+    if (this.api.identity() !== p.owner) throw Error((this.app === "lark" ? "Lark" : "WeChat") + " account changed");
     const next: Plan = { ...p, ...change(p), epoch: randomUUID() };
     this.db
       .transaction(() => {
@@ -509,7 +528,7 @@ export class Desk {
       !permitted(p, t, this.get("drill"))
     )
       return false;
-    const wake = readState();
+    const wake = this.wake();
     if (held(wake, t.chat, p.owner)) return false;
     if (t.assignment) {
       const job = control(wake)?.jobs[t.chat];
@@ -850,7 +869,7 @@ export class Desk {
   async tick() {
     const p = this.plan();
     if (!p || this.api.identity() !== p.owner)
-      throw Error("Lark login changed");
+      throw Error((this.app === "lark" ? "Lark" : "WeChat") + " login changed");
     this.api.owner = p.owner;
     if (this.activeService) {
       const c = control(readState());

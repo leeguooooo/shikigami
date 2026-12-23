@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { CHAT_ID_RE } from "./chat.ts";
 import type { Act } from "./oncall-controls.ts";
 
-export type Target =
+/** `app`: the chat app whose desk the button belongs to; Lark when absent. */
+export type Target = { app?: "wechat" } & (
   /** The Rex pane of the session that follows a group. */
   | { kind: "pane"; block: string }
   /** The session for a covered chat; opened when there is none. */
@@ -14,7 +15,7 @@ export type Target =
   /** The closed session of a group. */
   | { kind: "reopen"; owner: string; name: string }
   /** A switch on the tab itself. */
-  | { kind: "act"; act: Act };
+  | { kind: "act"; act: Act });
 export interface Button { line: number; from: number; to: number; target: Target }
 /** Runs a command; null when it failed. */
 export type Exec = (...command: string[]) => Promise<string | null>;

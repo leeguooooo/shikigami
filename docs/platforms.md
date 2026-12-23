@@ -12,6 +12,7 @@ Shikigami reaches a chat or task service through an adapter in `src/platforms/<i
 | Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
 | Thread replies | yes | yes | no | yes | no |
 | Agent party | yes | no | no | no | no |
+| [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no |
 | Images to task attachments | yes | no | no | no | no |
 | Checked on a real account | yes | no | send, and a chat-wide wake | no | no |
 
@@ -92,6 +93,6 @@ This adapter follows the GramJS and Telegram API documentation. The maintainers 
 
 Rules the tests enforce:
 
-- Core files import only `platforms/index.ts` and `platforms/types.ts`; platforms never import each other (`test/party/boundary.test.ts`).
+- Core files import only `platforms/index.ts` and `platforms/types.ts`; platforms never import each other. What joins two of them sits directly in `src/platforms/`, like `oncall-wechat.ts` (`test/party/boundary.test.ts`).
 - Stored ids are never rewritten. A database stays on the platform it started with, and upgrading must not resend anything (`test/legacy.test.ts`).
 - An error a person must fix (login, permission) sets `auth: true`, so the poller tells the waiting sessions once an hour instead of failing silently.

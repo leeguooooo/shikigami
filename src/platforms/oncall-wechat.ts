@@ -1,0 +1,166 @@
+// On-call for WeChat: the same receiver as Lark (lark/oncall.ts) with its own coverage and database. Chats are chosen
+// one by one; there is no "cover all", because a WeChat account mixes work with family and friends.
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { invoke } from "../invoke.ts";
+import { readState } from "../wake.ts";
+import type { LarkMessage } from "./lark/chat.ts";
+import type { DeskApi } from "./lark/oncall-api.ts";
+import { intent, type Target } from "./lark/oncall-policy.ts";
+import { say } from "./lark/oncall-session.ts";
+import { Desk, home } from "./lark/oncall.ts";
+import { cliRunner } from "./run.ts";
+import type { CliRun } from "./types.ts";
+import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, isObject, json, toWechatMessage, wechatCliPath } from "./wechat/chat.ts";
+
+/** Accounts that are not a person. */
+const SYSTEM = /^(?:gh_.*|filehelper|weixin|fmessage|medianote|floatbottle|newsapp|notifymessage|qqmail|tmessage)$/;
+const PAGE = 50;
+
+export class WechatApi implements DeskApi {
+  owner = "";
+  constructor(private bin: string, private run: CliRun = cliRunner(bin, process.env, 120_000), 
+    /** Where a message would go, without sending one. */
+    private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"])) {}
+
+  /** The account messages would go out from. `accounts` cannot tell: it also lists those signed in here before. */
+  identity(): string {
+    const { expected_account: me } = this.rehearse("filehelper");
+    if (typeof me !== "string" || me === "") throw Error("WeChat is not open");
+    return me;
+  }
+  private async rows(...args: string[]): Promise<Record<string, unknown>[]> {
+    const r = json(await this.run([...args, "--json", "--no-images"]));
+    if (!r.ok) throw Error("WeChat " + args[0] + " failed");
+    const rows = Array.isArray(r.value) ? r.value : isObject(r.value) ? r.value.rows : undefined;
+    if (!Array.isArray(rows)) throw Error("Invalid WeChat response");
+    return rows.filter(isObject);
+  }
+  /** Recent chats with a person or a group, newest first. */
+  async recent(scope: Target["scope"]): Promise<Target[]> {
+    const rows = await this.rows("sessions", "-n", "100", "--filter", scope === "group" ? "group" : "private");
+    return rows.flatMap((x) => this.target(scope, x.username, x.display_name));
+  }
+  private target(scope: Target["scope"], chat: unknown, name: unknown): Target[] {
+    if (typeof chat !== "string" || typeof name !== "string" || name === "" || !WECHAT_CHAT_RE.test(chat) || SYSTEM.test(chat) || chat === this.owner) return [];
+    if (chat.endsWith("@chatroom") !== (scope === "group")) return [];
+    return [{ scope, chat, name, peer: scope === "person" ? chat : undefined, since: 0 }];
+  }
+  async resolve(scope: Target["scope"], name: string): Promise<Target> {
+    const rows = await this.rows("contacts", "--query", name, "-n", "200");
+    const known = rows.filter((x) => [x.remark, x.nick_name, x.display_name].includes(name)).flatMap((x) => this.target(scope, x.username, name));
+    const hits = new Map([...known, ...(await this.recent(scope)).filter((t) => t.name === name)].map((t) => [t.chat, t]));
+    if (hits.size !== 1 || rows.length >= 200) throw Error("Need one exact contact or group name");
+    return { ...[...hits.values()][0]!, since: Date.now() };
+  }
+  async read(t: Target): Promise<{ messages: LarkMessage[]; has_more: boolean }> {
+    const rows = await this.rows("history", t.chat, "--since", String(Math.ceil(t.since / 1000)), "--order", "desc", "-n", String(PAGE), "--no-transcribe");
+    const messages = rows.flatMap((row) => {
+      const m = toWechatMessage(row, t.chat);
+      if (m === null) return [];
+      const own = m.sender?.id === WECHAT_SELF;
+      // A quoted reply is text too; stickers need no answer.
+      const type = m.msg_type === "emoticon" ? "sticker" : isObject(row.refer) ? "text" : m.msg_type;
+      return [{ ...m, msg_type: type, content: String(m.content).trim(), sender: { ...m.sender, id: own ? this.owner : m.sender?.id, sender_type: "user" } } as LarkMessage];
+    });
+    return { messages, has_more: rows.length >= PAGE };
+  }
+  async send(t: Target, _m: LarkMessage, body: string, id: string, guard: () => Promise<void>, mark: () => void): Promise<null> {
+    await guard();
+    this.check(t.chat);
+    mark();
+    await this.deliver(t.chat, body, id);
+    // No message id comes back: the receiver finds the reply in the chat before it counts as delivered.
+    return null;
+  }
+  async say(chat: string, text: string): Promise<void> {
+    this.check(chat);
+    await this.deliver(chat, text, randomUUID());
+  }
+  private check(chat: string): void {
+    const to = this.rehearse(chat);
+    if (!WECHAT_CHAT_RE.test(chat) || !this.owner || to.expected_account !== this.owner || to.resolved_wxid !== chat) throw Error("WeChat account or recipient changed");
+  }
+  private async deliver(chat: string, text: string, id: string): Promise<void> {
+    const result = await this.run(["send", "--text=" + text, "--wxid", chat, "--request-id", id, "--json"]);
+    let out: unknown;
+    try { out = JSON.parse(result.stdout); } catch { /* judged by the exit code */ }
+    // "submitted_unconfirmed" exits non-zero although the message usually went out.
+    if (result.code !== 0 && !(isObject(out) && (out.submitted === true || out.sent === true))) throw Error("Unconfirmed send");
+  }
+  async discover(): Promise<Target[]> { return []; }
+  async membership(): Promise<void> {}
+  async get(): Promise<never> { throw Error("Not available in WeChat"); }
+  async self(): Promise<never> { throw Error("Not available in WeChat"); }
+}
+
+export class WechatDesk extends Desk {
+  override app = "wechat" as const;
+  constructor(public override api: WechatApi, dir = join(home(), "wechat")) { super(api, dir); }
+  override wake() { return readState(process.env, WECHAT_CHAT); }
+  override async candidates(scope: Target["scope"]) {
+    const skip = new Set(this.status().coverage.separate.map((x) => x.chat));
+    return { items: (await this.api.recent(scope)).filter((t) => !skip.has(t.chat)) };
+  }
+  /** Start on standby; another account signed in starts over, so nobody is answered from the wrong one. */
+  ready(): void {
+    const owner = this.api.identity(), p = this.plan();
+    this.api.owner = owner;
+    if (p?.owner === owner) return;
+    for (const r of this.rooms()) if (r.run) this.set("cancel:" + r.run, true);
+    this.db.exec("delete from local where k like 'room:%' or k like 'alert:%' or k like 'open:%' or k in ('paused','held-chats','selected')");
+    this.set("plan", { owner, epoch: randomUUID(), allSince: 0, targets: {}, excluded: [] });
+  }
+  override async command(line: string) {
+    const request = intent(line);
+    if (request.action === "start" && request.scope === "all") throw Error("Choose WeChat chats one by one: cover <name> or cover group <name>");
+    this.ready();
+    return super.command(line);
+  }
+  /** One round. Alerts go to the user through Lark, like those of the Lark receiver. */
+  async round(main: Desk): Promise<void> {
+    try {
+      this.ready();
+      this.set("locale", main.get("locale") ?? "en");
+      const p = this.plan();
+      const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();
+      if (busy || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
+      this.set("error", null);
+    } catch (e) {
+      this.set("error", e instanceof Error ? e.message.slice(0, 100) : "check WeChat");
+    }
+    for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {
+      const a = JSON.parse(v) as { name: string }, owner = main.plan()?.owner;
+      if (owner) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
+      this.db.run("delete from local where k=? and v=?", [k, v]);
+    }
+    this.db.run("delete from events where at<?", [Date.now() - 7 * 86400000]);
+  }
+  /** Runs beside the Lark receiver, which holds the service lock. */
+  async follow(main: Desk): Promise<void> {
+    while (!main.stopping) {
+      await this.round(main);
+      await Bun.sleep(this.get("error") ? 15_000 : this.rooms().some((r) => r.run) ? 1_800 : 4_500);
+    }
+  }
+}
+
+/** Null where wechat-use is not installed. */
+export function wechatDesk(env: NodeJS.ProcessEnv = process.env): WechatDesk | null {
+  const bin = process.platform === "darwin" ? wechatCliPath(env) : null;
+  return bin === null ? null : new WechatDesk(new WechatApi(bin));
+}
+
+/** `shikigami wechat oncall …` */
+export async function wechatOncall(args: string[]): Promise<void> {
+  process.umask(0o077);
+  const desk = wechatDesk();
+  if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
+  const [op, ...rest] = args;
+  if (op === "say") {
+    if (rest.length !== 2) throw Error("say <chat> <text>");
+    return say(desk, rest[0]!, rest[1]!);
+  }
+  if (!op || op === "status") { desk.ready(); return console.log(JSON.stringify(desk.status())); }
+  console.log(JSON.stringify(await desk.command(args.join(" "))));
+}

@@ -1,9 +1,7 @@
 // What the switches on the on-call tab do. Anything that starts automatic replies in a new place asks first.
 import type { Desk } from "./oncall.ts";
-import { candidates } from "./oncall-menu.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
-import { readState } from "../../wake.ts";
 
 const PANEL_MS = 2 * 60_000;
 const ROWS = 8;
@@ -98,6 +96,6 @@ export const pausedChats = (desk: Desk): string[] => desk.get<string[]>("held-ch
 const known = (p: Plan, t: Target): boolean => p.exceptions?.[t.chat] !== undefined || p.targets[t.chat] !== undefined;
 
 async function page(desk: Desk, scope: "person" | "group", token?: string): Promise<{ items: Target[]; token?: string }> {
-  const p = desk.plan(), found = await candidates(desk, scope, token), wake = readState();
+  const p = desk.plan(), found = await desk.candidates(scope, token), wake = desk.wake();
   return { token: found.token, items: found.items.filter((t) => p.targets[t.chat] === undefined && binding(wake, t.chat) === undefined) };
 }

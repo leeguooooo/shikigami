@@ -27,19 +27,24 @@ export interface Bar {
   toggle: string | null;
 }
 
+/** This desk and those of other chat apps that are set up. */
+const planned = (desk: Desk): Desk[] => [desk, ...desk.others.filter((d) => d.plan())];
+
 function code(desk: Desk, action: "pause" | "resume"): string {
   let secret = desk.get<string>("link-secret");
   if (!secret) desk.set("link-secret", (secret = randomBytes(32).toString("base64url")));
-  return createHmac("sha256", secret).update(action + " " + desk.plan().epoch).digest("base64url").slice(0, 32);
+  return createHmac("sha256", secret).update([action, ...planned(desk).map((d) => d.plan().epoch)].join(" ")).digest("base64url").slice(0, 32);
 }
 
 /** No chat names or IDs: this ends up on screen in every session. `links` false: nothing on this Mac opens them. */
 export function bar(desk: Desk, links: boolean): Bar | null {
   if (!desk.plan()) return null;
   const s = desk.status(), v = s.coverage;
-  const people = v.people.length, groups = v.groups.length + v.separate.filter((x) => x.party && x.priority !== "manual").length;
+  const others = planned(desk).slice(1).map((d) => d.status().coverage), elsewhere = others.some((o) => o.people.length + o.groups.length > 0);
+  const people = others.reduce((n, o) => n + o.people.length, v.people.length);
+  const groups = others.reduce((n, o) => n + o.groups.length, v.groups.length + v.separate.filter((x) => x.party && x.priority !== "manual").length);
   const all = v.mode === "all";
-  const state = !s.online ? "down" : desk.get<Paused | null>("paused") ? "paused" : all || people + groups > 0 ? "on" : "idle";
+  const state = !s.online ? "down" : desk.get<Paused | null>("paused") && !elsewhere ? "paused" : all || people + groups > 0 ? "on" : "idle";
   const action = state === "on" ? "pause" : state === "paused" ? "resume" : undefined;
   return {
     v: 1, state, all, people, groups,
@@ -63,8 +68,16 @@ export async function openLink(desk: Desk, url: string, run: Exec = exec): Promi
   }
   const [, action, given] = /^shikigami:\/\/oncall\/(pause|resume)\?t=([A-Za-z0-9_-]{32})$/.exec(url) ?? [];
   if ((action !== "pause" && action !== "resume") || !desk.plan() || given !== code(desk, action)) return false;
-  if ((action === "resume") !== !!desk.get<Paused | null>("paused")) return false;
-  await perform(desk, { do: action }, undefined);
+  if ((action === "resume") !== (bar(desk, true)?.state === "paused")) return false;
+  // Another app that cannot be reached must not keep the rest running.
+  let failed: unknown;
+  for (const d of planned(desk)) {
+    // Pausing twice would forget what the first pause stopped.
+    if ((action === "resume") !== !!d.get<Paused | null>("paused")) continue;
+    if (d !== desk && action === "pause" && d.status().coverage.mode === "standby") continue;
+    try { await perform(d, { do: action }, undefined); } catch (error) { failed ??= error; }
+  }
+  if (failed) throw failed;
   return true;
 }
 

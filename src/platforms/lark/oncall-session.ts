@@ -17,12 +17,14 @@ import { rexBlockOf } from "./tabs.ts";
 const OPEN_MS = 10 * 60_000;
 const KEEP = 20;
 
-export function handoverPrompt(chat: string, name: string, lang: Locale, self: string): string {
-  const say = self + " lark oncall say " + chat + " '<text>'";
+export function handoverPrompt(chat: string, name: string, lang: Locale, self: string, app: Desk["app"] = "lark"): string {
+  const say = self + " " + app + " oncall say " + chat + " '<text>'";
+  const read = app === "lark" ? "lark-cli im +chat-messages-list --chat-id " + chat + " --as user --order desc --page-size 30 --no-reactions"
+    : "wechat-use history " + chat + " --brief --full --strip-xml --no-images -n 30";
   if (lang === "zh")
-    return `用户刚把飞书里和「${name}」的聊天（${chat}）交给你。这个会话由用户直接看着，用中文，说人话，写短。
+    return `用户刚把${app === "lark" ? "飞书" : "微信"}里和「${name}」的聊天（${chat}）交给你。这个会话由用户直接看着，用中文，说人话，写短。
 
-先读最近的消息：lark-cli im +chat-messages-list --chat-id ${chat} --as user --order desc --page-size 30 --no-reactions。有图片和文档链接也读，图片存到仓库外的临时目录，用完删掉。
+先读最近的消息：${read}。有图片和文档链接也读，图片存到仓库外的临时目录，用完删掉。
 找出对方还在等答复的事。没有就说一句“没有待处理的消息”，然后停下。
 有就逐件查清事实。相关项目不在当前目录时，先找到对应的目录再查。每件事给用户：结论、要用户定什么、准备回复的原文。写回复前读 stop-slop-zh 和本机的 chat-style.md。然后停下等用户。
 
@@ -34,9 +36,9 @@ export function handoverPrompt(chat: string, name: string, lang: Locale, self: s
 - 之后的新消息由值班自动回复，你不用盯着。
 - 不要改 Rex 的会话名和标签名。`;
   const speak = { en: "English", ja: "Japanese", es: "Spanish" }[lang];
-  return `The user has just handed you their Lark chat with "${name}" (${chat}). They watch this session. Talk to them in ${speak}, plainly and briefly.
+  return `The user has just handed you their ${app === "lark" ? "Lark" : "WeChat"} chat with "${name}" (${chat}). They watch this session. Talk to them in ${speak}, plainly and briefly.
 
-Read the recent messages first: lark-cli im +chat-messages-list --chat-id ${chat} --as user --order desc --page-size 30 --no-reactions. Read linked documents and images too. Keep images in a temporary directory outside the repository and delete them afterwards.
+Read the recent messages first: ${read}. Read linked documents and images too. Keep images in a temporary directory outside the repository and delete them afterwards.
 Find what the other side is still waiting for. If there is nothing, say so in one line and stop.
 Otherwise check the facts for each item. If the project is not in this directory, find it first. For each item give the user the conclusion, what they need to decide, and the exact reply you suggest. Then stop and wait for them.
 
@@ -78,7 +80,7 @@ async function open(desk: Desk, chat: string, name: string, run: Exec, handover:
   if (old && (await run("rex", "block", "inspect", old.block, "-s", old.block, "--json")) !== null) return old.block;
   const title = safe(name) || chat;
   const host = Bun.which("claude") || existsSync(join(homedir(), ".local", "bin", "claude")) ? "claude" : "codex";
-  const prompt = handoverPrompt(chat, title, desk.get<Locale>("locale") || "en", selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" "));
+  const prompt = handoverPrompt(chat, title, desk.get<Locale>("locale") || "en", selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" "), desk.app);
   const again = host === "claude" && old?.id !== undefined && old.cwd !== undefined && existsSync(old.cwd) && found(old.id) !== null;
   const id = again ? old.id! : randomUUID(), cwd = again ? old.cwd! : project(desk);
   const out = await run("rex", "run", "--focus=false", "--json", "--interactive", "--cwd", cwd, "--", host,
@@ -121,7 +123,7 @@ export async function openHandovers(desk: Desk, run: Exec, now = Date.now()): Pr
 export async function say(desk: Desk, chat: string, text: string): Promise<void> {
   if (!text.trim()) throw Error("Nothing to send");
   if (!desk.get("session:" + chat)) throw Error("No on-call session for this chat");
-  if (desk.api.identity() !== desk.plan()?.owner) throw Error("Lark account changed");
+  if ((desk.api.owner = desk.api.identity()) !== desk.plan()?.owner) throw Error((desk.app === "lark" ? "Lark" : "WeChat") + " account changed");
   desk.set("said:" + chat, [textHash(text), ...(desk.get<string[]>("said:" + chat) ?? [])].slice(0, KEEP));
-  await desk.api.get("im", "+messages-send", "--chat-id", chat, "--text", text, "--idempotency-key", randomUUID());
+  await desk.api.say(chat, text);
 }
