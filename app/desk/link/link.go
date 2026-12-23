@@ -30,8 +30,12 @@ const (
 type Client struct {
 	// Locate says how to start shikigami. It is asked again before every start.
 	Locate func() (Command, error)
+	// Dial, when set, reaches a service on another machine instead.
+	Dial func(context.Context) (io.ReadWriteCloser, error)
 	// Waits are the pauses between starts that fail, the last one repeated.
 	Waits []time.Duration
+	// Grace is how long a lost connection of Dial is not shown.
+	Grace time.Duration
 
 	mu       sync.Mutex
 	proc     *proc // nil while none answers
@@ -44,6 +48,7 @@ type Client struct {
 	watchers map[int]func()
 	n        int
 	stop     context.CancelFunc
+	cut      context.CancelFunc // ends the connection there is
 }
 
 type proc struct {
@@ -69,7 +74,7 @@ type answer struct {
 
 func New() *Client {
 	return &Client{Locate: Installed, Waits: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 30 * time.Second},
-		news: make(chan struct{}), kick: make(chan struct{}, 1), watchers: map[int]func(){}}
+		Grace: patience, news: make(chan struct{}), kick: make(chan struct{}, 1), watchers: map[int]func(){}}
 }
 
 // Start begins to look for the service. Close ends the child.
@@ -82,6 +87,20 @@ func (c *Client) Start() {
 func (c *Client) Close() {
 	if c.stop != nil {
 		c.stop()
+	}
+}
+
+// Wake connects anew at once, as after the phone slept.
+func (c *Client) Wake() {
+	c.mu.Lock()
+	cut := c.cut
+	c.mu.Unlock()
+	if cut != nil {
+		cut()
+	}
+	select {
+	case c.kick <- struct{}{}:
+	default:
 	}
 }
 
@@ -102,11 +121,24 @@ func (c *Client) set(fn func()) {
 
 func (c *Client) keep(ctx context.Context) {
 	var since time.Time // since when nothing answers
+	late := time.AfterFunc(time.Hour, func() {})
+	defer func() { late.Stop() }()
 	for try := 0; ctx.Err() == nil; {
 		if since.IsZero() {
 			since = time.Now()
 		}
 		fault, answered := c.run(ctx)
+		if answered && c.Dial != nil {
+			// Dialling may take long to fail, and what shows is old.
+			late.Stop()
+			late = time.AfterFunc(c.Grace, func() {
+				c.set(func() {
+					if c.proc == nil && c.fault == desk.NoFault && ctx.Err() == nil {
+						c.fault, c.snap = desk.Far, nil
+					}
+				})
+			})
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -118,7 +150,7 @@ func (c *Client) keep(ctx context.Context) {
 		c.mu.Lock()
 		shown := c.snap != nil && c.fault == desk.NoFault
 		c.mu.Unlock()
-		if fault != desk.Silent || !shown || time.Since(since)+wait > patience {
+		if (fault != desk.Silent && fault != desk.Far) || !shown || time.Since(since)+wait > patience {
 			c.set(func() { c.fault, c.snap = fault, nil })
 		}
 		select {
@@ -131,6 +163,9 @@ func (c *Client) keep(ctx context.Context) {
 
 // run is the life of one child: why it ended, and whether it ever answered.
 func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
+	if c.Dial != nil {
+		return c.far(ctx)
+	}
 	how, err := c.Locate()
 	if err != nil {
 		return desk.Missing, false
@@ -158,6 +193,50 @@ func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
 	}()
 	defer func() { _ = in.Close(); cancel(); <-p.gone }()
 
+	why, answered = c.talk(ctx, p, how)
+	if answered || why != desk.Silent || ctx.Err() == nil {
+		return why, answered
+	}
+	// It ended without a word: one from before this command, if it runs at all.
+	if how.command(context.Background(), "--version").Run() == nil {
+		return desk.TooOld, false
+	}
+	return desk.Silent, false
+}
+
+// far is the life of one connection to another machine.
+func (c *Client) far(ctx context.Context) (why desk.Fault, answered bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.mu.Lock()
+	c.cut = cancel
+	c.mu.Unlock()
+	reach, stop := context.WithTimeout(ctx, greetWithin)
+	conn, err := c.Dial(reach)
+	stop()
+	if err != nil {
+		var fault desk.Fault
+		if errors.As(err, &fault) {
+			return fault, false
+		}
+		return desk.Far, false
+	}
+	p := &proc{in: conn, waiting: map[int]chan answer{}, gone: make(chan struct{})}
+	go func() {
+		defer close(p.gone)
+		c.read(p, conn)
+		cancel()
+	}()
+	defer func() { _ = conn.Close(); <-p.gone }()
+	why, answered = c.talk(ctx, p, Command{})
+	if why == desk.Silent {
+		why = desk.Far
+	}
+	return why, answered
+}
+
+// talk greets the service, and lasts as long as it answers.
+func (c *Client) talk(ctx context.Context, p *proc, how Command) (why desk.Fault, answered bool) {
 	hello, stop := context.WithTimeout(ctx, greetWithin)
 	defer stop()
 	c.mu.Lock()
@@ -168,13 +247,6 @@ func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
 		if got.Error == "protocol" {
 			// It names its own number only to people; an app this old is told to go.
 			return desk.AppOld, false
-		}
-		if ctx.Err() == nil {
-			return desk.Silent, false
-		}
-		// It ended without a word: one from before this command, if it runs at all.
-		if how.command(context.Background(), "--version").Run() == nil {
-			return desk.TooOld, false
 		}
 		return desk.Silent, false
 	}
@@ -239,6 +311,9 @@ func (c *Client) read(p *proc, out io.Reader) {
 					c.fault, c.snap = desk.NoFault, &s
 				}
 			})
+			continue
+		}
+		if a.Event != "" {
 			continue
 		}
 		if p.can == nil { // the first answer is to the greeting
@@ -428,7 +503,7 @@ func (c *Client) repair(ctx context.Context) (done bool, err error) {
 	if alive && fault != desk.NotSetUp {
 		return false, nil
 	}
-	if fault == desk.TooOld {
+	if fault == desk.TooOld && c.Dial == nil {
 		how, err := c.Locate()
 		if err != nil {
 			return true, err

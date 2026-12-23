@@ -174,6 +174,9 @@ func (m *Model) chatMenu(menu *ui.Menu, c desk.Chat) {
 		return m.about(c, set)
 	}
 	if m.locked.Peek() {
+		if onPhone {
+			return
+		}
 		menu.Item(t.OpenChat[c.App]).OnClick(m.about(c, desk.OpenChat))
 		return
 	}
@@ -183,6 +186,14 @@ func (m *Model) chatMenu(menu *ui.Menu, c desk.Chat) {
 	}
 	if c.Followed {
 		menu.Item(t.Review).Checked(c.Review).OnClick(flip(c.Review, desk.ReviewOn, desk.Direct))
+	}
+	if onPhone { // what is left shows something on the Mac, or is set up there
+		if c.Followed {
+			menu.Item(t.Leave).Danger().OnClick(m.about(c, desk.Leave))
+		} else if c.State != desk.Off {
+			menu.Item(t.TurnOff).OnClick(m.about(c, desk.TurnOff))
+		}
+		return
 	}
 	menu.Item(t.TrustIt).Checked(c.Trusted).OnClick(flip(c.Trusted, desk.Trust, desk.Distrust))
 	menu.Separator()

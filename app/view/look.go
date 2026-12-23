@@ -22,6 +22,19 @@ var (
 	oneLine = s.SingleLine(true)
 )
 
+// onPhone: the pages are made for a narrow window and for fingers.
+var onPhone bool
+
+// ForPhone is called before anything is drawn.
+func ForPhone() {
+	onPhone = true
+	display = s.Of(s.FontSize(22), s.FontWeight(s.Semibold), s.LineHeight(1.35))
+	heading = s.Of(s.FontSize(18), s.FontWeight(s.Semibold), s.LineHeight(1.4))
+	strong = s.Of(s.FontSize(16), s.FontWeight(s.Medium), s.LineHeight(1.4))
+	normal = s.Of(s.FontSize(15), s.LineHeight(1.5))
+	small = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+}
+
 var (
 	pageColor = s.LightDark(s.Hex("#f5f6f8"), s.Hex("#17181b"))
 	cardColor = s.LightDark(s.Hex("#ffffff"), s.Hex("#212327"))
@@ -103,7 +116,11 @@ func button[V ui.StringValue](label V, icon *ui.SVG, k look, do func()) ui.Eleme
 	} else {
 		b = ui.Button("")
 	}
-	b.Style(s.Height(30), s.Padding(0, 12), s.Gap(6), s.Radius(8), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+	height, side, font := float32(30), float32(12), float32(13)
+	if onPhone {
+		height, side, font = 38, 16, 15
+	}
+	b.Style(s.Height(height), s.Padding(0, side), s.Gap(6), s.Radius(8), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
 	switch k {
 	case bare:
 		b.Style(ghost, s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
@@ -114,7 +131,7 @@ func button[V ui.StringValue](label V, icon *ui.SVG, k look, do func()) ui.Eleme
 		if icon != nil {
 			ui.Icon(icon).Style(s.Width(15), s.Height(15))
 		}
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium), s.NoWrap(true))
+		ui.Text(label).Style(s.FontSize(font), s.FontWeight(s.Medium), s.NoWrap(true))
 	})
 	return b
 }

@@ -78,6 +78,18 @@ The app starts `shikigami lark oncall app` and talks to it over a pipe, one JSON
 
 Only an app signed by the author of Shikigami may change anything. The signature of the program that started the command is checked again before every change. Any other program sees the state and may open a chat or go back to a [session](sessions.md), as every program of yours can. The exception is a home for trying things: when `SHIKIGAMI_HOME` and `OCS_HOME` are both set and lie outside your real ones, any build may use the switches there.
 
+### On your phone
+
+The Mac app can let your iPhone switch on-call and answer requests. In its settings, choose Phone > Show code and scan it with Shikigami on the phone. Both then show the same six digits, and nothing is paired until you agree on the Mac. A code works for five minutes and for one phone.
+
+The phone talks to the Mac app, and the Mac app to its own `shikigami lark oncall app`, so the rules above apply to a phone as well. The Mac has to be awake and online with the app running. A phone can pause and resume, cover and leave chats, change to a trial, and agree to or refuse requests. It cannot trust people, manage tags or what was learned, or open anything on the Mac. Remove a phone in the same settings, and its connection ends at once.
+
+The connection is [Tailcat](https://github.com/tailscale/tailcat), encrypted from the phone to the Mac and without an account. It is direct when the networks allow it. Otherwise it goes through Tailscale's free relays, which cannot read it, are limited in speed and come without a guarantee. The Mac app contacts them only while a phone is paired or a code is shown.
+
+There is no download of the phone's app yet. The [app's README](../app/README.md#the-phone) says how to build it.
+
+### What this does not stop
+
 This keeps other programs from using the command as a shortcut. It does not stop one that already runs as you and controls the signed app's window.
 
 ## Who does what

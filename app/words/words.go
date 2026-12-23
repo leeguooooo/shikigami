@@ -94,6 +94,18 @@ type Text struct {
 	About, Version, Running, Health, Demo                                         string
 	Since                                                                         func(t time.Time) string
 
+	// Phones, on the Mac.
+	PhoneSection, ConnectPhone, ConnectPhoneSub, ShowCode string
+	ScanTitle, ScanSub, CopyLink, LinkCopied              string
+	AsksToPair                                            func(phone string) string
+	SameCode, Allow, TurnAway, Online, PhoneTrouble       string
+	PairedAgo                                             func(ago string) string
+
+	// The Mac, on a phone.
+	ScanCode, PasteLink, NotALink, NoCamera, Connecting string
+	CompareTitle, CompareSub, TurnedAway, NoAnswer      string
+	MacSection, Unpair, UnpairSub, PairAgain            string
+
 	// Questions: the title, what it means, and the button that does it.
 	Ask    map[desk.Verb]Question
 	Cancel string

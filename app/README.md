@@ -34,11 +34,29 @@ Japanese (`locales/`).
 With `-demo`, the Demo menu changes the scene. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
 Cmd+Shift+P pauses everything.
 
+## The phone
+
+`phone` is an iPhone app with the switches, the chats and the requests of on-call. It draws the pages of
+`view` in a narrow form and reaches the Mac through [Tailcat](https://github.com/tailscale/tailcat).
+[How pairing works](../docs/oncall.md#on-your-phone).
+
+```sh
+cd app/phone                                        # needs Xcode
+go tool mygo build -debug -platform ios/simulator   # build/ios-simulator/Shikigami.app
+SIMCTL_CHILD_SHIKIGAMI_DEMO=normal xcrun simctl launch booted com.leeguooooo.shikigami.phone   # made-up data
+```
+
+The simulator has no camera: copy the link on the Mac and paste it there. A real phone needs a signed build.
+`PAIR_REAL=1 go test ./pair` tries the tunnel over the real relays.
+
 | | |
 |---|---|
 | `desk` | the interface between the app and the service; the views know nothing else |
 | `desk/link` | the real service: the child process `shikigami lark oncall app` |
 | `desk/demo` | the made-up service |
+| `pair` | pairing with a phone, the tunnel, and what a phone may ask for |
+| `keep` | small secrets in the keychain |
+| `phone` | the iPhone app |
 | `view` | the pages, the menu bar's panel and their state |
 | `words` | every text; a language is one value of `Text`. A test finds what one does not say, or says in Chinese |
 | `icons` | [Lucide](https://lucide.dev) 0.460.0 (ISC), and the app's fox |

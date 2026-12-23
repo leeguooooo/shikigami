@@ -68,6 +68,7 @@ func (m *Model) window(vibrant ui.Reader[bool]) {
 		})
 	})
 	m.asking()
+	m.pairing()
 	m.palette()
 }
 
@@ -166,6 +167,15 @@ func (m *Model) mood() mood {
 // column is the top of a page, in the place of a title bar, in line with the
 // sheet below it.
 func column(title string, end func()) {
+	if onPhone {
+		ui.Row().Style(s.Padding(12, 16, 8, 20), s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Text(title).Style(s.FontSize(30), s.FontWeight(s.Bold), s.LineHeight(1.3), s.NoWrap(true), s.Grow(1))
+			if end != nil {
+				end()
+			}
+		})
+		return
+	}
 	ui.Column().DragWindow().Style(s.Height(barHeight), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(808), s.AlignSelf(s.Center), s.Height(barHeight), s.Padding(0, 24, 0, 28), s.Gap(8)).Children(func() {
 			ui.Text(title).Style(heading, s.NoWrap(true))
@@ -180,7 +190,11 @@ func column(title string, end func()) {
 // sheet is a page that scrolls, its content no wider than reads well.
 func sheet(fn func()) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(808), s.AlignSelf(s.Center), s.Padding(4, 24, 40, 24), s.Gap(28)).Children(fn)
+		side := float32(24)
+		if onPhone {
+			side = 16
+		}
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(808), s.AlignSelf(s.Center), s.Padding(4, side, 40, side), s.Gap(28)).Children(fn)
 	})
 }
 
@@ -227,7 +241,11 @@ func (m *Model) asking() {
 			return
 		}
 		title := w.Title(q.Action.Name)
-		panel.Label(title).Style(s.Width(440), s.Padding(24), s.Gap(8), s.Radius(14))
+		width := float32(440)
+		if onPhone {
+			width = 340
+		}
+		panel.Label(title).Style(s.Width(width), s.Padding(24), s.Gap(8), s.Radius(14))
 		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.LineHeight(1.45))
 		about := w.Body(q.Action.App)
 		if q.Action.Do == desk.Close {

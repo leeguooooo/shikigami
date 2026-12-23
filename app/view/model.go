@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/command"
 
 	"github.com/leeguooooo/shikigami/app/desk"
+	"github.com/leeguooooo/shikigami/app/pair"
 	"github.com/leeguooooo/shikigami/app/words"
 )
 
@@ -79,6 +80,14 @@ type Model struct {
 	// Demo: the data is made up.
 	Demo bool
 
+	// Phones may connect to this Mac; nil where none can.
+	Phones  Phones
+	phones  *ui.Signal[pair.Status]
+	linking *ui.Signal[bool] // the code for a new one shows
+	opening *ui.Signal[bool]
+	// remote is set on a phone.
+	remote Remote
+
 	stop   func()
 	cancel context.CancelFunc
 }
@@ -91,6 +100,7 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 		past: ui.NewSignalFunc(desk.History{Reading: true}, nil), wanted: ui.NewSignal(""), all: ui.NewSignal(false),
 		question: ui.NewSignal[*desk.Question](nil), sending: ui.NewSignal(false), finding: command.NewState(),
 		Appearance: ui.NewSignal(0), say: func(ui.Toast) {},
+		phones: ui.NewSignalFunc(pair.Status{}, nil), linking: ui.NewSignal(false), opening: ui.NewSignal(false),
 	}
 }
 
