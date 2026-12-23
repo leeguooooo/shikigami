@@ -1,5 +1,6 @@
 // `shikigami wechat …`: message wake for WeChat on the shared command layer (src/wake-cli.ts).
-import type { Lang } from "../../i18n.ts";
+import { APPS, detectLang, type Locale } from "../../i18n.ts";
+import { sendMessages } from "../../i18n-send.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
 import { WAKE_SPEC, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import { cliRunner } from "../run.ts";
@@ -24,8 +25,9 @@ function target(args: string[]): { text: string; recipient: string } | null {
  * wechat-use sends in the background and reports no message id, so find it: `sent --in` gives the chat id,
  * then that chat's history gives our row with the same text.
  */
-export async function send(run: CliRun, kind: "send" | "reply", args: string[]): Promise<Sent | null> {
-  if (kind === "reply") { console.error("WeChat has no reply-to in wechat-use send; use shikigami wechat send"); return null; }
+export async function send(run: CliRun, kind: "send" | "reply", args: string[], lang: Locale = detectLang()): Promise<Sent | null> {
+  const T = sendMessages(lang);
+  if (kind === "reply") { console.error(T.wechatReply); return null; }
   const t = target(args);
   const started = Math.floor(Date.now() / 1000) - 5;
   const result = await run(["send", ...args, "--json"]);
@@ -39,7 +41,7 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[]):
   // "submitted_unconfirmed" exits non-zero, yet the message usually went out (filehelper always ends here).
   // Look for it in history like a confirmed send; it is never sent again either way.
   const submitted = out.submitted === true || out.sent === true;
-  if (result.code !== 0 && !submitted) { console.error("wechat-use failed; nothing was registered"); process.exitCode = result.code ?? 1; return null; }
+  if (result.code !== 0 && !submitted) { console.error(T.failed("wechat-use", "")); process.exitCode = result.code ?? 1; return null; }
   if (args.includes("--dry-run") || t === null) return null;
   let resolved: string | null = null;
   const diagnostic = isObject(out.diagnostic) ? out.diagnostic : {};
@@ -55,12 +57,12 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[]):
     if (!h.ok) continue;
     const mine = h.value.messages.filter((m) => m.sender?.id === WECHAT_SELF && String(m.content).trim() === t.text.trim()).pop();
     if (mine !== undefined) {
-      if (result.code !== 0) { console.error("wechat-use could not confirm delivery, but the message is in WeChat's history"); process.exitCode = 0; }
+      if (result.code !== 0) { console.error(T.wechatFound); process.exitCode = 0; }
       return { id: String(mine.message_id), chat, as: "user", position: Number(mine.message_position), thread: null };
     }
   }
   if (result.code !== 0) process.exitCode = result.code ?? 1;
-  console.error("sent, but could not find the message in WeChat's history yet; nothing was registered. Do not resend.");
+  console.error(T.wechatLost);
   return null;
 }
 
@@ -73,22 +75,24 @@ async function chatOf(run: CliRun, recipient: string, text: string): Promise<str
 
 export const WECHAT_SPEC = WAKE_SPEC;
 
-export function wechatWake(lang: Lang): WakeCli {
+export function wechatWake(lang: Locale): WakeCli {
   return {
     platform: WECHAT_CHAT,
     L: wakeMessages(lang, {
-      id: "wechat", name: "WeChat", nameZh: "微信", cli: "wechat-use",
-      install: "set OCS_WECHAT_CLI, or install wechat-use and run wechat-use init", login: "wechat-use doctor",
-      idHint: "a WeChat message id (server_id)", passThrough: "wechat-use send", answer: "send",
+      id: "wechat", name: APPS.wechat, cli: "wechat-use",
+      install: { en: "set OCS_WECHAT_CLI, or install wechat-use and run wechat-use init", zh: "设置 OCS_WECHAT_CLI，或安装 wechat-use 后运行 wechat-use init", ja: "OCS_WECHAT_CLI を設定するか、wechat-use をインストールして wechat-use init を実行してください", es: "define OCS_WECHAT_CLI, o instala wechat-use y ejecuta wechat-use init" },
+      login: { en: "wechat-use doctor", zh: "wechat-use doctor", ja: "wechat-use doctor", es: "wechat-use doctor" },
+      idHint: { en: "a WeChat message id (server_id)", zh: "微信消息号（server_id）", ja: "WeChat のメッセージ ID（server_id）", es: "un identificador de mensaje de WeChat (server_id)" },
+      passThrough: "wechat-use send", answer: "send",
     }),
     binary: wechatCliPath,
     runner: (bin, env) => cliRunner(bin, env, 120_000),
     selfIds: async () => ({ user: WECHAT_SELF }),
-    send: (run, kind, args) => send(run, kind, args),
+    send: (run, kind, args) => send(run, kind, args, lang),
   };
 }
 
-export async function cmdWechat(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function cmdWechat(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Locale, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if (parsed.positional[0] === "oncall" && parsed.flags.size === 0) return (await import("../oncall-wechat.ts")).wechatOncall(parsed.positional.slice(1), (explicit) => { const cli = wechatWake(lang); return wakeCommands(cli).resolveOwner(explicit, cli.L, env); });
   return wakeCommand(wechatWake(lang), parsed, env);
 }

@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { slopHits } from "../../chat-check.ts";
 import { redact } from "../../report.ts";
 import { messageTime } from "../../wake.ts";
-import type { Lang } from "../../i18n.ts";
+import type { Locale } from "../../i18n.ts";
 import { CHAT_ID_RE, larkChatSource, parseLarkJson, type LarkMessage, type LarkRun } from "./chat.ts";
 import { readSent } from "./sent-log.ts";
 
@@ -91,9 +91,15 @@ export function readConversation(messages: readonly LarkMessage[], o: {
   return { samples, corrections, weeks, skipped };
 }
 
-const usage = {
+const usage: Record<Locale, string> = {
   en: "usage: shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]",
   zh: "用法: shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <条数>]",
+  ja: "使い方: shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <件数>]",
+  es: "uso: shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]",
+};
+const signedOut: Record<Locale, string> = {
+  en: "lark-cli auth status has no user open_id; log in with lark-cli auth login", zh: "lark-cli 没有个人身份的登录，先运行 lark-cli auth login",
+  ja: "lark-cli にユーザー本人のログイン情報がありません。lark-cli auth login でログインしてください", es: "lark-cli no tiene la sesión del usuario; iníciala con lark-cli auth login",
 };
 
 /** Everything since a time: the shared source reads five pages, so continue from the newest message read. */
@@ -114,7 +120,7 @@ async function listAll(run: LarkRun, chat: string, since: number): Promise<{ mes
 }
 
 /** known: own message ids the wake and party state recorded as sent by an agent, before there was a send log. */
-export async function styleCommand(rest: string[], flags: ReadonlyMap<string, string | true>, lang: Lang, env: NodeJS.ProcessEnv, run: LarkRun, self: string | undefined, known: ReadonlySet<string>, now = Date.now()): Promise<Record<string, unknown>> {
+export async function styleCommand(rest: string[], flags: ReadonlyMap<string, string | true>, lang: Locale, env: NodeJS.ProcessEnv, run: LarkRun, self: string | undefined, known: ReadonlySet<string>, now = Date.now()): Promise<Record<string, unknown>> {
   const [action, ...named] = rest;
   const number = (name: string, fallback: number, max: number) => {
     const n = Number(flags.get(name) ?? fallback);
@@ -123,7 +129,7 @@ export async function styleCommand(rest: string[], flags: ReadonlyMap<string, st
   };
   const days = number("days", 14, 90), limit = number("limit", 60, 500);
   if ((action !== "samples" && action !== "stats") || !named.every((c) => CHAT_ID_RE.test(c)) || (named.length === 0 && !flags.has("direct"))) throw new Error(usage[lang]);
-  if (self === undefined) throw new Error("lark-cli auth status has no user open_id; log in with lark-cli auth login");
+  if (self === undefined) throw new Error(signedOut[lang]);
   const since = now - days * 86_400_000;
   const incomplete: string[] = [];
   const chats = new Map<string, Kind>(named.map((c) => [c, "group"]));

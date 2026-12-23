@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Desk } from "./oncall.ts";
 import type { LarkMessage } from "./chat.ts";
-import type { Locale } from "./oncall-view.ts";
+import { localeOf, promptLocale, type Locale } from "../../i18n.ts";
 import { selfCommand } from "../../idle.ts";
 import { dmWake } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
@@ -83,7 +83,7 @@ export const askWords: Record<Locale, { readOnly: string; blocked: string; alway
 export const marks = (a: Pick<Ask, "readOnly" | "blocked">, l: Locale): string[] => [...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
 /** What comes before a message that waits for a yes. */
 export const toChat = (title: string, l: Locale): string => words[l].message(title);
-const lang = (desk: Desk): Locale => { const l = desk.get<Locale>("locale"); return l && l in words ? l : "en"; };
+const lang = (desk: Desk): Locale => localeOf(desk.get("locale"));
 
 /** `relayed`: another session asks for the owner. Then what the user allowed the owner does not answer it, and it cannot be allowed for good. */
 export type About = { readOnly?: boolean; blocked?: boolean; relayed?: boolean; follow?: string };
@@ -158,14 +158,16 @@ export function decide(desk: Desk, id: string, state: Exclude<Ask["state"], "ope
 }
 
 const self = () => selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" ");
-export function answerNote(a: Ask, zh: boolean): string {
+export function answerNote(a: Ask, l: Locale): string {
   const quoted = a.text.split("\n").map((l) => "> " + l).join("\n");
   const said = (a.words ?? "").split("\n").map((l) => "> " + l).join("\n");
   const check = self() + " lark oncall asked " + a.id;
-  if (zh) return "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? (a.message_for ? "用户同意发这条。一字不改，把刚才那条 party send 原样再运行一次。" : "用户同意了。" + (a.always ? "这个会话 7 天内的只读操作也不用等了：oncall ask --read-only 会立刻得到同意，用户能看到记录。只读是指不写、不删、不发消息、不发布、不花钱、不读密钥的值。" : "")) : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
-    + "核对：" + check + "\n只对下面这一件事有效。做法变了就重新请示。宿主的权限检查如果仍然不让做，就停下来，请用户到这个会话里点同意或者直接说一句，不要绕过。\n" + quoted;
-  return "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? (a.message_for ? "the user agreed to this message. Run the same party send again, without changing a word." : "the user agreed." + (a.always ? " Read-only work of this session need not wait for 7 days: oncall ask --read-only is agreed to at once, and the user sees the record. Read-only means no writing, deleting, messages, releases, spending or values of secrets." : "")) : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
-    + " Check: " + check + "\nIt holds for exactly the request below. If the plan changes, ask again. If the host's permission check still refuses, stop and have the user approve it or say so in this session. Do not go around it.\n" + quoted;
+  return {
+    zh: "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? (a.message_for ? "用户同意发这条。一字不改，把刚才那条 party send 原样再运行一次。" : "用户同意了。" + (a.always ? "这个会话 7 天内的只读操作也不用等了：oncall ask --read-only 会立刻得到同意，用户能看到记录。只读是指不写、不删、不发消息、不发布、不花钱、不读密钥的值。" : "")) : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
+    + "核对：" + check + "\n只对下面这一件事有效。做法变了就重新请示。宿主的权限检查如果仍然不让做，就停下来，请用户到这个会话里点同意或者直接说一句，不要绕过。\n" + quoted,
+    en: "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? (a.message_for ? "the user agreed to this message. Run the same party send again, without changing a word." : "the user agreed." + (a.always ? " Read-only work of this session need not wait for 7 days: oncall ask --read-only is agreed to at once, and the user sees the record. Read-only means no writing, deleting, messages, releases, spending or values of secrets." : "")) : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
+    + " Check: " + check + "\nIt holds for exactly the request below. If the plan changes, ask again. If the host's permission check still refuses, stop and have the user approve it or say so in this session. Do not go around it.\n" + quoted,
+  }[promptLocale(l)];
 }
 
 /** One look: read the user's answers in Lark, and pass on what was decided there or on the tab. */
@@ -192,7 +194,7 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
     if (a.state === "open") continue;
     if (at - a.at > KEEP_MS) { desk.db.run("delete from local where k=?", ["ask:" + a.id]); continue; }
     if (a.told || a.follow || (a.tries ?? 0) >= TRIES || at - (a.tried ?? 0) < AGAIN_MS) continue;
-    const out = await desk.exec("ocs", "dm", "--json", "--as", "shikigami", "--", a.owner, answerNote(a, lang(desk) === "zh"));
+    const out = await desk.exec("ocs", "dm", "--json", "--as", "shikigami", "--", a.owner, answerNote(a, lang(desk)));
     save(desk, { ...a, tries: (a.tries ?? 0) + 1, tried: at, told: out !== null && dmWake(out) !== "parked" });
   }
 }

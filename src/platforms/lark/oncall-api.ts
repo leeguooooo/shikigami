@@ -1,3 +1,5 @@
+import { detectLang } from "../../i18n.ts";
+import { setup } from "./oncall-setup.ts";
 import { randomUUID } from "node:crypto";
 import { invoke } from "../../invoke.ts";
 import {
@@ -25,7 +27,7 @@ export class OncallApi {
     const user = invoke(this.bin, ["auth", "status", "--json"]).identities
       ?.user;
     if (!user?.openId || user.status !== "ready")
-      throw Error("Lark login required");
+      throw Error(setup[detectLang()].login);
     return user.openId;
   }
   async get(...args: string[]): Promise<any> {
@@ -47,12 +49,12 @@ export class OncallApi {
       (x: any) => (group ? x.name : x.localized_name) === name,
     );
     if (data.has_more || hits.length !== 1)
-      throw new (hits.length > 0 ? Several : Error)("Need one exact contact or group name");
+      throw new (hits.length > 0 ? Several : Error)(setup[detectLang()].exact);
     const x = hits[0],
       chat = group ? x.chat_id : x.p2p_chat_id,
       peer = group ? undefined : x.open_id;
     if (!/^oc_\w+$/.test(chat) || (!group && !/^ou_\w+$/.test(peer)))
-      throw Error("Open the conversation first");
+      throw Error(setup[detectLang()].chat);
     return { scope, name, chat, peer, since: Date.now() };
   }
   async self(owner: string) {

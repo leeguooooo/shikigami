@@ -1,4 +1,5 @@
 // Follow-ups with a clock of their own: look first, ask only what is still open, once, by day, and wake the session with the answer.
+import { LOCALES } from "../src/i18n.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { LarkMessage } from "../src/platforms/lark/chat.ts";
@@ -163,7 +164,7 @@ test("releases, data, money and access never go through a follow-up", async () =
   expect(sent).toEqual([]);
   expect(openAsks(desk)).toEqual([]); // not even with a yes
   expect(told[0]).toContain("it touches a release");
-  expect(answerNote(get(), "yes, go ahead", "", false)).toContain("not the user's yes");
+  expect(answerNote(get(), "yes, go ahead", "", "en")).toContain("not the user's yes");
 });
 
 test("no answer: the user is reminded once, nobody is asked again, and it ends", async () => {
@@ -437,6 +438,6 @@ test("a draft that keeps failing is given up, and the wake stays small", async (
   expect(prompts).toHaveLength(3);
   expect(told[0]).toContain("no draft came back");
   const f = { ...get(), wish: "问".repeat(300), sent: { at: 0, text: "问".repeat(300) } } as Followup;
-  for (const zh of [true, false]) expect(Buffer.byteLength(answerNote(f, "答".repeat(600), "", zh))).toBeLessThan(4096);
+  for (const l of LOCALES) expect(Buffer.byteLength(answerNote(f, "答".repeat(600), "", l))).toBeLessThan(4096);
   for (const w of Object.values(words)) expect(Object.keys(w.result)).toEqual(Object.keys(words.en.result));
 });

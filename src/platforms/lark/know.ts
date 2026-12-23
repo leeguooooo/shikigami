@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Desk } from "./oncall.ts";
 import type { LarkMessage } from "./chat.ts";
-import type { Locale } from "./oncall-view.ts";
+import { localeOf, type Locale } from "../../i18n.ts";
 import { draftState } from "./oncall-policy.ts";
 import { AREAS, LONGEST, PARTS, areaName, areaOf, clean, corrected, covers, fit, inArea, key, named, phrase, projectKey, rejects, samePlace, sameText, single, undoes, type Duty, type Part } from "./duty.ts";
 import { readSent } from "./sent-log.ts";
@@ -348,7 +348,7 @@ export async function learn(desk: Desk, reader: Reader, now = Date.now()): Promi
   put(desk, { ...rest, run });
   const alias = (who: string) => Object.entries(people).find(([, p]) => p.who === who)?.[0];
   try {
-    const made = desk.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--run-id", run.id, "--", learnPrompt(desk.get<Locale>("locale") ?? "en", job.name, people, shown, facts(desk), alias, projectNames(desk).map((p) => [p, ...(projects(desk).also[p] ?? [])])));
+    const made = desk.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--run-id", run.id, "--", learnPrompt(localeOf(desk.get("locale")), job.name, people, shown, facts(desk), alias, projectNames(desk).map((p) => [p, ...(projects(desk).also[p] ?? [])])));
     if (made.id !== run.id) throw Error("Run mismatch");
   } catch { put(desk, rest); }
 }
@@ -522,7 +522,7 @@ function add(desk: Desk, who: string, name: string, said: Duty, now: number): Fa
 /** `oncall know`: for sessions. All that changes something passes on what the user said in the session. */
 export async function know(desk: Desk, args: string[], now = Date.now()): Promise<void> {
   if (!desk.plan()) throw Error("On-call is not set up");
-  const lang = desk.get<Locale>("locale") ?? "en";
+  const lang = localeOf(desk.get("locale"));
   if (args[0] === "add") {
     const { parts, rest: [name, ...more] } = flags(args.slice(1), PARTS), placed = Object.keys(parts).length > 0;
     // With parts, the sentence can be left out and the id come right after the name.

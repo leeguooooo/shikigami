@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
-import { detectLang } from "./i18n.ts";
+import { detectLang, type Locale } from "./i18n.ts";
+import { sendMessages } from "./i18n-send.ts";
 import { invoke } from "./invoke.ts";
 import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
@@ -15,6 +16,19 @@ import { cmdReport, reportMessages, reportNotice } from "./report.ts";
 import { selfCommand } from "./idle.ts";
 import { spawnDetached } from "./detach.ts";
 import { cmdSessions } from "./sessions/index.ts";
+
+const text: Record<Locale, { user: string; config: string; worker: string; active: string; run: string; restarted: string; unknown(cmd: string): string; words: string }> = {
+  en: { user: "User identity only", config: "Invalid configuration", worker: "No configured worker", active: "No active run", run: "Missing run id", restarted: "upgraded binary found; serve restarted with it", unknown: (cmd) => "Unknown command: " + cmd, words: "words" },
+  zh: { user: "只能用用户身份", config: "配置不对", worker: "没有配置 worker", active: "没有正在运行的任务", run: "缺少任务编号", restarted: "发现新装的版本，serve 已用它重新启动", unknown: (cmd) => "没有这个命令：" + cmd, words: "关键词" },
+  ja: { user: "使えるのはユーザー本人の権限だけです", config: "設定が正しくありません", worker: "worker が設定されていません", active: "実行中のタスクはありません", run: "タスクの ID を指定してください", restarted: "新しいバイナリが見つかったため、serve を起動し直しました", unknown: (cmd) => "そのコマンドはありません: " + cmd, words: "語句" },
+  es: { user: "Solo se admite la identidad del usuario", config: "La configuración no es válida", worker: "No hay ningún worker configurado", active: "No hay ninguna tarea en curso", run: "Falta el identificador de la tarea", restarted: "se encontró el programa actualizado; serve se reinició con él", unknown: (cmd) => "No existe el comando " + cmd, words: "palabras" },
+};
+/** What Bun's parser refuses, in the user's language. */
+function flagError(error: unknown, lang: Locale): unknown {
+  const { code, message = "" } = error as { code?: string; message?: string }, flag = /'(-[^' ]*)/.exec(message)?.[1];
+  const T = sendMessages(lang);
+  return flag === undefined || lang === "en" ? error : code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? Error(T.unknownFlag(flag)) : code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" ? Error(T.needsValue(flag)) : error;
+}
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
@@ -38,7 +52,7 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | sessions [words] | open <id> | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail …\n\n" +
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | sessions [" + text[detectLang()].words + "] | open <id> | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail …\n\n" +
         reportMessages(detectLang()).hint,
     );
     return;
@@ -61,17 +75,14 @@ async function main() {
     for (const k of spec.bool) options[k] = { type: "boolean" };
     // These read their own flags. The other on-call commands go on refusing any they do not know.
     const free = cmd === "lark" && args[0] === "oncall" && ["ask", "know"].includes(args[1] ?? "");
-    const { positionals, values } = free ? { positionals: args.filter((a, i) => i !== args.indexOf("--")), values: {} } : parseArgs({
-      args,
-      options,
-      allowPositionals: true,
-    });
+    const parse = () => { try { return parseArgs({ args, options, allowPositionals: true }); } catch (error) { throw flagError(error, detectLang()); } };
+    const { positionals, values } = free ? { positionals: args.filter((a, i) => i !== args.indexOf("--")), values: {} } : parse();
     if (
       args.some(
         (x, i) => x === "--as=bot" || (x === "--as" && args[i + 1] === "bot"),
       )
     )
-      throw Error("User identity only");
+      throw Error(text[detectLang()].user);
     await run(
       {
         positional: positionals,
@@ -95,13 +106,13 @@ async function main() {
         !Number.isInteger(cfg.limit ?? 3) ||
         (cfg.limit ?? 3) < 1))
   )
-    throw Error("Invalid configuration");
+    throw Error(text[detectLang()].config);
   const s = new Service(join(home, "state.sqlite"), cfg);
   const out = (v: any) => console.log(JSON.stringify(v));
   switch (cmd) {
     case "check-model": {
       const worker = cfg.worker ?? cfg.probeWorker;
-      if (!worker) throw Error("No configured worker");
+      if (!worker) throw Error(text[detectLang()].worker);
       out(invoke(worker, ["check-model", cfg.host ?? "codex"]));
       break;
     }
@@ -196,12 +207,12 @@ async function main() {
         !args[0] ||
         !s.one("select id from runs where id=? and ended is null", args[0])
       )
-        throw Error("No active run");
+        throw Error(text[detectLang()].active);
       out(s.worker(cmd, args[0]));
       break;
     case "cancel":
     case "stop-all": {
-      if (cmd === "cancel" && !args[0]) throw Error("Missing run id");
+      if (cmd === "cancel" && !args[0]) throw Error(text[detectLang()].run);
       const pending = s.requestCancellation(
         cmd === "stop-all" ? undefined : args[0],
       );
@@ -257,12 +268,12 @@ async function main() {
       if (handoff) {
         const [bin, ...rest] = selfCommand();
         spawnDetached(bin!, [...rest, "serve"], { stdio: "inherit", env: process.env }).unref();
-        console.error("shikigami: upgraded binary found; serve restarted with it");
+        console.error("shikigami: " + text[detectLang()].restarted);
       }
       break;
     }
     default:
-      throw Error("Unknown command");
+      throw Error(text[detectLang()].unknown(cmd));
   }
 }
 main().catch((e) => {

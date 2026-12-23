@@ -1,6 +1,7 @@
 import { control } from "./routing.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import type { WakeState } from "../../wake.ts";
+import type { Locale } from "../../i18n.ts";
 
 type Entry = Pick<Target, "chat" | "name"> & {
   scope: Target["scope"] | "unknown";
@@ -121,7 +122,7 @@ const en = {
   silent: "No reply needed",
   pending: "Check conversation",
 };
-export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
+export const copy: Record<Locale, typeof en> = {
   en,
   zh: {
     all: "全局接管 · 以下列出开启后发现的会话",
@@ -163,7 +164,7 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
     alert: "自動返信を停止しました。最後のメッセージを確認してください",
     invalid: "変更なし。名前を確認するか Shikigami ヘルプ を送ってください。",
     page: "Shikigami 状況",
-    help: "自分宛に一つずつ送信\nShikigami 対応 田中\nShikigami 対応 グループ 開発\nShikigami 対応 すべて\nShikigami 状況\nShikigami tomorrow 9am ask Ana if it is done\nShikigami follow-ups\nShikigami 解除 グループ 開発\nShikigami 解除",
+    help: "自分宛に一つずつ送信\nShikigami 対応 田中\nShikigami 対応 グループ 開発\nShikigami 対応 すべて\nShikigami 状況\nShikigami 明日9時に「田中」に終わったか聞いて\nShikigami フォロー\nShikigami 解除 グループ 開発\nShikigami 解除",
     recent: "最近の履歴",
     delivered: "返信済み",
     sending: "送信を確認",
@@ -187,7 +188,7 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
     alert: "Respuestas en pausa. Revisa el último mensaje de",
     invalid: "Sin cambios. Comprueba el nombre o envía Shikigami ayuda.",
     page: "Shikigami estado",
-    help: "Envíate un comando por mensaje\nShikigami cubrir Ana\nShikigami cubrir grupo Ventas\nShikigami cubrir todo\nShikigami estado\nShikigami tomorrow 9am ask Ana if it is done\nShikigami follow-ups\nShikigami retomar grupo Ventas\nShikigami retomar",
+    help: "Envíate un comando por mensaje\nShikigami cubrir Ana\nShikigami cubrir grupo Ventas\nShikigami cubrir todo\nShikigami estado\nShikigami mañana a las 9 pregunta a Ana si ya está\nShikigami seguimientos\nShikigami retomar grupo Ventas\nShikigami retomar",
     recent: "Actividad reciente",
     delivered: "Respondido",
     sending: "Verifica el envío",
@@ -196,7 +197,7 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
     pending: "Revisar",
   },
 };
-export type Locale = keyof typeof copy;
+export type { Locale };
 /** Why a chat waits for the user. */
 export type Reason = "unread" | "sent" | "gap" | "run" | "sender" | "limit" | "long" | "draft" | "front" | "open" | "look" | "tag";
 export const reasons: Record<Locale, Record<Reason, string>> = {
@@ -262,6 +263,8 @@ export function language(line: string): Locale {
   if (/^(一覧|使い方|状況|対応|解除|ヘルプ)/.test(body)) return "ja";
   if (/^(estado|cubrir|retomar|ayuda|lista|menú)(?:\s|$)/i.test(body))
     return "es";
+  if (/^フォロー|(?:[聞訊き]いて|[聞訊き]いといて|(?:確認|質問)して)[^、。]{0,8}[。.!！\s]*$/u.test(body)) return "ja";
+  if (/^(?:los )?seguimientos?\b|\bseguimiento\b|(?<!\p{L})preg[uú]nt|(?<!\p{L})consult(?:a|ar)les?/iu.test(body)) return "es";
   if (/^(cover|take |help|status|off)\b/i.test(body)) return "en";
   return /^式神/.test(line) || /^[\p{Script=Han}]/u.test(body) ? "zh" : "en";
 }

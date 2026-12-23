@@ -16,7 +16,7 @@ shasum -a 256 "$2" > "$2.sha256"
 if [ -f "$SOURCE/corrupt" ]; then echo bad >> "$2"; fi
 SH
 chmod +x gh
-export HOME="$tmp/home" SHIKIGAMI_HOME="$tmp/home/.shikigami" OCS_HOME="$tmp/home/.ocs" SHIKIGAMI_NO_UPDATE_CHECK=1
+export HOME="$tmp/home" SHIKIGAMI_HOME="$tmp/home/.shikigami" OCS_HOME="$tmp/home/.ocs" SHIKIGAMI_NO_UPDATE_CHECK=1 SHIKIGAMI_LANG=en
 unset CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR
 mkdir -p "$HOME/.claude"
 sh "$root/install.sh"

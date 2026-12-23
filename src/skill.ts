@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Lang } from "./i18n.ts";
+import type { Locale } from "./i18n.ts";
 import SKILL from "../skills/shikigami/SKILL.md" with { type: "text" };
 
 type Env = Record<string, string | undefined>;
@@ -46,10 +46,24 @@ const words = {
     missing: "还没装 skill：", outdated: "skill 需要更新：",
     next: "新开一个会话，直接说要做什么，比如「接管这个飞书群」。",
   },
-} satisfies Record<Lang, Record<string, string>>;
+  ja: {
+    usage: "使い方: shikigami skill install | status | uninstall\n  スキルは、いつどのように式神を使うかを Claude Code、Codex、Pi に伝えます。インストーラーと `shikigami upgrade` が最新に保ちます。\n  SHIKIGAMI_INSTALL_SKILL=0 を設定すると変更しません。",
+    none: "shikigami: このパソコンに Claude Code、Codex、Pi が見つかりません。インストール後に shikigami skill install を実行してください",
+    installed: "スキルをインストールしました: ", current: "スキルは最新です: ", removed: "スキルを削除しました: ", yours: "自作のスキルをそのまま残しました: ",
+    missing: "スキルがありません: ", outdated: "スキルが古くなっています: ",
+    next: "新しいセッションを開いて、「この Lark グループを見ておいて」のように頼んでください。",
+  },
+  es: {
+    usage: "uso: shikigami skill install | status | uninstall\n  La skill explica a Claude Code, Codex y Pi cuándo y cómo usar Shikigami. El instalador y `shikigami upgrade` la mantienen al día;\n  con SHIKIGAMI_INSTALL_SKILL=0 no se toca.",
+    none: "shikigami: aquí no hay Claude Code, Codex ni Pi; cuando instales alguno, ejecuta: shikigami skill install",
+    installed: "skill instalada para ", current: "skill al día para ", removed: "skill eliminada de ", yours: "se conserva tu propia skill para ",
+    missing: "sin skill para ", outdated: "skill desactualizada para ",
+    next: "Abre una sesión nueva y di lo que necesitas, p. ej. «sigue este grupo de Lark».",
+  },
+} satisfies Record<Locale, Record<SkillState | "usage" | "none" | "installed" | "removed" | "next", string>>;
 
 /** Returns the exit code. */
-export function cmdSkill(args: string[], lang: Lang, env: Env = process.env, log: (s: string) => void = console.log): number {
+export function cmdSkill(args: string[], lang: Locale, env: Env = process.env, log: (s: string) => void = console.log): number {
   const w = words[lang], op = args[0];
   if (args.includes("--help") || args.includes("-h")) { log(w.usage); return 0; }
   if (args.length !== 1 || !["install", "status", "uninstall"].includes(op!)) { console.error(w.usage); return 1; }

@@ -148,7 +148,15 @@ Tell any session "ask Karl tomorrow at nine if it is done". It notes the follow-
 | `Shikigami move follow-up 3 to tomorrow 2pm` | Changes the time |
 | `Shikigami cancel follow-up 3` | Drops it |
 
-These messages are read in English and Chinese. An unclear time ("tomorrow at 3") or a name that nobody or several people have is asked back, and nothing is noted. The name has to be complete. For a group, write `… in the group "Login QA" ask if it is done`.
+These messages are read in English, Chinese, Japanese and Spanish:
+
+| Language | Note | List | Move | Cancel |
+| --- | --- | --- | --- | --- |
+| 中文 | 式神 明早九点问下小林好了没 | 式神 跟进 | 式神 跟进 3 改到 明天下午两点 | 式神 取消跟进 3 |
+| 日本語 | Shikigami 明日9時に「田中」に終わったか聞いて | Shikigami フォロー | Shikigami フォロー 3 を明日10時に変更 | Shikigami フォロー 3 を取消 |
+| Español | Shikigami mañana a las 9 pregunta a Ana si ya está | Shikigami seguimientos | Shikigami cambia seguimiento 3 a mañana a las 10 | Shikigami cancela seguimiento 3 |
+
+An unclear time ("tomorrow at 3") or a name that nobody or several people have is asked back, and nothing is noted. The name has to be complete. For a group, write `… in the group "Login QA" ask if it is done`.
 
 **When it is due**, the on-call service reads the recent messages of that chat first. If they have answered, the matter is settled, or you asked yourself, nothing is sent and you get one line saying why. Otherwise it writes one short message in your style, which passes the same checks as other replies.
 

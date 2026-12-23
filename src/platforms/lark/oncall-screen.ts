@@ -1,4 +1,5 @@
 // What the on-call tab shows: the service works through Lark and would otherwise leave an empty terminal.
+import { localeOf } from "../../i18n.ts";
 import { version } from "../../../package.json";
 import type { Desk } from "./oncall.ts";
 import type { Trial } from "./oncall-trial.ts";
@@ -340,7 +341,7 @@ export function showScreen(desk: Desk, env: NodeJS.ProcessEnv = process.env): vo
   };
   const draw = async () => {
     try {
-      lang = desk.get<Locale>("locale") || "en";
+      lang = localeOf(desk.get("locale"));
       if (before === "") nameRexTab(words[lang].title, env);
       const s = desk.status();
       // Names cost a request to Lark: look once a minute.

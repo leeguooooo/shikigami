@@ -10,7 +10,7 @@ import { caution } from "../know.ts";
 import { requestHits } from "../request.ts";
 import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
-import type { Lang } from "../../../i18n.ts";
+import { LOCALES, type Locale } from "../../../i18n.ts";
 import { reportMessages } from "../../../report.ts";
 import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
@@ -53,7 +53,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 }
 
 /** Wake-note wording for pollParty. */
-export function partyNoteText(lang: Lang): PartyNoteText {
+export function partyNoteText(lang: Locale): PartyNoteText {
   const P = partyMessages(lang);
   return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, topic: P.partyTopic, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
     silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, know: P.partyKnow, whose: P.partyWhose, lang, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
@@ -62,7 +62,7 @@ export function partyNoteText(lang: Lang): PartyNoteText {
 }
 
 /** `shikigami lark party …`: a Lark group to work through one issue, each person (and their agent) as themselves. */
-export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv, core: PartyCore): Promise<void> {
+export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale, env: NodeJS.ProcessEnv, core: PartyCore): Promise<void> {
   const L: Text = { ...larkMessages(lang), ...partyMessages(lang) };
   const action = rest[0];
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
@@ -189,9 +189,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const owner = core.resolveOwner(flag("to"));
     const current=party(readState(env)).members.find(m=>m.chat===chat);
     if(current && current.owner!==owner&&!parsed.flags.has("takeover"))
-      throw Error(lang==="zh"?"该群已由 "+current.owner+" 代理，未改动。确认转交后加 --takeover。":"Already assigned to "+current.owner+". No changes. Use --takeover to explicitly transfer.");
+      throw Error(L.partyTaken(current.owner));
     if(current&&current.owner===owner&&!["allow-peer","keep","mention-only","all","reaction","bots","from-app"].some(k=>parsed.flags.has(k))){
-      console.error(lang==="zh"?"该会话已在代理此群，保留原设置。":"Already assigned to this session. Existing settings preserved.");
+      console.error(L.partyAlready);
       await core.reportPoller();await core.followed?.(run, chat);return;
     }
     const users = await groupUsers(run, chat, L);
@@ -443,19 +443,25 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   process.exitCode = unknown ? 3 : 1;
 }
 
+/** The group's title tells its language; one that fits several goes by the user's. */
+export function guideLanguage(title: string, lang: Locale): Locale {
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(title)) return "ja";
+  if (/\p{Script=Han}/u.test(title)) return lang === "ja" ? "ja" : "zh";
+  return lang === "es" ? "es" : "en";
+}
 /** How to take part: the group announcement (one text block per line; the page block id is the chat id).
- * Without the announcement scopes, a pinned message instead. A CJK title gets the Chinese steps. */
+ * Without the announcement scopes, a pinned message instead. */
 async function writeGuide(run: LarkRun, chat: string, title: string, L: Text, env: NodeJS.ProcessEnv): Promise<void> {
-  const guideText = partyMessages(/\p{Script=Han}/u.test(title) ? "zh" : "en").partyGuide(title, chat);
+  const said = guideLanguage(title, L.locale), guideText = partyMessages(said).partyGuide(title, chat);
   const existing = parseLarkJson(await run(["api", "GET", "/open-apis/docx/v1/chats/" + chat + "/announcement/blocks", "--as", "user"]));
-  const firstLine = guideText.split("\n")[0]!.replace(/^## /, "");
+  const first = (l: Locale) => partyMessages(l).partyGuide(title, chat).split("\n")[0]!.slice(3);
   if (existing.ok && Array.isArray(existing.data.items)) {
     const rows = existing.data.items.filter(b => b.block_type !== 1);
     const lines = rows.map(b => (b.heading2 ?? b.text ?? b.ordered ?? b.bullet)?.elements?.[0]?.text_run?.content);
-    const start = lines.findIndex(line => line === firstLine || line === partyMessages("zh").partyGuide(title, chat).split("\n")[0]!.slice(3));
+    const start = lines.findIndex(line => LOCALES.some(l => line === first(l)));
     if (start >= 0) {
       // Update legacy command lines only. Never repost a notice or replace custom paragraphs.
-      const desired = partyMessages(lines[start].startsWith("这是") ? "zh" : "en")
+      const desired = partyMessages(LOCALES.find(l => lines[start] === first(l))!)
         .partyGuide(title, chat).split("\n").map(line => line.replace(/^(## |· |\d+\. )/, ""));
       const changes = rows.slice(start, start + desired.length).flatMap((row, i) => {
         const old = lines[start + i];
@@ -496,7 +502,7 @@ async function writeGuide(run: LarkRun, chat: string, title: string, L: Text, en
     const top = parseLarkJson(await run(["api", "POST", "/open-apis/im/v1/chats/" + chat + "/top_notice/put_top_notice", "--as", "user",
       "--data", JSON.stringify({ chat_top_notice: [{ action_type: "2" }] })]));
     const notice = parseLarkJson(await run(["im", "+messages-send", "--as", "user", "--chat-id", chat, "--msg-type", "text",
-      "--content", JSON.stringify({ text: partyMessages("zh").partyNotice }), "--format", "json"]));
+      "--content", JSON.stringify({ text: partyMessages(said).partyNotice }), "--format", "json"]));
     if (notice.ok && MESSAGE_ID_RE.test(String(notice.data.message_id ?? ""))) {
       const id = String(notice.data.message_id);
       endSendRecordMine(id, chat, env);
