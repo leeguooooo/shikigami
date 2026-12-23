@@ -15,7 +15,7 @@ const before = process.env.OCS_HOME;
 let busy = 0;
 let calls: string[][], history: object[], account: string, resolved: string | undefined, sendResult: { code: number; stdout: string };
 let desk: Desk, wechat: WechatDesk;
-const row = (id: number, text: string, own = false, kind = "text") => ({ server_id: id, server_id_str: String(id), create_time: Math.floor(Date.now() / 1000), display_text: text, message_kind: kind, sender_wxid: own ? ME : LIN, sender_is_self: own });
+const row = (id: number, text: string, own = false, kind = "text") => ({ server_id: id, server_id_str: String(id), create_time: Math.ceil(Date.now() / 1000), display_text: text, message_kind: kind, sender_wxid: own ? ME : LIN, sender_is_self: own });
 const lines = (view: { text: string }) => view.text.split("\n");
 
 beforeEach(() => {
@@ -301,4 +301,62 @@ test("the user's wish and earlier messages reach the draft; a silent end says wh
   await wechat.command("cover 小林");
   await wechat.command("take back 小林");
   expect(wechat.status().notes).toEqual({});
+});
+
+test("WeChat is read once before a draft and once before sending; what came meanwhile still stops the reply", async () => {
+  await wechat.command("cover 小林");
+  history = [row(83, "Is login back?"), { ...row(82, "Fixing it", true), create_time: 1000 + Math.floor(Date.now() / 1000) - 2000 }];
+  const prompts: string[] = [];
+  let id = "", answer: string | null = null, state = "running", over = false;
+  wechat.agent = (...args: string[]) => {
+    if (args[0] === "result") return { id, state, code: over ? 0 : null, residual: !over, reply: answer };
+    if (args[0] === "status") return { state: over ? "ended" : "running" };
+    if (args[0] === "spawn" || args[0] === "resume") { prompts.push(args[0] + " " + args.at(-1)!); id = args[args.indexOf("--run-id") + 1]!; answer = null; state = "running"; over = false; return { id }; }
+    return {};
+  };
+  const reads = () => calls.filter((c) => c[0] === "history").length;
+  calls = [];
+  await scan();
+  expect(reads()).toBe(1);
+  expect(prompts[0]).toContain('[{"from":"owner","text":"Fixing it"}]'); // older than the hand-over: context, not a message to answer
+  expect(prompts[0]!.endsWith('["Is login back?"]')).toBeTrue();
+  await scan(); await scan();
+  expect(reads()).toBe(1); // nothing is read while the draft is written
+  // Someone wrote during the draft: it is dropped and a new one covers both messages.
+  answer = '{"reply":"Yes, it works again"}';
+  history = [row(84, "And the export?"), ...history];
+  await scan();
+  expect(calls.some((c) => c[0] === "send")).toBeFalse();
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]!.endsWith('["Is login back?","And the export?"]')).toBeTrue();
+  // The answer counts although the process has not ended.
+  answer = '{"reply":"Both work again"}';
+  calls = [];
+  await scan();
+  expect(calls.map((c) => c[0])).toEqual(["history", "send"]);
+  expect(wechat.rooms()[0]!.status).toBe("sending");
+  history = [row(85, "Both work again", true), ...history];
+  await scan();
+  expect(wechat.rooms()[0]!.status).toBe("delivered");
+  // It cannot be continued yet, so the next draft starts anew; later ones go on from there.
+  history = [row(86, "Thanks, and the import?"), ...history];
+  await scan();
+  expect(prompts[2]).toStartWith("spawn ");
+  answer = '{"reply":null}'; state = "ended"; over = true;
+  await scan();
+  expect(wechat.rooms()[0]!.status).toBe("silent");
+  history = [row(87, "Anyone?"), ...history];
+  await scan();
+  expect(prompts[3]).toStartWith("resume ");
+});
+
+test("the user's own answer during a draft stops the WeChat reply", async () => {
+  await wechat.command("cover 小林");
+  history = [row(91, "Is login back?")];
+  drafts(() => ({ reply: "Yes, it works again" }));
+  await scan();
+  history = [row(92, "Looking", true), ...history];
+  await scan();
+  expect(wechat.rooms()[0]!.status).toBe("handoff");
+  expect(calls.some((c) => c[0] === "send")).toBeFalse();
 });

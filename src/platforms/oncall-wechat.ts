@@ -89,8 +89,16 @@ export class WechatApi implements DeskApi {
     if (hits.size !== 1 || rows.length >= 200) throw Error("Need one exact contact or group name");
     return { ...[...hits.values()][0]!, since: Date.now() };
   }
-  async read(t: Target): Promise<{ messages: LarkMessage[]; has_more: boolean }> {
-    const rows = await this.rows("history", t.chat, "--since", String(Math.ceil(t.since / 1000)), "--order", "desc", "-n", String(PAGE), "--no-transcribe");
+  /** wechat-use copies the database before it reads, which takes 1 to 20 seconds. */
+  slow = true;
+  /** The last page of each chat, so that a draft gets the earlier messages without reading again. */
+  private pages = new Map<string, Record<string, unknown>[]>();
+  async read(t: Target, seen = false): Promise<{ messages: LarkMessage[]; has_more: boolean }> {
+    const page = (seen && this.pages.get(t.chat)) || await this.rows("history", t.chat, "--order", "desc", "-n", String(PAGE), "--no-transcribe");
+    this.pages.delete(t.chat);
+    this.pages.set(t.chat, page);
+    if (this.pages.size > 20) this.pages.delete(this.pages.keys().next().value!);
+    const from = Math.ceil(t.since / 1000), rows = page.filter((row) => !(Number(row.create_time) < from));
     const messages = rows.flatMap((row) => {
       const m = toWechatMessage(row, t.chat);
       if (m === null) return [];
