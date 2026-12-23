@@ -7,7 +7,7 @@ const PANEL_MS = 2 * 60_000;
 const ROWS = 8;
 
 export type Act =
-  | { do: "all" | "unall" | "pause" | "resume" | "close" | "more" }
+  | { do: "all" | "unall" | "pause" | "resume" | "close" | "more" | "trial" | "live" }
   /** A pause is remembered and offered for resuming; off means not covered any more, also under "all". */
   | { do: "start" | "hold" | "off"; target: Target }
   /** A group that a session follows. */
@@ -44,13 +44,16 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       const rest = panel.items.slice(ROWS);
       return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token)), at: now };
     }
+    case "trial": desk.setTrial(true); return undefined;
     case "all":
+    case "live":
     case "start":
       // Only the question that is on the screen may start replies, and only while nothing else changed.
       if (act.do !== "start" || !known(p, act.target)) {
         if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
       }
       if (act.do === "start") { desk.applySelection(p, "start", { ...act.target, since: now }); held(act.target.chat, false); return undefined; }
+      if (act.do === "live") { desk.setTrial(false); return undefined; }
       desk.coverAll(now);
       return undefined;
     case "unall": {

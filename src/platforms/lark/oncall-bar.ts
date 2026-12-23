@@ -25,6 +25,8 @@ export interface Bar {
   groups: number | null;
   open: string | null;
   toggle: string | null;
+  /** Replies are written but not sent, in every app that covers something. */
+  trial?: true;
 }
 
 /** This desk and those of other chat apps that are set up. */
@@ -46,11 +48,14 @@ export function bar(desk: Desk, links: boolean): Bar | null {
   const groups = others.reduce((n, o) => n + o.groups.length, v.groups.length + followed.length - direct);
   const all = v.mode === "all";
   const state = !s.online ? "down" : desk.get<Paused | null>("paused") && !elsewhere ? "paused" : all || people + groups > 0 ? "on" : "idle";
+  const busy = planned(desk).filter((d) => { const c = d.status().coverage; return c.mode !== "standby"; });
+  const trial = busy.length > 0 && busy.every((d) => d.trial());
   const action = state === "on" ? "pause" : state === "paused" ? "resume" : undefined;
   return {
     v: 1, state, all, people, groups,
     open: links ? "shikigami://oncall/open" : null,
     toggle: links && action !== undefined ? "shikigami://oncall/" + action + "?t=" + code(desk, action) : null,
+    ...(trial ? { trial } : {}),
   };
 }
 

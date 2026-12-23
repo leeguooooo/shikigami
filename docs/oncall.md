@@ -50,6 +50,17 @@ Messages that arrive while a chat is paused, off or back with you are not answer
 
 You can say how a chat should be answered, for example "only banter, joke back". Tell the chat's session, which passes it on with `shikigami lark oncall note <chat> '<text>'` (`wechat` for WeChat). The tab shows it as 📝 beside the name. It stays through a pause and when you write in the chat yourself. It goes when you turn coverage of the chat off. When on-call decides that a message needs no reply, the tab says why.
 
+### Trial: see the replies before they go out
+
+**Trial** on the tab makes on-call write its replies without sending them. Lark and WeChat each have their own. What you answer yourself within 30 minutes is shown beside the draft, with a count of who answered what over 7 days. During a trial:
+
+- Nothing is sent, and no session is opened for a newly covered chat. You answer as usual, and doing so does not hand the chat back.
+- Groups that a session follows go on as before. On-call does not stand in for a session that is gone.
+- Drafts that the reply checks would have stopped are marked.
+- At most 10 drafts are started per chat and hour. Drafts and answers stay on this Mac and are deleted after 7 days.
+
+**Answer for real** ends it, after you confirm. The same chats stay covered, from that moment on. `shikigami lark oncall trial` (or `wechat`) prints the comparison for an agent, `trial on` and `trial off` switch.
+
 Two more buttons beside a chat take you there:
 
 - **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, it opens again with its conversation.
