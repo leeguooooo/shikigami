@@ -1,7 +1,7 @@
 // On-call for WeChat: the same receiver as Lark (lark/oncall.ts) with its own coverage and database. "Cover all"
 // means direct chats in which the user has written before: not official accounts, not strangers. Groups are chosen one
 // by one, because a WeChat account is in many groups that expect nothing from its owner.
-import { APPS, detectLang, localeOf } from "../i18n.ts";
+import { APPS, detectLang, localeOf, type Locale } from "../i18n.ts";
 import { sendMessages } from "../i18n-send.ts";
 import { setup } from "./lark/oncall-setup.ts";
 import { randomUUID } from "node:crypto";
@@ -29,19 +29,39 @@ const BUSY = /receive_unavailable/;
 const BUSY_MS = 60_000;
 /** The error code wechat-use names, such as receive_unavailable. */
 const codeOf = (text: string) => /(?:错误码|详情|error)[：:]\s*([a-z]+(?:_[a-z]+)+)/.exec(text)?.[1] ?? /\b(wechat_in_foreground|receive_unavailable|dispatch_unavailable)\b/.exec(text)?.[1];
+/**
+ * wechat-use cannot tell whose WeChat this is: it is closed, or open and not signed in. The exit code does not say so,
+ * a wrong option ends with 2 as well.
+ */
+const CLOSED = /live account identity unavailable|(?:专用|独立)微信[^，。\n]{0,12}(?:未启动|未运行|没有运行)|\b(?:wechat_not_running|managed_wechat_unavailable)\b/;
+/** Why wechat-use gave up, for people: in the language of whoever reads it. */
+export class WechatTrouble extends Error {
+  constructor(readonly text: (l: Locale) => string) { super(text(detectLang())); }
+}
+const closed = () => new WechatTrouble((l) => setup[l].wechat);
+/** From what a failed call printed: the JSON on stdout, or the lines on stderr. */
+export function wechatTrouble(stdout: string, stderr: string): WechatTrouble {
+  if (CLOSED.test(stdout + "\n" + stderr)) return closed();
+  let said: unknown;
+  try { said = (JSON.parse(stdout) as { error?: unknown }).error; } catch { /* stderr says it */ }
+  const line = typeof said === "string" ? said : /详情[^：\n]*：\s*(.+)/.exec(stderr)?.[1] ?? stderr.trim().split("\n")[0]!.replace(/^错误：\s*/, "");
+  const code = codeOf(stdout + "\n" + stderr), detail = (code && !line.includes(code) ? code + ", " : "") + (line.trim() || "no output");
+  return new WechatTrouble((l) => setup[l].wechatTool(detail.slice(0, 120)));
+}
+const reasonOf = (e: unknown, l: Locale): string => (e instanceof WechatTrouble ? e.text(l) : e instanceof Error ? e.message.slice(0, 100) : "check WeChat");
 type Session = Target & { at: number; type: unknown };
 
 export class WechatApi implements DeskApi {
   owner = "";
   constructor(private bin: string, private run: CliRun = cliRunner(bin, process.env, 120_000), 
     /** Where a message would go, without sending one. */
-    private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"]),
+    private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"], undefined, ([out, err]) => { throw wechatTrouble(out!, err!); }),
     private pause = 2_000) {}
 
   /** The account messages would go out from. `accounts` cannot tell: it also lists those signed in here before. */
   identity(): string {
     const { expected_account: me } = this.rehearse("filehelper");
-    if (typeof me !== "string" || me === "") throw Error(setup[detectLang()].wechat);
+    if (typeof me !== "string" || me === "") throw closed();
     return me;
   }
   private async rows(...args: string[]): Promise<Record<string, unknown>[]> {
@@ -50,6 +70,7 @@ export class WechatApi implements DeskApi {
       await Bun.sleep(this.pause);
       r = json(await this.run([...args, "--json", "--no-images"]));
     }
+    if (!r.ok && CLOSED.test(r.error.message)) throw closed();
     if (!r.ok) throw Error("WeChat " + args[0] + " failed (" + (codeOf(r.error.message) ?? (r.error.type === "timeout" ? "timeout" : "exit " + r.error.exit)) + ")");
     const rows = Array.isArray(r.value) ? r.value : isObject(r.value) ? r.value.rows : undefined;
     if (!Array.isArray(rows)) throw Error("Invalid WeChat response");
@@ -180,6 +201,11 @@ export class WechatDesk extends Desk {
     this.db.exec("delete from local where k like 'room:%' or k like 'alert:%' or k like 'open:%' or k in ('paused','held-chats','selected')");
     this.set("plan", { owner, epoch: randomUUID(), allSince: 0, targets: {}, excluded: [] });
   }
+  /** The status, which is worth showing without WeChat too: `error` then says why. */
+  checked() {
+    try { this.ready(); } catch (e) { return { ...this.status(), error: reasonOf(e, localeOf(this.get("locale"))) }; }
+    return this.status();
+  }
   /** Groups chosen before stay covered. */
   override coverAll(at = Date.now()): void {
     const before = this.plan();
@@ -206,7 +232,7 @@ export class WechatDesk extends Desk {
       this.set("error", null);
       this.set("failing", null);
     } catch (e) {
-      const text = e instanceof Error ? e.message.slice(0, 100) : "check WeChat";
+      const text = reasonOf(e, localeOf(main.get("locale")));
       // A short gap in reading is not an outage: only say so when it lasts. Counted from the first failed round, as
       // lastPoll also moves on when only some chats could be read.
       const since = this.get<number>("failing") ?? Date.now();
@@ -251,6 +277,6 @@ export async function wechatOncall(args: string[], session?: (explicit?: string)
     if (rest.length !== 2) throw Error("say <chat> <text>");
     return say(desk, rest[0]!, rest[1]!);
   }
-  if (!op || op === "status") { desk.ready(); return console.log(JSON.stringify(desk.status())); }
+  if (!op || op === "status") return console.log(JSON.stringify(desk.checked()));
   console.log(JSON.stringify(await desk.command(args.join(" "))));
 }
