@@ -305,6 +305,22 @@ const seeded = (dir: string) => {
   d.db.close();
 };
 
+test("a request says when the session's own check stopped it, before and in the question", async () => {
+  const root = tempDir("oncall-app-marks-"), home = join(root, "s");
+  seeded(home);
+  const d = new Desk(new OncallApi(), join(home, "oncall"));
+  d.set("ask:a1", { id: "a1", owner: "claude-a", text: "发布", at: Date.now(), state: "open", blocked: true, readOnly: true });
+  d.set("locale", "zh");
+  d.db.close();
+  const c = child({ HOME: root, SHIKIGAMI_HOME: home, OCS_HOME: join(root, "o") });
+  await c.send({ do: "hello", protocol: PROTOCOL });
+  const { text } = (await c.next((m) => m.event === "state")).state.asks[0];
+  expect(text).toStartWith("发布\n\n🔍");
+  expect(text).toContain("⛔");
+  expect((await c.send({ do: "act", act: { do: "agree", id: "a1" } })).ask.detail).toBe(text);
+  c.p.kill();
+}, 20_000);
+
 test("the command: greets, pushes the state, asks, acts on the ID and ends with the pipe", async () => {
   const root = tempDir("oncall-app-run-"), home = join(root, "s");
   seeded(home);

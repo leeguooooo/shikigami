@@ -11,12 +11,13 @@ import { running, Sessions, systemDeps, Trouble, typed } from "../../sessions/in
 import { ocsHome } from "../../store.ts";
 import { meets, OUR_APP } from "../../signed-parent.ts";
 import { home, receiverRunning, type Desk } from "./oncall.ts";
-import { openAsks } from "./oncall-ask.ts";
+import { marks, openAsks, type Ask } from "./oncall-ask.ts";
 import { roster } from "./oncall-absent.ts";
 import { serviceLabel, touchBar } from "./oncall-bar.ts";
 import { pausedChats, perform, type Act, type Panel, type Paused } from "./oncall-controls.ts";
 import { exec, jump, type Exec } from "./oncall-jump.ts";
 import type { Target } from "./oncall-policy.ts";
+import type { Locale } from "./oncall-view.ts";
 import { sessionFor } from "./oncall-session.ts";
 import { reopenable, transcript } from "./reopen.ts";
 import { binding } from "./routing.ts";
@@ -209,6 +210,8 @@ export class AppSession {
     if (why === undefined) { await work(); return undefined; }
     return this.wonder(name, why, work, chat && this.chatName(chat));
   }
+  /** A request with what else the user should know before they agree, such as that the session's own check stopped it. */
+  private request(a: Ask, text: string): string { return [text, ...marks(a, this.desk.get<Locale>("locale") ?? "en")].join("\n\n"); }
   private chatName(chat: string): string { const d = this.desks.find((x) => this.member(x, chat) || this.target(x, chat)); return this.names.get(chat) || (d ? this.nameOf(d, chat) : chat); }
   /** The sessions there are, for the app's page of them. */
   private async past(query: string, all: boolean) {
@@ -251,7 +254,7 @@ export class AppSession {
       case "agree": case "refuse": {
         const a = openAsks(lark).find((x) => x.id === w.id);
         if (!a) throw new Refused("gone", "Already answered");
-        return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: a.text };
+        return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: this.request(a, a.text) };
       }
       case "right": case "wrong": return { parts: [{ desk: lark, act: { do: "fact", id: w.id, ok: w.do === "right" } }] };
       case "rule":
@@ -434,7 +437,7 @@ export class AppSession {
       // While one app sends for real, this must not claim that nothing goes out.
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : lark.trial(),
       asks: openAsks(lark).map((a) => ({ id: a.id, from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
-        ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: a.text.replace(/^[^\n]*\n\n/, "") } : { text: a.text }) })),
+        ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: this.request(a, a.text.replace(/^[^\n]*\n\n/, "")) } : { text: this.request(a, a.text) }) })),
       chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(),
       trustAll: s.trustAll, trusts: this.desks.flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
       learning: { known: k?.noted ?? 0, on: k?.on ?? false, last: iso(k?.at), ...(k?.on && k.left > 0 ? { done: k.total - k.left + 1, total: k.total } : {}) },
