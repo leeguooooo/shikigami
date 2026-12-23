@@ -10,6 +10,7 @@ import { platformCommand } from "./platforms/index.ts";
 import { Service } from "./service.ts";
 import { beginService, resumeService, serviceStatus } from "./lease.ts";
 import { binaryStamp, cmdUpgrade, maybeNotice, runUpdateCheck, UPDATE_CHECK_COMMAND } from "./upgrade.ts";
+import { cmdSkill } from "./skill.ts";
 import { cmdReport, reportMessages, reportNotice } from "./report.ts";
 import { selfCommand } from "./idle.ts";
 import { spawnDetached } from "./detach.ts";
@@ -25,6 +26,10 @@ async function main() {
     process.exitCode = await cmdUpgrade(version, { check: args.includes("--check"), json: args.includes("--json") });
     return;
   }
+  if (cmd === "skill") {
+    process.exitCode = cmdSkill(args, detectLang());
+    return;
+  }
   maybeNotice(version, cmd, selfCommand());
   if (cmd === "report") {
     process.exitCode = cmdReport(args, { version, lang: detectLang() });
@@ -32,7 +37,7 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | report … | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram …\n\n" +
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram …\n\n" +
         reportMessages(detectLang()).hint,
     );
     return;

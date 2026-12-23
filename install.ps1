@@ -64,4 +64,9 @@ try {
     [Environment]::SetEnvironmentVariable("Path", (($UserPath.TrimEnd(";") + ";" + $Dir).TrimStart(";")), "User")
   }
   Write-Host "Installed $Version in $Dir"
+  if ($env:SHIKIGAMI_INSTALL_SKILL -ne "0") {
+    & $Target skill install
+    if ($LASTEXITCODE -ne 0) { Write-Host "The skill was not installed. Try again: shikigami skill install" }
+    $global:LASTEXITCODE = 0
+  }
 } finally { Remove-Item -LiteralPath $Temp -Force -Recurse -ErrorAction SilentlyContinue }

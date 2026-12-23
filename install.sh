@@ -58,3 +58,7 @@ else
   ln -s shikigami "$dest/shiki"
 fi
 echo "Installed $dest/shikigami"
+# The skill is how an agent learns that Shikigami is here. Releases before 0.14.6 have none.
+if [ "${SHIKIGAMI_INSTALL_SKILL:-1}" != 0 ] && "$dest/shikigami" skill --help </dev/null >/dev/null 2>&1; then
+  "$dest/shikigami" skill install </dev/null || echo 'The skill was not installed. Try again: shikigami skill install' >&2
+fi
