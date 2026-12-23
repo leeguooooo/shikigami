@@ -13,7 +13,7 @@ export type Act =
   /** A group that a session follows. */
   | { do: "mute" | "unmute"; chat: string; name: string }
   /** Stop following it for good. The user stays in the group and the session stays open. */
-  | { do: "leave"; chat: string; name: string; owner: string }
+  | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
   | { do: "pick"; scope: "person" | "group" }
   /** `name` empty: everything. */
   | { do: "ask"; name: string; then: Act };

@@ -41,8 +41,9 @@ export function bar(desk: Desk, links: boolean): Bar | null {
   if (!desk.plan()) return null;
   const s = desk.status(), v = s.coverage;
   const others = planned(desk).slice(1).map((d) => d.status().coverage), elsewhere = others.some((o) => o.people.length + o.groups.length > 0);
-  const people = others.reduce((n, o) => n + o.people.length, v.people.length);
-  const groups = others.reduce((n, o) => n + o.groups.length, v.groups.length + v.separate.filter((x) => x.party && x.priority !== "manual").length);
+  const followed = v.separate.filter((x) => x.party && x.priority !== "manual"), direct = followed.filter((x) => x.scope === "person").length;
+  const people = others.reduce((n, o) => n + o.people.length, v.people.length + direct);
+  const groups = others.reduce((n, o) => n + o.groups.length, v.groups.length + followed.length - direct);
   const all = v.mode === "all";
   const state = !s.online ? "down" : desk.get<Paused | null>("paused") && !elsewhere ? "paused" : all || people + groups > 0 ? "on" : "idle";
   const action = state === "on" ? "pause" : state === "paused" ? "resume" : undefined;
