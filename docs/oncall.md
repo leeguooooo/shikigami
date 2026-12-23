@@ -197,6 +197,7 @@ On a Mac with wechat-use set up (`wechat-use init`) and WeChat open, the on-call
 
 - **Cover a person** and **Cover a group** list recent chats. Every new chat asks you to confirm. Or run `shikigami wechat oncall cover <name>`, `cover group <name>` and `take back <name>`.
 - **Cover all** answers direct chats, and only where you have written before (going by the last 50 messages). Official accounts and strangers get no reply. Family and friends are included: turn off the ones that you want to answer yourself. Groups are always chosen one by one. The command is `shikigami wechat oncall cover all`.
+- While somebody is covered and that WeChat is closed, Shikigami opens it in the background, at most once in 30 minutes. If it then waits for a sign-in, you get one message in Lark: signing in is up to you. To keep WeChat closed, pause or turn off its coverage first.
 - Before each reply Shikigami checks that the account and the recipient are still the same. With another account signed in, WeChat starts over on standby.
 - WeChat refuses to send while its window is in front. The reply waits, goes out once you switch to another window, and is given up after 30 minutes.
 - Pictures, voice messages, transfers and other messages that are not text wait for you. You are told in Lark, like about every chat that needs you.

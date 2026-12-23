@@ -461,6 +461,52 @@ test("WeChat that is closed is said so, and other errors of wechat-use are not t
   const open = new WechatDesk(new WechatApi(fake('{"expected_account":"' + ME + '"}', "", 0)), tempDir("oncall-wechat-"));
   try { expect(open.checked()).toMatchObject({ coverage: { mode: "standby" } }); expect(open.checked().error).toBeFalsy(); } finally { open.db.close(); }
 });
+test("a closed WeChat is opened while somebody is covered, and a missing sign-in is told once", async () => {
+  let running = false, shut = true;
+  const opened: string[] = [], asked: string[] = [];
+  const api = new WechatApi("wechat-use", async (args) => {
+    asked.push(args[0]!);
+    const out = args[0] === "setup" ? { service: { wechat_running: running } } : args[0] === "clone" ? { managed: { app_path: "/Users/me/Applications/WeChat-tool.app" } } : { rows: [] };
+    return { code: 0, stdout: JSON.stringify(out), stderr: "" };
+  }, (chat) => { if (shut) throw wechatTrouble(CLOSED_OUT, CLOSED_ERR); return { expected_account: ME, resolved_wxid: chat }; }, 1, (app) => { opened.push(app); return true; });
+  const d = new WechatDesk(api, tempDir("oncall-wechat-"));
+  const plan = { owner: ME, epoch: "one", allSince: 0, targets: {}, excluded: [] };
+  const told = () => desk.get<{ text: string } | null>("alert:wechat:login")?.text;
+  try {
+    d.set("plan", plan);
+    await d.round(desk);
+    expect([opened, asked]).toEqual([[], []]); // nobody covered, or paused: WeChat stays closed
+    d.set("plan", { ...plan, targets: { [LIN]: { chat: LIN, scope: "person", peer: LIN, name: "小林", since: 1 } } });
+    await d.round(desk);
+    expect(opened).toEqual(["/Users/me/Applications/WeChat-tool.app"]);
+    expect(d.get<string>("error")).toBe(setup.zh.wechatOpening);
+    await d.round(desk);
+    expect(opened).toHaveLength(1); // quit again by the user: not reopened at once
+    expect(d.get<string>("error")).toBe(setup.zh.wechat);
+
+    running = true;
+    await d.round(desk);
+    expect(d.get<string>("error")).toBe(setup.zh.wechatLogin);
+    expect(told()).toBeUndefined(); // it may still sign in by itself
+    const ago = Date.now() - 5 * 60_000;
+    d.set("opened", ago); d.set("failing", ago);
+    await d.round(desk);
+    expect(told()).toBe(setup.zh.wechatLogin);
+    const sent: string[] = [];
+    desk.api.get = (async (...args: string[]) => { sent.push(args[args.indexOf("--text") + 1]!); return {}; }) as typeof desk.api.get;
+    await desk.alerts();
+    expect(sent).toEqual([setup.zh.wechatLogin]);
+    await d.round(desk);
+    expect(told()).toBeUndefined(); // once per outage
+
+    shut = false;
+    await d.round(desk);
+    expect([d.get("error"), d.get("asked-login")]).toEqual([null, null]);
+    shut = true; running = false; d.set("opened", Date.now() - 31 * 60_000);
+    await d.round(desk);
+    expect(opened).toHaveLength(2);
+  } finally { d.db.close(); }
+});
 test.skipIf(process.platform !== "darwin")("shikigami wechat oncall status works while WeChat is closed", () => {
   const home = tempDir("wechat-status-");
   const run = (bin: string) => Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), "wechat", "oncall", "status"], {

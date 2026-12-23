@@ -552,7 +552,8 @@ export class Desk {
       "--user-id",
       a.owner,
       "--text",
-      a.why === "unread" || a.why === "open" || a.why === "look"
+      typeof a.text === "string" ? a.text
+        : a.why === "unread" || a.why === "open" || a.why === "look"
         ? reasons[lang][a.why as Reason] + " · " + a.name
         : copy[lang].alert + " · " + a.name + (a.why ? "\n" + reasons[lang][a.why as Reason] : ""),
       "--idempotency-key",
