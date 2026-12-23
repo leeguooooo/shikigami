@@ -21,6 +21,8 @@ export type Ask = {
   state: "open" | "yes" | "no" | "words" | "expired";
   /** A chat message that waits for the user's yes: it covers this text in this chat, once. */
   message_for?: { chat: string; hash: string; used?: boolean };
+  /** About a follow-up ("lark:3"): the service acts on the answer itself, no session is told. */
+  follow?: string;
   /** What the user wrote instead of a plain yes or no. */
   words?: string;
   via?: "lark" | "tab";
@@ -46,13 +48,13 @@ const words = {
 const lang = (desk: Desk): Locale => { const l = desk.get<Locale>("locale"); return l && l in words ? l : "en"; };
 
 /** Put a request to the user. The same open request of the same session is not sent twice. */
-export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"]): Promise<Ask> {
+export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"], follow?: string): Promise<Ask> {
   const body = text.trim();
-  if (body === "" || body.length > (to ? 4 * MAX_ASK : MAX_ASK)) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
+  if (body === "" || body.length > (to || follow ? 4 * MAX_ASK : MAX_ASK)) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
   if (!desk.plan()) throw Error("On-call is not set up: ask the user in this session");
-  const same = openAsks(desk).find((a) => a.owner === owner && a.text === body);
+  const same = openAsks(desk).find((a) => a.owner === owner && a.text === body && a.follow === follow);
   if (same) return same;
-  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}) }, w = words[lang(desk)];
+  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(follow ? { follow } : {}) }, w = words[lang(desk)];
   save(desk, a); // on the tab from here on, also when Lark is out of reach
   try {
     const me = desk.plan().owner;
@@ -135,7 +137,7 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   for (const a of all(desk)) {
     if (a.state === "open") continue;
     if (at - a.at > KEEP_MS) { desk.db.run("delete from local where k=?", ["ask:" + a.id]); continue; }
-    if (a.told || (a.tries ?? 0) >= TRIES || at - (a.tried ?? 0) < AGAIN_MS) continue;
+    if (a.told || a.follow || (a.tries ?? 0) >= TRIES || at - (a.tried ?? 0) < AGAIN_MS) continue;
     const out = await desk.exec("ocs", "dm", "--json", "--as", "shikigami", "--", a.owner, answerNote(a, lang(desk) === "zh"));
     save(desk, { ...a, tries: (a.tries ?? 0) + 1, tried: at, told: out !== null && dmWake(out) !== "parked" });
   }

@@ -4,6 +4,7 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
+import { cancel, followList, move, otherTimes } from "./followup.ts";
 import { amend, facts, forget, judge, noted, projectNames, projects, sameProject, setReview, setRule, setTag, start, stop, type Fact, type Rule } from "./know.ts";
 import { areaName, key, projectKey, type Part } from "./duty.ts";
 
@@ -22,6 +23,9 @@ export type Act =
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
   /** The user's answer to a session's request. */
   | { do: "answer"; id: string; yes: boolean }
+  /** A follow-up: drop it, choose another time, or move it. `when` is read like the user's own words, such as "2026-12-24 09:00". */
+  | { do: "follow"; what: "cancel" | "times"; id: string }
+  | { do: "follow"; what: "move"; id: string; when: string }
   /** Learning who does what from the chats, and the user's word on what was learned. */
   | { do: "know"; what: "start" | "stop" | "forget" }
   | { do: "know"; what: "list"; by?: By }
@@ -52,6 +56,7 @@ export type Panel =
   | ({ kind: "know"; items: Fact[]; at: number } & Place)
   | ({ kind: "duty"; fact: Fact; projects: string[]; areas: string[]; modules: string[]; at: number } & Place)
   | ({ kind: "merge"; project: string; others: string[]; at: number } & Place)
+  | { kind: "times"; id: string; name: string; options: string[]; at: number }
   | { kind: "tags"; from: number; at: number }
   | { kind: "person"; who: string; name: string; at: number }
   | { kind: "pick"; scope: "person" | "group"; trust?: boolean; tag?: boolean; items: Target[]; token?: string; at: number };
@@ -82,6 +87,13 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
   switch (act.do) {
     case "ask": return { kind: "ask", name: act.name, then: act.then, epoch: p.epoch, at: now };
     case "close": return undefined;
+    case "follow": {
+      if (act.what === "cancel") { cancel(desk, act.id, now); return undefined; }
+      if (act.what === "move") { move(desk, act.id, act.when, now); return undefined; }
+      const f = followList(desk, now).list.find((x) => x.id === act.id && x.state !== "done");
+      if (!f) throw Error("Changed");
+      return { kind: "times", id: f.id, name: f.name, options: otherTimes(f, now), at: now };
+    }
     case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(act.tag ? { tag: true } : {}), ...(await page(desk, act.scope, undefined, act.trust, act.tag)), at: now };
     case "more": {
       if (panel?.kind === "know") return list({ by: panel.by, from: panel.from + LINES });

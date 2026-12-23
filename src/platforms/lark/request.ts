@@ -21,3 +21,11 @@ export function requestHits(text: string): string[] {
 
 /** A person the user answers to, going by what the user confirmed about them. */
 export const isSuperior = (role: string): boolean => /老板|上级|领导|总经理|创始人|董事|\b(?:boss|ceo|founder|my manager|supervisor)\b|上司|社長|jef[ea]/i.test(role);
+
+/** Production, deleting data, money, access and secrets: having it done, not asking how it stands. */
+const GRAVE = /发(?:布)?到?(?:生产|正式|线上)|上(?:生产|正式|线)|推(?:到|上)?(?:生产|正式|线上)|发版|部署|回滚|删|清(?:空|掉|库|表)|转账|打款|付款|付钱|退款|充值|汇款|权限|密钥|密码|令牌|验证码|\b(?:deploy|releas|ship|roll(?:ed|ing)? ?back|delet|drop|truncat|wip|refund|transfer|grant|revok)(?:e|s|es|ed|ped|ping|ing|ment|ments)?\b|\b(?:pay|pays|paid|wire|money|permissions?|access|passwords?|secrets?|tokens?|credentials|api keys?)\b/iu;
+const HOW_IT_STANDS = /(?:了没有?|了吗|了么|好没|完没|没有|进度|什么时候|几点|怎么样|情况|到哪一?步)[^\p{L}\p{N}]*$|\b(?:any (?:news|updates?)|status|progress)\b|^\s*(?:(?:hi|hey|hello|and|also|so)\b[\s,]*)?(?:is|are|was|were|has|have|did|when|whether|if|how)\b/iu;
+const TO_DO_IT = /帮|麻烦|请|能不能|能否|可以|可不可以|给我|发我|让|叫|把|\b(?:can|could|would|will) (?:you|he|she|they)\b|\bplease\b/iu;
+export function graveHits(text: string): string[] {
+  return text.split(/[，。；！？,.;!?\n]+(?=\s|\p{Script=Han}|$)/u).flatMap((part) => { const m = GRAVE.exec(part); return m && (!HOW_IT_STANDS.test(part) || TO_DO_IT.test(part)) ? [m[0]] : []; });
+}

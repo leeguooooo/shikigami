@@ -15,6 +15,8 @@ export type DeskApi = Omit<OncallApi, "bin" | "run">;
 
 /** The app refused the message before it went anywhere: trying again is safe. */
 export class NotSent extends Error {}
+/** More than one contact or group has that name. */
+export class Several extends Error {}
 
 export class OncallApi {
   bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
@@ -45,7 +47,7 @@ export class OncallApi {
       (x: any) => (group ? x.name : x.localized_name) === name,
     );
     if (data.has_more || hits.length !== 1)
-      throw Error("Need one exact contact or group name");
+      throw new (hits.length > 0 ? Several : Error)("Need one exact contact or group name");
     const x = hits[0],
       chat = group ? x.chat_id : x.p2p_chat_id,
       peer = group ? undefined : x.open_id;

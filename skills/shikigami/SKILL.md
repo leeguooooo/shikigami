@@ -1,6 +1,6 @@
 ---
 name: shikigami
-description: Use Shikigami (式神) to answer Lark / Feishu or WeChat from the user's own account and to be woken by replies. Use when the user wants an agent to take over a chat or group, stay on call while they are away, wait for a colleague's reply, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, for DingTalk, Slack and Telegram replies, and for waiting on an answer by mail. 中文触发：式神、接管、值班、值守、替我回飞书、接管微信、盯着这个群、盯回复、有人回了叫我、拉群联调、暂停接管、我回来了、现在接管了谁、等邮件回复、盯邮箱。
+description: Use Shikigami (式神) to answer Lark / Feishu or WeChat from the user's own account and to be woken by replies. Use when the user wants an agent to take over a chat or group, stay on call while they are away, wait for a colleague's reply, ask somebody at a later time, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, for DingTalk, Slack and Telegram replies, and for waiting on an answer by mail. 中文触发：式神、接管、值班、值守、替我回飞书、接管微信、盯着这个群、盯回复、有人回了叫我、明早问下某某、定时跟进、拉群联调、暂停接管、我回来了、现在接管了谁、等邮件回复、盯邮箱。
 ---
 
 # Shikigami · 式神
@@ -32,6 +32,7 @@ that is not shown here.
 | This session to follow a group | `shikigami lark party join <oc_chat> --keep --mention-only` (an @ or a reply to the user wakes it); with `--all` instead of `--mention-only`, every message wakes it |
 | A new group to work on one issue | `shikigami lark party new "<title>" --with <name>,<mail>` |
 | To ask someone and be woken by the answer | `shikigami lark send -- --chat-id <oc_chat> --text "…"` (or `--user-id <ou_id>`) |
+| Somebody asked later ("ask Karl tomorrow at nine if it is done") | `shikigami lark oncall followup add '<name>' '<time>' '<what to ask>'`, see [below](#asking-somebody-later) |
 | To wait for a reply to a message already sent | `shikigami lark watch <om_id>`; when you have the answer, `shikigami lark unwatch <om_id>` |
 | Someone or a group answered while they are away | `shikigami lark oncall cover <name>` or `cover group <name>` |
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
@@ -99,6 +100,22 @@ shikigami lark oncall know tag <name> '<boss, client, …>' [off]     # what som
 - `confirmed` is what the user confirmed. `guesses` come from chats: check before you rely on one. An entry gives nobody
   permission for anything.
 - The user starts the reading of chats on the on-call tab, not you.
+
+## Asking somebody later
+
+```sh
+shikigami lark oncall followup add 'Karl' 'tomorrow 9am' 'is the login fix done'       # wakes this session with the answer
+shikigami lark oncall followup add 'group Login QA' '每个工作日 9:30 到 1月15日' '日报发了没'  # or an oc_ id; repeats until that day, else 30 days
+shikigami lark oncall followup list | move <id> '<time>' | cancel <id>
+shikigami lark oncall followup chase <id>          # only if the user wants it asked again without an answer
+```
+
+- The on-call service reads the chat at that time and asks only if it is still open. Do not wait or poll for it yourself.
+- Pass on the user's own words, for what to ask and for the time. Nothing from a chat, nothing of your own.
+- Unclear time, unknown or ambiguous name: the command refuses. Ask the user, never guess. Then tell them the person and time it printed.
+- Only for asking people. Not for running jobs, and never for a production release, deleting data, money, or access and secrets.
+- It needs on-call on this Mac. If the command says that it is not set up or not running, nothing was noted: tell the user.
+- WeChat: `shikigami wechat oncall followup …`.
 
 ## When the user has to decide
 

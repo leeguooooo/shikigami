@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { invoke } from "../invoke.ts";
 import { readState } from "../wake.ts";
 import type { LarkMessage } from "./lark/chat.ts";
-import { NotSent, type DeskApi } from "./lark/oncall-api.ts";
+import { NotSent, Several, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
 import { note, say, trial, trusted, wakeSession } from "./lark/oncall-session.ts";
-import { Desk, home } from "./lark/oncall.ts";
+import { followup } from "./lark/followup.ts";
+import { Desk, home, receiverRunning } from "./lark/oncall.ts";
 import { cliRunner } from "./run.ts";
 import type { CliRun } from "./types.ts";
 import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, isObject, json, toWechatMessage, wechatCliPath } from "./wechat/chat.ts";
@@ -86,7 +87,7 @@ export class WechatApi implements DeskApi {
     const known = rows.filter((x) => [x.remark, x.nick_name, x.display_name].includes(name)).flatMap((x) => this.target(scope, x.username, name));
     const named = (await this.sessions(scope)).filter((t) => t.name === name).map(({ at: _at, type: _type, ...t }) => t);
     const hits = new Map([...known, ...named].map((t) => [t.chat, t]));
-    if (hits.size !== 1 || rows.length >= 200) throw Error("Need one exact contact or group name");
+    if (hits.size !== 1 || rows.length >= 200) throw new (hits.size > 0 ? Several : Error)("Need one exact contact or group name");
     return { ...[...hits.values()][0]!, since: Date.now() };
   }
   /** wechat-use copies the database before it reads, which takes 1 to 20 seconds. */
@@ -234,12 +235,13 @@ export function wechatDesk(env: NodeJS.ProcessEnv = process.env): WechatDesk | n
 }
 
 /** `shikigami wechat oncall …` */
-export async function wechatOncall(args: string[]): Promise<void> {
+export async function wechatOncall(args: string[], session?: (explicit?: string) => string): Promise<void> {
   process.umask(0o077);
   const desk = wechatDesk();
   if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
   const [op, ...rest] = args;
   if (op === "note") return note(desk, rest);
+  if (op === "followup") { if (receiverRunning()) desk.ready(); return followup(desk, rest, receiverRunning, session); }
   if (op === "trusted") return trusted(desk, rest);
   if (op === "trial") { desk.ready(); return trial(desk, rest); }
   if (op === "say") {
