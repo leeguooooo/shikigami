@@ -30,7 +30,7 @@ const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
 /** lark-cli gives message times to the minute. */
 const LATE_MS = 90_000;
-const NOTE_CONTENT_BYTES = 1600;
+const NOTE_CONTENT_BYTES = 1350;
 
 export interface PartyMember {
   chat: string;
@@ -238,7 +238,7 @@ export interface PartyNoteText {
 }
 
 /** Room for quoted text in one batched note: the whole note has to stay under the 4096-byte inline limit. */
-const BATCH_BYTES = 1600;
+const BATCH_BYTES = 1350;
 const BATCH_ITEM_BYTES = 1200;
 
 function clip(text: string, bytes: number): string {

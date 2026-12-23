@@ -11,6 +11,7 @@ import type { Locale } from "./oncall-view.ts";
 import { draftState } from "./oncall-policy.ts";
 import { readSent } from "./sent-log.ts";
 import { readsAsAi } from "./style.ts";
+import { isSuperior } from "./request.ts";
 import { redact } from "../../report.ts";
 import { messageTime } from "../../wake.ts";
 
@@ -251,6 +252,27 @@ export function background(desk: Desk, writers: ReadonlySet<string>, now = Date.
   }
   return out.length === 0 ? "" : "Confirmed by the owner, who does what and how the owner writes: " + JSON.stringify(out) +
     ". Use it to judge whether this is for the owner to answer, and whom to name. Do not recite it, and do not commit other people. ";
+}
+
+/** For the group commands: must the user see messages to this chat first, and whom do they answer to? */
+export function caution(env: NodeJS.ProcessEnv, chat: string): { review: boolean; superiors: ReadonlySet<string> } {
+  const path = join(env.SHIKIGAMI_HOME || join(env.HOME || homedir(), ".shikigami"), "oncall", "desk.sqlite");
+  if (!existsSync(path)) return { review: false, superiors: new Set() };
+  // Unlike a missing file, an unreadable one must not switch the check off: let it throw.
+  const db = new Database(path, { readonly: true });
+  try {
+    db.exec("pragma busy_timeout=4000");
+    const row = db.query("select v from local where k=?").get(REVIEW) as { v: string } | null;
+    const list = (db.query("select v from local where k like 'fact:%' and v!='null'").all() as { v: string }[]).map((r) => JSON.parse(r.v) as Fact);
+    return { review: row !== null && ((JSON.parse(row.v) as string[] | null) ?? []).includes(chat), superiors: new Set(list.filter((f) => f.who !== ME && f.state === "yes" && f.kind === "role" && isSuperior(f.text)).map((f) => f.who)) };
+  } finally { db.close(); }
+}
+/** Chats whose messages the user wants to see before they go out. */
+export const REVIEW = "review";
+export const reviewed = (desk: Desk): string[] => desk.get<string[] | null>(REVIEW) ?? [];
+export function setReview(desk: Desk, chat: string, on: boolean): void {
+  const others = reviewed(desk).filter((c) => c !== chat);
+  desk.set(REVIEW, on ? [...others, chat] : others);
 }
 
 /** For the group wakes, which run outside the on-call service. */

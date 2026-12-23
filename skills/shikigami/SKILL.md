@@ -66,6 +66,9 @@ shikigami lark party react <oc_chat> <om_id> <emoji>            # optional; the 
 - Asked for something that takes a while: say in a few words that you are on it, do it, then give the result. What you
   can answer at once, answer at once. Use the words the user would use, and not the ones you just used.
 - Not every message needs an answer. Stay silent when it is settled or meant for someone else.
+- Think before you ask for something. Can you find it, decide it, or leave it empty or as a setting and go on? Is this the
+  person who has it? Never give a superior work or tell them what to do. `party send` refuses requests without
+  `--need '<what you checked, and why this person>'`. Held for the user: wait for the answer, do not reword it to get past.
 - You write as the user. Do not promise work, dates or decisions for them. Ask in the group with `--ask`, or ask
   the user.
 - Write about as much as the others do. `party send --check` tests a draft without sending it. `--long` is for text

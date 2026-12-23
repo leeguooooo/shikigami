@@ -6,6 +6,8 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // core command layer (../cli.ts); what it needs from there comes in as PartyCore.
 import { mark } from "../mark.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
+import { caution } from "../know.ts";
+import { requestHits } from "../request.ts";
 import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
@@ -36,6 +38,8 @@ export interface PartyCore {
   reportPoller: () => Promise<void>;
   /** The poller's login item for this OCS_HOME; null when the platform has none. */
   autostartPlan: () => AutostartPlan | null;
+  /** Put a message to the user before it goes out: "go" after their yes to exactly this text, else the id of the request. */
+  hold?: (m: { chat: string; title: string; text: string }) => Promise<{ go: true } | { go: false; id: string }>;
   /** Ask the user in their own terminal; null when there is none (an agent's shell). Tests pass their own. */
   confirm?: (question: string) => string | null;
 }
@@ -66,7 +70,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask", "check", "long"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask", "check", "long", "need"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -317,6 +321,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const toTrusted = promised && !trusted && !approvedReply && (await agreed(run, chat, replyTo, readTrusted(env, me)));
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted || toTrusted, slop, names: selfNames(me, users, await contactLookup) }, L);
   if (sameWords(body, (await recentLookup).own.map((m) => m.content!))) refusals.push(L.partySameWords(body.trim()));
+  // Asking others for something: say first why, and to somebody the user answers to only after the user has seen it.
+  const requests = requestHits(body), need = flag("need")?.trim() ?? "";
+  if (requests.length > 0 && need.length < 8 && !approvedReply) refusals.push(L.partyRequest(requests.map((x) => "· " + x).join("\n")));
+  const care = caution(env, chat);
+  const upward = requests.length > 0 && care.superiors.size > 0 && (converted.mentioned.some((u) => care.superiors.has(u.id)) || (await wroteIt(run, chat, replyTo, care.superiors)));
   const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
   if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
   if (parsed.flags.has("check")) {
@@ -327,6 +336,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  if (care.review || upward) {
+    if (core.hold === undefined) throw new Error(L.partyHoldOff);
+    const held = await core.hold({ chat, title: party(readState(env)).members.find((m) => m.chat === chat)?.title ?? chat, text: body });
+    if (!held.go) { console.error(L.partyHeld(held.id, upward)); process.exitCode = 4; return; }
+  }
   const snap=readState(env),ctrl=control(snap);
   if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
   let by = "";
@@ -500,6 +514,14 @@ export function sendRefusals(body: string, o: { ask: boolean; approved: boolean;
     if (commits.length > 0) refusals.push(L.partyCommit(commits.map((c) => "· " + c).join("\n")));
   }
   return refusals;
+}
+
+/** Did one of these people write the message this answers? Not known counts as yes: then the user looks first. */
+async function wroteIt(run: LarkRun, chat: string, id: string | undefined, people: ReadonlySet<string>): Promise<boolean> {
+  if (id === undefined) return false;
+  const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
+  const m = found.ok ? ((found.data.messages as LarkMessage[] | undefined) ?? []).find((x) => x.message_id === id && x.chat_id === chat) : undefined;
+  return m?.sender?.id === undefined || people.has(m.sender.id);
 }
 
 /** May this be promised without asking: is the chat trusted, or did someone trusted write the message it answers? A failed lookup is a no. */
