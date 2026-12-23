@@ -1,12 +1,14 @@
 {
-  "name": "式神",
+  "name": "Shikigami",
   "slug": "shikigami",
   "identifier": "com.leeguooooo.shikigami.app",
   "version": "0.1.0",
   "out": "build",
+  "i18n": { "dir": "locales", "source": "en" },
   "macos": {
     "minimumSystemVersion": "13.0",
     "infoPlist": {
+      "LSHasLocalizedDisplayName": true,
       "LSApplicationCategoryType": "public.app-category.productivity"
     }
   }

@@ -51,7 +51,7 @@ func (m *Model) Panel(open func(), quit func()) func() {
 func (m *Model) panelBody(open func()) {
 	t := m.T
 	ui.Row().Style(s.Padding(16, 16, 12, 16), s.Gap(12), s.NoShrink(true)).Children(func() {
-		ui.DynamicOn(func() *ui.SVG { return m.mood().icon }, func(icon *ui.SVG) { glyph(icon, ui.Untrack(m.mood).tone, 36) })
+		m.face(36)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			ui.Text(func() string { return m.mood().title }).Style(heading)
 			ui.Text(func() string { return m.mood().sub }).Style(small)

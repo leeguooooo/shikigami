@@ -16,8 +16,8 @@ func named(format string) func(string) string {
 const stillAsks = "发生产、删数据、花钱、给权限或密钥，仍然先问你。"
 
 var zh = Text{
-	AppName: "式神",
-	AllTab:  "全部", Covered: "已添加", NotCovered: "其他对话", SomeChats: "单独接管", Trusted: "已信任", TrustIt: "信任对方托的事",
+	Locale: "zh-Hans", AppName: "式神",
+	AllTab: "全部", Covered: "已添加", NotCovered: "其他对话", SomeChats: "单独接管", Trusted: "已信任", TrustIt: "信任对方托的事",
 	Sessions2: "会话", SearchSessions: "搜标题、目录或聊过的内容", NoSessions: "没有会话", NoSessionsSub: "在这台 Mac 上用过的 Claude Code 和 Codex 会话会列在这里",
 	SessionsSub: "关掉的会话随时能从这里开回来，接着原来的对话。记录不会删。", ReadingSessions: "正在读这台 Mac 上的会话记录，先列出已经读到的", DirGone: "目录已经删掉，打不开",
 	GoTo: "跳过去", CloseSession: "关闭", Pin: "置顶", Unpin: "取消置顶", Pinned: "置顶",
@@ -90,12 +90,12 @@ var zh = Text{
 	ForYou: "等你决定", NothingWaits: "没有事等你决定", NothingWaitsSub: "会话要发版、删数据这类事，会先来这里问你",
 	WantsTo:     named("%s 想做一件事"),
 	WantsToSend: func(who, chat string) string { return fmt.Sprintf("%s 想在「%s」发消息", who, chat) },
-	Agree:       "同意", Refuse: "不同意", AgreeDots: "同意…",
+	Refuse:      "不同意", AgreeDots: "同意…",
 	Look: "需要你看一下",
 
 	CoverChat: "去选对话", SearchChats: "搜索人或群", Searching: "正在找其他对话", NoMatch: "没有找到",
 
-	States: map[desk.State]string{desk.Stuck: "等你看", desk.Covered: "接管中", desk.Yours: "你在处理", desk.Held: "已暂停", desk.Off: "已关闭"},
+	Yours: "你在处理",
 	Reasons: map[desk.Reason]string{
 		desk.ReasonUnread: "有图片或文件，读不了", desk.ReasonChecks: "草稿没通过检查，没有发",
 		desk.ReasonUnsure: "不确定有没有发出去", desk.ReasonOffline: "会话关掉了",
@@ -106,11 +106,12 @@ var zh = Text{
 
 	Sessions: map[desk.Session]string{desk.NoSession: "没有开会话", desk.Idle: "空闲", desk.Working: "正在忙", desk.Closed: "已关闭"},
 
-	Apps:        map[desk.App]string{desk.Lark: "飞书", desk.WeChat: "微信"},
-	Scopes:      map[desk.Scope]string{desk.Person: "私聊", desk.Group: "群"},
+	Kind: func(app desk.App, scope desk.Scope) string {
+		return map[desk.App]string{desk.Lark: "飞书", desk.WeChat: "微信"}[app] + map[desk.Scope]string{desk.Person: "私聊", desk.Group: "群"}[scope]
+	},
 	OpenSession: "打开会话", Reopen: "重新打开会话",
 	OpenChat: map[desk.App]string{desk.Lark: "打开飞书", desk.WeChat: "打开微信"},
-	Pause:    "暂停", Resume: "恢复", TurnOff: "关闭接管", Leave: "不再跟进…", Cover: "接管",
+	Resume:   "恢复", TurnOff: "关闭接管", Leave: "不再跟进…", Cover: "接管",
 
 	Review:      "先给我看",
 	TrustPerson: "信任这个人",
@@ -119,8 +120,8 @@ var zh = Text{
 
 	PersonTab: "人", GroupTab: "群",
 
-	PeopleTab: "人", RulesTab: "标签规则", SearchPeople: "搜索人或标签", Me: "你",
-	Tags: "标签", OwnTag: "新标签，回车添加", Guess: "AI 猜的",
+	PeopleTab: "人", RulesTab: "标签规则", SearchPeople: "搜索人或标签",
+	Tags: "标签", OwnTag: "新标签，回车添加", Guess: "AI 猜的", Guessed: named("%s？"),
 	Right: "对", Wrong: "不对", Remove: "删掉",
 
 	RulesSub:   "决定会话给这些人发消息前，要不要先给你看",
@@ -139,9 +140,9 @@ var zh = Text{
 	Learned: func(ago string) string { return ago + "学过一次，有新消息会接着学" },
 	Reading: func(done, total int) string { return fmt.Sprintf("正在读聊天 %d/%d", done, total) },
 	Look2:   "通用", Appearance: "外观", Appearances: [3]string{"跟随系统", "浅色", "深色"},
-	Language: "语言", LanguageSub: "English、日本語、Español 还没翻译",
-	About: "关于", Version: "值班服务版本", Running: "运行时间", Health: "过去 24 小时正常", Demo: "演示数据，不会连接飞书或微信",
-	Since: func(t time.Time) string { return t.Format("1 月 2 日 15:04") + " 启动" },
+	Language: "语言",
+	About:    "关于", Version: "值班服务版本", Running: "运行时间", Health: "过去 24 小时正常", Demo: "演示数据，不会连接飞书或微信",
+	Since: func(t time.Time) string { return since("zh-Hans", t) + " 启动" },
 
 	Cancel: "取消", Undo: "撤销",
 	Ask: map[desk.Verb]Question{
@@ -169,8 +170,17 @@ var zh = Text{
 		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),
 	},
 
-	OpenApp: "打开式神", Quit: "退出", Waiting: "等你决定", MenuDuty: "值班", MenuView: "显示", MenuScenes: "演示",
+	OpenApp: "打开式神", Quit: "退出", MenuDuty: "值班", MenuView: "显示", MenuScenes: "演示",
 	Search: "搜索或跳转…",
+
+	Tray: func(state string, asks int) string {
+		if asks > 0 {
+			state += fmt.Sprintf("，%d 件事等你决定", asks)
+		}
+		return "式神：" + state
+	},
+	Scenes: map[string]string{"normal": "平常", "paused": "已暂停", "trial": "试写中", "offline": "飞书掉线", "failed": "连不上服务", "loading": "读取中", "empty": "刚装好"},
+	ToChat: named("要发到「%s」："),
 
 	Ago: func(d time.Duration) string {
 		switch {

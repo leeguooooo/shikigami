@@ -53,7 +53,7 @@ func (m *Model) chip(tag desk.Tag) {
 		Menu(func(menu *ui.Menu) {
 			menu.Item(t.Right).OnClick(judge(desk.Right))
 			menu.Item(t.Wrong).OnClick(judge(desk.Wrong))
-		}).Children(func() { tagLabel(tag.Text+"？", gray) })
+		}).Children(func() { tagLabel(t.Guessed(tag.Text), gray) })
 }
 
 func (m *Model) contacts() {
@@ -140,7 +140,7 @@ func (m *Model) rules() {
 						ui.Text(func() string { return t.RuleCount(now().People) }).Style(small, digits, s.Grow(1))
 						v := ui.NewSignal(string(ui.Untrack(now).Rule))
 						ui.Watch(func() string { return string(now().Rule) }, func(r, _ string) { v.Set(r) })
-						ui.SelectNamed(v, ruleOrder, func(r string) string { return t.Rules[desk.Rule(r)] }).Label(tag).Disabled(m.locked).Style(s.Width(176)).
+						ui.SelectNamed(v, ruleOrder, func(r string) string { return t.Rules[desk.Rule(r)] }).Label(tag).Disabled(m.locked).Style(s.Width(270)).
 							OnChange(func() { m.Do(desk.Action{Do: desk.SetRule, Tag: tag, Rule: desk.Rule(v.Peek())}) })
 					})
 					line()

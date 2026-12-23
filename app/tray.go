@@ -13,7 +13,7 @@ import (
 	"github.com/leeguooooo/shikigami/app/view"
 )
 
-// mark draws the figure for the menu bar, which tints it: faint while
+// mark draws the fox's head for the menu bar, which tints it: faint while
 // nothing is answered.
 func mark(faint bool) []byte {
 	ink := s.RGB(0, 0, 0)
@@ -22,7 +22,7 @@ func mark(faint bool) []byte {
 	}
 	img := ui.Render(func() {
 		ui.Current().Root().Style(s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center))
-		ui.Icon(icons.Figure).Style(s.Width(17), s.Height(17), s.TextColor(ink))
+		ui.Icon(icons.Head).Style(s.Width(17), s.Height(17), s.TextColor(ink))
 	}, 18, 18, 2)
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)
@@ -63,7 +63,7 @@ func (a *app) show(g view.Glance) {
 	if a.tray == nil {
 		return
 	}
-	title, label := "", a.t.OnDuty
+	title, label, asks := "", a.t.OnDuty, 0
 	switch {
 	case g.Trouble:
 		title, label = "!", a.t.FaultTitle
@@ -71,13 +71,13 @@ func (a *app) show(g view.Glance) {
 		label = a.t.PausedAll
 	}
 	if g.Asks > 0 && !g.Trouble {
-		title = fmt.Sprint(g.Asks)
-		label += "，" + title + " 件" + a.t.Waiting
+		title, asks = fmt.Sprint(g.Asks), g.Asks
 	}
 	_ = a.tray.SetIcon(mark(g.Paused || g.Trouble || !g.Ready), true)
 	a.tray.SetTitle(title)
-	a.tray.SetToolTip(a.t.AppName + "：" + label)
-	a.tray.SetAccessibilityLabel(a.t.AppName + "，" + label)
+	label = a.t.Tray(label, asks)
+	a.tray.SetToolTip(label)
+	a.tray.SetAccessibilityLabel(label)
 }
 
 func (a *app) togglePanel() {

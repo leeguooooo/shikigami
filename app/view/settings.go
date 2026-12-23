@@ -1,13 +1,13 @@
 package view
 
 import (
-	"fmt"
-
+	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/leeguooooo/shikigami/app/desk"
 	"github.com/leeguooooo/shikigami/app/icons"
+	"github.com/leeguooooo/shikigami/app/words"
 )
 
 // pair is a switch's two actions.
@@ -61,7 +61,15 @@ func (m *Model) settings() {
 				ui.Segmented(m.Appearance, t.Appearances[:]...).Label(t.Appearance)
 			})
 			line()
-			setting(t.Language, t.LanguageSub, func() { ui.Text("简体中文").Style(normal, s.TextColor(s.Palette.TextMuted)) })
+			ui.Row().Style(row).Children(func() {
+				ui.Text(t.Language).Style(strong, s.Grow(1))
+				ui.SelectNamed(m.Language, append([]string{""}, words.Tags...), func(tag string) string {
+					if tag == "" {
+						return t.Appearances[0]
+					}
+					return words.Names[tag]
+				}).Label(t.Language).Style(s.Width(200)).OnChange(func() { m.Choose(m.Language.Peek()) })
+			})
 		})
 		section(t.About, func() {
 			fact := func(name string, value func() string) {
@@ -83,7 +91,7 @@ func (m *Model) settings() {
 				if at().Healthy < 0 {
 					return "—"
 				}
-				return fmt.Sprintf("%.1f%%", at().Healthy*100)
+				return i18n.FormatNumber(t.Locale, at().Healthy, i18n.NumberOptions{Percent: true, MinFractionDigits: 1, MaxFractionDigits: 1})
 			})
 		})
 		if m.Demo {

@@ -37,6 +37,12 @@ const (
 type Model struct {
 	svc desk.Service
 	T   *words.Text
+	// spoken is the language of T; the windows are made anew with it.
+	spoken *ui.Signal[string]
+	// Language is the one chosen in the settings, empty for the system's.
+	// Choose is told of a choice.
+	Language *ui.Signal[string]
+	Choose   func(tag string)
 	// post runs a function on the main thread.
 	post func(func())
 
@@ -79,7 +85,7 @@ type Model struct {
 
 func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 	return &Model{
-		svc: svc, T: t, post: post,
+		svc: svc, T: t, post: post, spoken: ui.NewSignal(t.Locale), Language: ui.NewSignal(""), Choose: func(string) {},
 		snap: ui.NewSignalFunc(desk.Snapshot{}, nil), phase: ui.NewSignal(loading), fault: ui.NewSignal(desk.NoFault), locked: ui.NewSignal(false), now: ui.NewSignal(time.Now()), undone: ui.NewSignal(0),
 		page: ui.NewSignal(pageHome), peopleTab: ui.NewSignal(0),
 		past: ui.NewSignalFunc(desk.History{Reading: true}, nil), wanted: ui.NewSignal(""), all: ui.NewSignal(false),
@@ -181,6 +187,12 @@ func (m *Model) load() {
 			m.phase.Set(ready)
 		})
 	}()
+}
+
+// Speak changes the language.
+func (m *Model) Speak(t *words.Text) {
+	m.T = t
+	m.spoken.Set(t.Locale)
 }
 
 // Tick moves the times shown on.

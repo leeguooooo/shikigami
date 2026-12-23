@@ -5,10 +5,16 @@ package words
 import (
 	"time"
 
+	"github.com/egoist/mygo/i18n"
+
 	"github.com/leeguooooo/shikigami/app/desk"
 )
 
 type Text struct {
+	// Locale names the language as mygo does.
+	Locale string
+	// Space goes between two sentences.
+	Space   string
 	AppName string
 
 	// Finding a chat or a session.
@@ -48,19 +54,18 @@ type Text struct {
 	ForYou, NothingWaits, NothingWaitsSub string
 	WantsTo                               func(who string) string
 	WantsToSend                           func(who, chat string) string
-	Agree, Refuse, AgreeDots              string
+	Refuse, AgreeDots                     string
 	Look                                  string
 
 	// Chats.
 	CoverChat, SearchChats, Searching, NoMatch string
-	States                                     map[desk.State]string
+	Yours                                      string
 	Reasons                                    map[desk.Reason]string
 	Sessions                                   map[desk.Session]string
-	Apps                                       map[desk.App]string
-	Scopes                                     map[desk.Scope]string
+	Kind                                       func(app desk.App, scope desk.Scope) string
 	OpenSession, Reopen                        string
 	OpenChat                                   map[desk.App]string
-	Pause, Resume, TurnOff, Leave, Cover       string
+	Resume, TurnOff, Leave, Cover              string
 	Review                                     string
 	TrustPerson                                string
 	More                                       string
@@ -69,13 +74,14 @@ type Text struct {
 	PersonTab, GroupTab string
 
 	// People.
-	PeopleTab, RulesTab, SearchPeople, Me string
-	Tags, OwnTag, Guess                   string
-	Right, Wrong, Remove                  string
-	RulesSub, RulesNote                   string
-	Rules                                 map[desk.Rule]string
-	RuleCount                             func(n int) string
-	PresetTags                            []string
+	PeopleTab, RulesTab, SearchPeople string
+	Tags, OwnTag, Guess               string
+	Guessed                           func(tag string) string
+	Right, Wrong, Remove              string
+	RulesSub, RulesNote               string
+	Rules                             map[desk.Rule]string
+	RuleCount                         func(n int) string
+	PresetTags                        []string
 
 	// Settings.
 	Scope, AllLark, AllLarkSub, AllWeChat, AllWeChatSub, TrialMode, TrialModeSub  string
@@ -83,7 +89,7 @@ type Text struct {
 	LearnSection, KeepLearning, LearnOff, LearnSoon, ForgetAll, ForgetSub, Forget string
 	Learned                                                                       func(ago string) string
 	Reading                                                                       func(done, total int) string
-	Look2, Appearance, Language, LanguageSub                                      string
+	Look2, Appearance, Language                                                   string
 	Appearances                                                                   [3]string
 	About, Version, Running, Health, Demo                                         string
 	Since                                                                         func(t time.Time) string
@@ -96,9 +102,16 @@ type Text struct {
 	Undo string
 
 	// The menu bar.
-	OpenApp, Quit, Waiting, MenuDuty, MenuView, MenuScenes, Search string
+	OpenApp, Quit, MenuDuty, MenuView, MenuScenes, Search string
+	// Tray is what the icon says of itself: how things are, and how many
+	// requests wait.
+	Tray func(state string, asks int) string
 
 	Ago func(d time.Duration) string
+
+	// Made-up data: the names of its scenes, and what comes before a message.
+	Scenes map[string]string
+	ToChat func(chat string) string
 }
 
 // Failure is what shows instead of the service.
@@ -111,5 +124,24 @@ type Question struct {
 	Danger bool
 }
 
-// For returns the words of a language: Chinese until the others are written.
-func For(string) *Text { return &zh }
+// Tags are the languages there are; the first is for everybody who reads none
+// of them.
+var Tags = []string{"en", "zh-Hans", "ja", "es"}
+
+// Names are what the languages call themselves.
+var Names = map[string]string{"en": "English", "zh-Hans": "简体中文", "ja": "日本語", "es": "Español"}
+
+var texts = map[string]*Text{"en": &en, "zh-Hans": &zh, "ja": &ja, "es": &es}
+
+// For returns the words of one of Tags, or English.
+func For(tag string) *Text {
+	if t := texts[tag]; t != nil {
+		return t
+	}
+	return &en
+}
+
+// since is the day and the time as a language writes them.
+func since(tag string, t time.Time) string {
+	return i18n.FormatDate(tag, t, i18n.DateOptions{Skeleton: "MMMdjm"})
+}

@@ -9,14 +9,18 @@ package main
 import (
 	"flag"
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/leeguooooo/shikigami/app/desk"
 	"github.com/leeguooooo/shikigami/app/desk/demo"
 	"github.com/leeguooooo/shikigami/app/desk/link"
+	_ "github.com/leeguooooo/shikigami/app/locales" // names the bundle, and says mygo's own texts in Spanish
 	"github.com/leeguooooo/shikigami/app/view"
 	"github.com/leeguooooo/shikigami/app/words"
 )
@@ -51,14 +55,19 @@ func main() {
 	theme := flag.String("theme", "", "light or dark; the system's when empty")
 	flag.Parse()
 
-	t := words.For("zh")
+	mygo.App.SetLanguages(words.Tags...)
+	if mygo.App.ChosenLocale() == "zh-CN" {
+		mygo.App.SetLocale("") // the prototype set it, not the user
+	}
+	t := words.For(mygo.App.Locale())
 	a := &app{t: t}
 	var svc desk.Service
 	if *made {
-		a.demo = demo.New(demo.Scene(*scene))
+		a.demo = demo.New(demo.Scene(*scene), t.Locale)
 		svc = a.demo
 	} else {
 		a.link = link.New()
+		a.link.Speak(i18n.Base(t.Locale))
 		svc = a.link
 	}
 	a.m = view.NewModel(svc, t, mygo.RunOnMain)
@@ -72,8 +81,14 @@ func main() {
 	case "dark":
 		a.m.Appearance.Set(2)
 	}
+	a.m.Language.Set(mygo.App.ChosenLocale())
+	a.m.Choose = mygo.App.SetLocale
+	mygo.App.OnLocaleChanged(func(string) { a.speak() })
 	mygo.App.SetName(t.AppName)
-	mygo.App.SetLocale("zh-CN")
+	if dir, err := os.UserConfigDir(); err == nil {
+		// Not named after the app, whose name follows the language.
+		mygo.App.SetPath(mygo.PathUserData, filepath.Join(dir, "Shikigami"))
+	}
 	if quietly {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	} else if !mygo.App.RequestSingleInstanceLock() {
@@ -147,6 +162,30 @@ func (a *app) main() {
 	c.After(10*time.Second, tick)
 }
 
+// speak says everything in the language that the app shows now.
+func (a *app) speak() {
+	t := words.For(mygo.App.Locale())
+	if t == a.t {
+		return
+	}
+	a.t = t
+	mygo.App.SetName(t.AppName)
+	if a.panel != nil {
+		a.panel.Close()
+	}
+	if a.demo != nil {
+		a.demo.Speak(t.Locale)
+	} else {
+		a.link.Speak(i18n.Base(t.Locale))
+	}
+	a.m.Speak(t)
+	if a.win != nil {
+		a.win.SetTitle(t.AppName)
+		a.menu()
+		a.show(a.shown)
+	}
+}
+
 func (a *app) open() {
 	if a.panel != nil {
 		a.panel.Close()
@@ -182,9 +221,8 @@ func (a *app) menu() {
 }
 
 func (a *app) scenes(click func(func()) func(*mygo.MenuItem, *mygo.Window)) (scenes []*mygo.MenuItem) {
-	names := map[demo.Scene]string{demo.Normal: "平常", demo.Paused: "已暂停", demo.Trial: "试写中", demo.Offline: "飞书掉线", demo.Failed: "连不上服务", demo.Loading: "读取中", demo.Empty: "刚装好"}
 	for _, x := range demo.Scenes {
-		scenes = append(scenes, &mygo.MenuItem{Label: names[x], Type: mygo.MenuItemRadio, Checked: x == a.demo.Scene(), Click: click(func() { a.demo.Show(x); a.m.Reload() })})
+		scenes = append(scenes, &mygo.MenuItem{Label: a.t.Scenes[string(x)], Type: mygo.MenuItemRadio, Checked: x == a.demo.Scene(), Click: click(func() { a.demo.Show(x); a.m.Reload() })})
 	}
 	return scenes
 }
