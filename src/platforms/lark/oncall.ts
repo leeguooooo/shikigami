@@ -36,7 +36,8 @@ import {
 import { commitmentHits } from "./commitment.ts";
 import { mark } from "./mark.ts";
 import { ANSWER_MS, Trials } from "./oncall-trial.ts";
-import { TRUSTED, type Trusted } from "./trust.ts";
+import { TRUSTED, trusts, type Trusted } from "./trust.ts";
+import { openAsks, pollAsks } from "./oncall-ask.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
@@ -170,19 +171,50 @@ export class Desk {
   candidates(scope: Target["scope"], token?: string, every = false) {
     return candidates(this, scope, token, every);
   }
-  trusted(): Trusted["people"] {
-    const saved = this.get<Trusted | null>(TRUSTED);
-    return saved && saved.owner === this.plan()?.owner ? saved.people : {};
+  trust(): Trusted {
+    const saved = this.get<Trusted | null>(TRUSTED), owner = this.plan()?.owner ?? "";
+    return saved && saved.owner === owner ? saved : { owner, people: {} };
   }
-  setTrusted(id: string, name: string | null) {
-    const { [id]: _old, ...people } = this.trusted();
-    this.set(TRUSTED, { owner: this.plan().owner, people: name === null ? people : { ...people, [id]: { name, at: now() } } } satisfies Trusted);
+  trusted(): Trusted["people"] {
+    return this.trust().people;
+  }
+  /** `name` null: not trusted any more, also when everybody else is. */
+  setTrusted(id: string, name: string | null, known = "") {
+    const t = this.trust(), { [id]: _on, ...people } = t.people, { [id]: _off, ...except } = t.except ?? {};
+    if (name !== null) people[id] = { name, at: now() };
+    else if (t.all) except[id] = { name: known || t.people[id]?.name || id, at: now() };
+    this.set(TRUSTED, { ...t, people, except } satisfies Trusted);
     this.event("", name === null ? "distrust" : "trust");
   }
+  /** Everybody of the user's own organisation, told by the user's own messages. Lark only. */
+  async setTrustAll(on: boolean) {
+    const { all: _all, except: _except, ...t } = this.trust();
+    const tenant = on ? ((await this.api.self(t.owner)).find((m) => m.sender?.id === t.owner)?.sender as { tenant_key?: string } | undefined)?.tenant_key : undefined;
+    if (on && !tenant) throw Error("Organisation unknown");
+    this.set(TRUSTED, { ...t, ...(tenant ? { all: { tenant, at: now() } } : {}) } satisfies Trusted);
+    this.event("", on ? "trust" : "distrust");
+    if (on) await Promise.all([...Object.keys(this.plan().targets), ...routes(this.wake()).map((x) => x.chat)].map((chat) => this.place(chat)));
+  }
+  /** Is a chat inside the user's organisation? Asked once per chat, and only while that matters. */
+  async place(chat: string) {
+    if (this.app !== "lark" || this.trust().all === undefined || this.get("inside:" + chat) !== undefined) return;
+    try {
+      const info = await this.api.get("im", "chats", "get", "--params", JSON.stringify({ chat_id: chat }));
+      if (typeof info.external === "boolean") this.set("inside:" + chat, !info.external);
+    } catch { /* not known: not covered by "everybody" */ }
+  }
+  /** What a chat's button shows and switches: the person of a direct chat, else the chat itself. */
+  trustOf(chat: string): { id: string; on: boolean } {
+    const p = this.plan(), t = this.trust();
+    const target = p?.exceptions?.[chat] ?? p?.targets[chat] ?? this.rooms().find((r) => r.target.chat === chat)?.target;
+    const id = (target?.scope === "person" && target.peer) || chat;
+    const listed = (x: Trusted["except"]) => x !== undefined && (Object.hasOwn(x, id) || Object.hasOwn(x, chat));
+    return { id, on: listed(t.people) || (t.all !== undefined && !listed(t.except) && this.get("inside:" + chat) === true) };
+  }
   /** Did only people the user trusts write these? */
-  private trusts(messages: LarkMessage[], owner: string): boolean {
-    const people = this.trusted(), from = messages.filter((x) => x.msg_type !== "system" && x.sender?.id !== owner);
-    return from.length > 0 && from.every((x) => x.sender?.id !== undefined && Object.hasOwn(people, x.sender.id));
+  private trusts(messages: LarkMessage[], owner: string, chat: string): boolean {
+    const t = this.trust(), from = messages.filter((x) => x.msg_type !== "system" && x.sender?.id !== owner);
+    return from.length > 0 && from.every((x) => trusts(t, chat, x));
   }
   get<T>(k: string): T | undefined {
     const row = this.db.query("select v from local where k=?").get(k) as {
@@ -235,6 +267,9 @@ export class Desk {
       drill: !!this.get("drill"),
       trial: this.trial() ? this.trials.count() : null,
       trusted: Object.entries(this.trusted()).map(([id, x]) => ({ id, name: x.name })),
+      trustAll: this.trust().all !== undefined,
+      except: Object.entries(this.trust().except ?? {}).map(([id, x]) => ({ id, name: x.name })),
+      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text })),
       writing: rooms.filter((r) => r.run && r.status === "drafting").map((r) => r.run!),
       scope: p?.allSince
         ? "all"
@@ -750,7 +785,7 @@ export class Desk {
       const resumed = !!r.previous && r.turns % 8 !== 0 && this.ended(r.previous);
       const earlier = resumed || d ? "" : await this.earlier(p, t, fresh);
       if (!this.available(p, t)) return;
-      const prompt = this.prompt(t, text, earlier, this.trusts(fresh, p.owner));
+      const prompt = this.prompt(t, text, earlier, this.trusts(fresh, p.owner, t.chat));
       r.run = id;
       r.pending = m.message_id;
       r.fingerprint = fingerprint;
@@ -818,7 +853,7 @@ export class Desk {
         ? this.save(p, r, "unread", "unread")
         : this.save(p, r, "silent", open ? "open" : undefined);
     }
-    if (!this.sound(p, reply, messages, fresh))
+    if (!this.sound(p, t.chat, reply, messages, fresh))
       return this.save(p, r, "review", "draft");
     // Standing in for a session in a group where the user wants agent-written messages marked.
     const labelled = assignment && (binding(readState(), t.chat) as { label?: boolean } | undefined)?.label === true;
@@ -859,7 +894,7 @@ export class Desk {
     );
   }
   /** Good enough to send? */
-  private sound(p: Plan, reply: unknown, messages: LarkMessage[], fresh: LarkMessage[]): reply is string {
+  private sound(p: Plan, chat: string, reply: unknown, messages: LarkMessage[], fresh: LarkMessage[]): reply is string {
     const history = messages
       .filter((x) => x.sender?.id === p.owner && readable(x))
       .slice(0, 10)
@@ -870,7 +905,7 @@ export class Desk {
       reply.trim() !== "" &&
       reply.length <= 500 &&
       !history.includes(reply) &&
-      (this.trusts(fresh, p.owner) || commitmentHits(reply).length === 0) &&
+      (this.trusts(fresh, p.owner, chat) || commitmentHits(reply).length === 0) &&
       appropriateLanguage(fresh.find(readable)?.content || "", reply) &&
       passesChatCheck(reply, history)
     );
@@ -913,7 +948,7 @@ export class Desk {
         const then = messages.slice(Math.max(0, messages.findIndex((x) => x.message_id === r.pending)));
         const id = this.trials.add({
           at: now(), chat: t.chat, name: t.name, asked: r.asked ?? "", draft: reply as string | null, why: reply === null && typeof why === "string" ? why.slice(0, 80) : null,
-          refused: reply !== null && !this.sound(p, reply, then, then), own: r.mine ?? null,
+          refused: reply !== null && !this.sound(p, t.chat, reply, then, then), own: r.mine ?? null,
         }, r.tried?.id);
         r.tried = r.mine === undefined ? { id, at: now(), upTo: r.pending! } : undefined;
       } else if (r.mine === undefined) r.cursor = r.pending;
@@ -946,7 +981,7 @@ export class Desk {
     this.save(p, r, "drafting");
     try {
       // Always a new conversation: an earlier one would take its unsent draft for something the user said.
-      const job = this.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--run-id", r.run, "--", this.prompt(t, text, earlier, this.trusts(fresh, p.owner)));
+      const job = this.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--run-id", r.run, "--", this.prompt(t, text, earlier, this.trusts(fresh, p.owner, t.chat)));
       if (job.id !== r.run) throw Error("Run mismatch");
     } catch {
       r.run = undefined;
@@ -1226,6 +1261,7 @@ export class Desk {
           this.api.owner = this.plan().owner;
           await this.control();
           await this.alerts();
+          await pollAsks(this);
           await remind(this);
           this.set("commandError", null);
         } catch (e) {

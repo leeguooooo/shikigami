@@ -5,7 +5,7 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
 // core command layer (../cli.ts); what it needs from there comes in as PartyCore.
 import { mark } from "../mark.ts";
-import { trustedPeople } from "../trust.ts";
+import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
@@ -312,9 +312,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     process.exitCode = 4;
     return;
   }
-  // Answering someone the user trusts: checked by the account that wrote the message, and only when it matters.
+  // In a chat or to someone the user trusts: checked by the account that wrote the message, and only when it matters.
   const promised = commitmentHits(body).length > 0;
-  const toTrusted = promised && !trusted && !approvedReply && replyTo !== undefined && (await writtenByTrusted(run, chat, replyTo, trustedPeople(env, me)));
+  const toTrusted = promised && !trusted && !approvedReply && (await agreed(run, chat, replyTo, readTrusted(env, me)));
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted || toTrusted, slop, names: selfNames(me, users, await contactLookup) }, L);
   if (sameWords(body, (await recentLookup).own.map((m) => m.content!))) refusals.push(L.partySameWords(body.trim()));
   const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
@@ -502,12 +502,14 @@ export function sendRefusals(body: string, o: { ask: boolean; approved: boolean;
   return refusals;
 }
 
-/** Did someone the user trusts write this message of the group? A failed lookup is a no. */
-async function writtenByTrusted(run: LarkRun, chat: string, id: string, people: ReadonlySet<string>): Promise<boolean> {
-  if (people.size === 0) return false;
-  const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
-  const m = found.ok ? ((found.data.messages as LarkMessage[] | undefined) ?? []).find((x) => x.message_id === id) : undefined;
-  return m !== undefined && m.chat_id === chat && m.sender?.id !== undefined && people.has(m.sender.id);
+/** May this be promised without asking: is the chat trusted, or did someone trusted write the message it answers? A failed lookup is a no. */
+async function agreed(run: LarkRun, chat: string, replyTo: string | undefined, people: Trusted | null): Promise<boolean> {
+  if (people === null) return false;
+  if (Object.hasOwn(people.people, chat) && replyTo === undefined) return true;
+  if (replyTo === undefined) return false;
+  const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", replyTo, "--format", "json"]));
+  const m = found.ok ? ((found.data.messages as LarkMessage[] | undefined) ?? []).find((x) => x.message_id === replyTo) : undefined;
+  return m !== undefined && m.chat_id === chat && trusts(people, chat, m);
 }
 
 /** The user's own names, for the third-person check: their name in this group, plus their contact names. */

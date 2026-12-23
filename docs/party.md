@@ -103,8 +103,8 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
 
 ## Trusted people
 
-The user picks people under "People you trust" on the on-call tab (docs/oncall.md). In every joined group, a wake
-from one of them says so, and a reply to their message (`--reply-to`) may take on work without `--ask`. The sender is
+The user picks people, whole groups or all colleagues on the on-call tab (docs/oncall.md). In every joined group, a wake
+from someone trusted says so, and a reply to their message (`--reply-to`) may take on work without `--ask`. The sender is
 checked by account, not by name. The style checks and the message limit stay. What was promised is kept for
 `party trust <chat> log`. Everybody else in the group is treated as before.
 

@@ -68,9 +68,30 @@ Two more buttons beside a chat take you there:
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
+## Decisions that sessions need from you
+
+A session that needs your decision, for example before a production release, can put it to you instead of waiting in its own tab:
+
+```sh
+shikigami lark oncall ask 'Release v1.2 to production. Restarts for 10 s. Undo: switch back to v1.1.'
+```
+
+The request goes to your own Lark chat and appears at the top of the on-call tab, with a notification on the Mac. Answer with 👍 or 👎, reply to the message in your own words, or use the buttons on the tab. The answer wakes that session.
+
+- An answer holds for exactly that request. If the plan changes, the session has to ask again. After three days without an answer the request lapses.
+- A session that coordinates others can ask for one of them: add its address after the text. The answer goes to that session.
+- `shikigami lark oncall asked <id>` shows the recorded answer, so a session need not take another agent's word for it.
+- It does not replace your agent's permission checks. If the host still refuses, the session stops and you deal with it there.
+- Only your own account's reaction or reply counts. A program that can already use your Lark login on this Mac could fake one, so this is no protection against a hostile agent.
+
 ## People you trust
 
-By default nobody gets a promise in your name: a draft that commits you is held back, and sessions ask you before they take anything on. For a colleague where that is not needed, press **Add** beside **People you trust** on the on-call tab, choose the person and confirm. **Stop trusting** undoes it. Lark and WeChat have separate lists.
+By default nobody gets a promise in your name: a draft that commits you is held back, and sessions ask you before they take anything on. For a colleague where that is not needed, press **Trust** beside a chat on the on-call tab and confirm. **Stop trusting** undoes it. Lark and WeChat have separate lists.
+
+- Beside a direct chat it means that person, in groups too. **Add** finds people who are not on the tab.
+- Beside a group it means everybody who writes in that group.
+- **Trust all colleagues** (Lark) means everybody of your organisation. People from outside are not included. **Stop trusting** beside a person or group then leaves them out.
+- Bots are never trusted.
 
 What a trusted person asks for may be agreed to and done without asking you first:
 
