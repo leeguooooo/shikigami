@@ -110,7 +110,7 @@ shikigami lark oncall know tag <name> '<tag>' [off]
 
 ## Decisions that sessions need from you
 
-A session that needs your decision, for example before a production release, can put it to you instead of waiting in its own tab:
+Sessions look things up, run tests and change code on their own branch without asking. For a production release, deleting data, money, access or secrets, or when the permission check of its host (such as Claude Code) stopped it, a session can put the request to you instead of waiting in its own tab. It is told to put what belongs together into one request:
 
 ```sh
 shikigami lark oncall ask 'Release v1.2 to production. Restarts for 10 s. Undo: switch back to v1.1.'
@@ -121,7 +121,9 @@ The request goes to your own Lark chat and appears at the top of the on-call tab
 - An answer holds for exactly that request. If the plan changes, the session has to ask again. After three days without an answer the request lapses.
 - A session that coordinates others can ask for one of them: add its address after the text. The answer goes to that session.
 - `shikigami lark oncall asked <id>` shows the recorded answer, so a session need not take another agent's word for it.
-- It does not replace your agent's permission checks. If the host still refuses, the session stops and you deal with it there.
+- **No more questions about read-only work.** A request that the session marks with `--read-only` has one more answer: 📌 in Lark, or **Stop asking for this session's read-only work** on the tab. It agrees to this request, and for 7 days further read-only requests of that session are agreed to at once, without a message in Lark. The tab shows how often it was used and the latest ones. **Take back** ends it. Another session does not inherit it, and it does not cover requests that another session makes for this one.
+- Read-only means no writing, deleting, messages, releases, spending or values of secrets. The session says so itself and Shikigami cannot check it, so allow it only for a session you trust with that. Everything else is asked one by one as before.
+- It does not replace your agent's permission checks. With `--blocked` a session says that such a check stopped it, so that you see why it asks. These requests always come to you. If the host still refuses after your yes, the session stops and you approve it or say so there.
 - Only your own account's reaction or reply counts. A program that can already use your Lark login on this Mac could fake one, so this is no protection against a hostile agent.
 
 ## Follow-ups: ask somebody later
@@ -198,7 +200,7 @@ shikigami lark oncall bar --json
 
 ## A session for each chat you hand over
 
-On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It is told to send and change nothing until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.
+On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It may look things up, run tests and change code on a branch of its own. It is told to send nothing and change nothing else until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.
 
 Replies you agree to go out with `shikigami lark oncall say`, so on-call keeps covering the chat. Covering all chats and drills open no sessions. Without Rex none open.
 

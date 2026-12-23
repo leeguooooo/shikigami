@@ -25,7 +25,16 @@ export type Ask = {
   follow?: string;
   /** What the user wrote instead of a plain yes or no. */
   words?: string;
-  via?: "lark" | "tab";
+  /** standing: agreed at once, because the user lets this session look things up without asking. */
+  via?: "lark" | "tab" | "standing";
+  /** The session says that it only looks. */
+  readOnly?: boolean;
+  /** The permission check of the session's own host stopped it. */
+  blocked?: boolean;
+  /** The user can answer it with "and do not ask again for read-only work". */
+  offer?: boolean;
+  /** They did. */
+  always?: boolean;
   decided?: number;
   told?: boolean;
   tries?: number;
@@ -33,6 +42,25 @@ export type Ask = {
 };
 const OPEN_MS = 3 * 86_400_000, KEEP_MS = 14 * 86_400_000, AGAIN_MS = 60_000, TRIES = 10;
 export const MAX_ASK = 1000;
+const READS_MS = 7 * 86_400_000;
+/** The reaction for "yes, and no more questions about read-only work". Not one that counts as a plain yes anywhere. */
+const ALWAYS = "Pin";
+/** A session that may look things up without asking. By its address: another session does not inherit it. */
+type Reads = { owner: string; by: string; at: number; until: number };
+const reads = (desk: Desk, owner: string, at: number): Reads | undefined => {
+  const r = desk.get<Reads | null>("reads:" + owner);
+  return r && r.until > at && r.by === desk.plan()?.owner ? r : undefined;
+};
+/** What the tab shows of them, with what each did since. */
+export function standing(desk: Desk, at = Date.now()): { owner: string; until: number; count: number; last: { at: number; text: string }[] }[] {
+  const rows = (desk.db.query("select v from local where k like 'reads:%' and v!='null'").all() as { v: string }[]).map((r) => JSON.parse(r.v) as Reads);
+  return rows.filter((r) => reads(desk, r.owner, at)).sort((a, b) => a.at - b.at).map((r) => {
+    const done = all(desk).filter((a) => a.via === "standing" && a.owner === r.owner && a.at >= r.at);
+    return { owner: r.owner, until: r.until, count: done.length, last: done.slice(-3).reverse().map((a) => ({ at: a.at, text: a.text })) };
+  });
+}
+/** The user takes it back. */
+export const recall = (desk: Desk, owner: string): void => { desk.db.run("delete from local where k=?", ["reads:" + owner]); };
 
 const all = (desk: Desk): Ask[] =>
   (desk.db.query("select v from local where k like 'ask:%' and v!='null'").all() as { v: string }[]).map((r) => JSON.parse(r.v) as Ask).sort((a, b) => a.at - b.at);
@@ -45,21 +73,40 @@ const words = {
   ja: { title: (o: string) => "🙋 判断待ち（" + o + "）", how: "👍 承認、👎 却下。このメッセージへの返信でも構いません。この件だけに有効です。", told: "セッションが判断を待っています", message: (t: string) => "「" + t + "」に送る内容:" },
   es: { title: (o: string) => "🙋 Esperan tu decisión (" + o + ")", how: "👍 sí, 👎 no, o responde a este mensaje. Vale solo para esta petición.", told: "Una sesión espera tu decisión", message: (t: string) => "Para enviar en " + t + ":" },
 } satisfies Record<Locale, unknown>;
+export const askWords: Record<Locale, { readOnly: string; blocked: string; always: string; button: string; confirm: string; list: string; until: (t: string, n: number) => string; recall: string }> = {
+  zh: { readOnly: "🔍 会话说明这件事只读：不写、不删、不发消息、不发布、不花钱、不读密钥的值。", blocked: "⛔ 那个会话自己的权限检查拦下了这一步，所以来问。你同意后它再试一次，还是不行，就要你到那个会话里点同意或者说一句。", always: "📌 同意，而且这个会话 7 天内的只读操作不用再问。", button: "这个会话的只读操作，以后不用问", confirm: "同意下面这件事，而且这个会话 7 天内的只读操作都不用再问？只读是指不写、不删、不发消息、不发布、不花钱、不读密钥的值。随时可以在这个标签上收回。", list: "只读操作不用问的会话", until: (t, n) => "到 " + t + "，用了 " + n + " 次", recall: "收回" },
+  en: { readOnly: "🔍 The session says this only reads: no writing, deleting, messages, releases, spending or values of secrets.", blocked: "⛔ The session's own permission check stopped this, so it asks you. After a yes it tries once more. If that is refused too, approve it or say so in that session.", always: "📌 yes, and no more questions about read-only work of this session for 7 days.", button: "Stop asking for this session's read-only work", confirm: "Agree to this, and to all read-only work of this session for 7 days without asking? Read-only means no writing, deleting, messages, releases, spending or values of secrets. You can take it back on this tab at any time.", list: "Sessions that need not ask for read-only work", until: (t, n) => "until " + t + ", used " + n + (n === 1 ? " time" : " times"), recall: "Take back" },
+  ja: { readOnly: "🔍 セッションの説明では読み取りだけです。書き込み、削除、メッセージ送信、リリース、支払い、秘密情報の値の読み取りはしません。", blocked: "⛔ セッション自身の権限チェックで止まったため、確認しています。承認するともう一度試します。それでも止まる場合は、そのセッションで承認するか、ひと言伝えてください。", always: "📌 承認し、このセッションの読み取りは 7 日間確認しない。", button: "このセッションの読み取りは今後確認しない", confirm: "次のことを承認し、このセッションの読み取りは 7 日間確認なしにしますか？読み取りとは、書き込み、削除、メッセージ送信、リリース、支払い、秘密情報の値の読み取りをしないことです。このタブでいつでも取り消せます。", list: "読み取りの確認が不要なセッション", until: (t, n) => t + " まで、" + n + " 回使用", recall: "取り消す" },
+  es: { readOnly: "🔍 La sesión dice que solo lee: no escribe, borra, envía mensajes, publica, gasta ni lee valores secretos.", blocked: "⛔ El control de permisos de la propia sesión lo paró, por eso pregunta. Con tu sí lo intenta otra vez. Si se vuelve a parar, apruébalo o dilo en esa sesión.", always: "📌 sí, y no preguntar más por lecturas de esta sesión durante 7 días.", button: "No preguntar más por lecturas de esta sesión", confirm: "¿Aceptar esto y todas las lecturas de esta sesión durante 7 días sin preguntar? Solo leer significa no escribir, borrar, enviar mensajes, publicar, gastar ni leer valores secretos. Puedes retirarlo en esta pestaña cuando quieras.", list: "Sesiones que no preguntan por lecturas", until: (t, n) => "hasta " + t + ", usado " + n + (n === 1 ? " vez" : " veces"), recall: "Retirar" },
+};
+/** What the user should know about a request besides its text. */
+export const marks = (a: Pick<Ask, "readOnly" | "blocked">, l: Locale): string[] => [...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
 const lang = (desk: Desk): Locale => { const l = desk.get<Locale>("locale"); return l && l in words ? l : "en"; };
 
+/** `relayed`: another session asks for the owner. Then what the user allowed the owner does not answer it, and it cannot be allowed for good. */
+export type About = { readOnly?: boolean; blocked?: boolean; relayed?: boolean; follow?: string };
 /** Put a request to the user. The same open request of the same session is not sent twice. */
-export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"], follow?: string): Promise<Ask> {
+export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"], about: About = {}): Promise<Ask> {
   const body = text.trim();
-  if (body === "" || body.length > (to || follow ? 4 * MAX_ASK : MAX_ASK)) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
+  if (body === "" || body.length > (to || about.follow ? 4 * MAX_ASK : MAX_ASK)) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
   if (!desk.plan()) throw Error("On-call is not set up: ask the user in this session");
-  const same = openAsks(desk).find((a) => a.owner === owner && a.text === body && a.follow === follow);
+  const same = openAsks(desk).find((a) => a.owner === owner && a.text === body && a.follow === about.follow);
   if (same) return same;
-  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(follow ? { follow } : {}) }, w = words[lang(desk)];
+  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(about.follow ? { follow: about.follow } : {}), ...(about.readOnly ? { readOnly: true } : {}), ...(about.blocked ? { blocked: true } : {}) }, w = words[lang(desk)];
+  // A yes from here does not lift a check of the host, so what the host stopped always goes to the user.
+  const own = about.readOnly === true && !about.blocked && !about.relayed && to === undefined;
+  if (own && reads(desk, owner, at)) {
+    const done: Ask = { ...a, state: "yes", via: "standing", decided: at, told: true };
+    save(desk, done);
+    return done;
+  }
+  if (own) a.offer = true;
+  const extra = marks(a, lang(desk));
   save(desk, a); // on the tab from here on, also when Lark is out of reach
   try {
     const me = desk.plan().owner;
     if (desk.api.identity() !== me) throw Error("Lark login changed");
-    const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", [w.title(owner), "", body, "", w.how].join("\n"), "--idempotency-key", randomUUID());
+    const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", [w.title(owner), "", body, "", ...extra, w.how, ...(a.offer ? [askWords[lang(desk)].always] : [])].join("\n"), "--idempotency-key", randomUUID());
     if (typeof sent?.message_id === "string") {
       a.message = sent.message_id;
       const now = desk.get<Ask>("ask:" + a.id);
@@ -95,12 +142,15 @@ export async function hold(desk: Desk, owner: string, m: { chat: string; title: 
   return ask(desk, owner, words[lang(desk)].message(m.title) + "\n\n" + m.text, at, { chat: m.chat, hash });
 }
 
-/** The first answer counts. */
-export function decide(desk: Desk, id: string, state: Exclude<Ask["state"], "open">, via?: Ask["via"], said?: string, at = Date.now()): boolean {
+/** The first answer counts. `always`: with a yes, the session need not ask for read-only work for a while. */
+export function decide(desk: Desk, id: string, state: Exclude<Ask["state"], "open">, via?: "lark" | "tab", said?: string, at = Date.now(), always = false): boolean {
   return desk.db.transaction(() => {
     const a = desk.get<Ask | null>("ask:" + id);
     if (!a || a.state !== "open") return false;
-    save(desk, { ...a, state, via, words: said, decided: at });
+    const lasting = always && state === "yes" && a.offer === true;
+    if (always && !lasting) return false;
+    save(desk, { ...a, state, via, words: said, decided: at, ...(lasting ? { always: true } : {}) });
+    if (lasting) desk.set("reads:" + a.owner, { owner: a.owner, by: desk.plan().owner, at, until: at + READS_MS } satisfies Reads);
     return true;
   }).immediate();
 }
@@ -110,10 +160,10 @@ export function answerNote(a: Ask, zh: boolean): string {
   const quoted = a.text.split("\n").map((l) => "> " + l).join("\n");
   const said = (a.words ?? "").split("\n").map((l) => "> " + l).join("\n");
   const check = self() + " lark oncall asked " + a.id;
-  if (zh) return "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? (a.message_for ? "用户同意发这条。一字不改，把刚才那条 party send 原样再运行一次。" : "用户同意了。") : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
-    + "核对：" + check + "\n只对下面这一件事有效。做法变了就重新请示。宿主的权限检查如果仍然不让做，就停下来，请用户到这个会话里处理，不要绕过。\n" + quoted;
-  return "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? (a.message_for ? "the user agreed to this message. Run the same party send again, without changing a word." : "the user agreed.") : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
-    + " Check: " + check + "\nIt holds for exactly the request below. If the plan changes, ask again. If the host's permission check still refuses, stop and have the user deal with it in this session. Do not go around it.\n" + quoted;
+  if (zh) return "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? (a.message_for ? "用户同意发这条。一字不改，把刚才那条 party send 原样再运行一次。" : "用户同意了。" + (a.always ? "这个会话 7 天内的只读操作也不用等了：oncall ask --read-only 会立刻得到同意，用户能看到记录。只读是指不写、不删、不发消息、不发布、不花钱、不读密钥的值。" : "")) : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
+    + "核对：" + check + "\n只对下面这一件事有效。做法变了就重新请示。宿主的权限检查如果仍然不让做，就停下来，请用户到这个会话里点同意或者直接说一句，不要绕过。\n" + quoted;
+  return "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? (a.message_for ? "the user agreed to this message. Run the same party send again, without changing a word." : "the user agreed." + (a.always ? " Read-only work of this session need not wait for 7 days: oncall ask --read-only is agreed to at once, and the user sees the record. Read-only means no writing, deleting, messages, releases, spending or values of secrets." : "")) : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
+    + " Check: " + check + "\nIt holds for exactly the request below. If the plan changes, ask again. If the host's permission check still refuses, stop and have the user approve it or say so in this session. Do not go around it.\n" + quoted;
 }
 
 /** One look: read the user's answers in Lark, and pass on what was decided there or on the tab. */
@@ -129,8 +179,10 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
       try {
         const data = await desk.api.get("im", "reactions", "list", "--params", JSON.stringify({ message_id: a.message, page_size: 50 }));
         const items = (data.items ?? []) as { reaction_type?: { emoji_type?: string }; operator?: { operator_id?: string } }[];
-        const v = verdict(items.map((i) => ({ emoji: i.reaction_type?.emoji_type, by: i.operator?.operator_id })), me);
-        if (v !== null) decide(desk, a.id, v, "lark", undefined, at);
+        // Together with a no it is unclear, like yes and no at once.
+        const given = items.map((i) => ({ emoji: i.reaction_type?.emoji_type, by: i.operator?.operator_id })), always = a.offer === true && given.some((r) => r.by === me && r.emoji === ALWAYS);
+        const v = verdict(always ? [...given, { emoji: "THUMBSUP", by: me }] : given, me);
+        if (v !== null) decide(desk, a.id, v, "lark", undefined, at, always && v === "yes");
       } catch { /* next look */ }
     }
   }
@@ -146,7 +198,7 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
 /** `oncall asked [<id>]`: what the user said, for the session that asked. */
 export function asked(desk: Desk, args: string[]): void {
   if (args.length > 1) throw Error("asked [<id>]");
-  const show = (a: Ask) => ({ id: a.id, session: a.owner, answer: a.state === "open" ? null : a.state, words: a.words, via: a.via, request: a.text });
+  const show = (a: Ask) => ({ id: a.id, session: a.owner, answer: a.state === "open" ? null : a.state, words: a.words, via: a.via, ...(a.readOnly ? { readOnly: true } : {}), ...(a.blocked ? { blocked: true } : {}), ...(a.always ? { always: true } : {}), request: a.text });
   if (args[0] === undefined) return console.log(JSON.stringify(openAsks(desk).map(show)));
   const a = desk.get<Ask | null>("ask:" + args[0]);
   if (!a) throw Error("No such request");

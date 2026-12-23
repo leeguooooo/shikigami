@@ -54,7 +54,9 @@ async function main() {
     const options: Record<string, { type: "boolean" | "string" }> = {};
     for (const k of spec.value) options[k] = { type: "string" };
     for (const k of spec.bool) options[k] = { type: "boolean" };
-    const { positionals, values } = parseArgs({
+    // These read their own flags. The other on-call commands go on refusing any they do not know.
+    const free = cmd === "lark" && args[0] === "oncall" && ["ask", "know"].includes(args[1] ?? "");
+    const { positionals, values } = free ? { positionals: args.filter((a, i) => i !== args.indexOf("--")), values: {} } : parseArgs({
       args,
       options,
       allowPositionals: true,

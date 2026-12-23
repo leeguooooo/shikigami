@@ -409,7 +409,7 @@ async function fail(main: Desk, desk: Desk, f: Followup, result: Result, at: num
 async function put2user(main: Desk, desk: Desk, f: Followup, about: "late" | "show", body: string, at: number): Promise<void> {
   if (about === "show") f = { ...f, show: true }; // whatever it says after that, too
   put(desk, f);
-  const a = await ask(main, f.owner ?? "shikigami", body, at, undefined, desk.app + ":" + f.id);
+  const a = await ask(main, f.owner ?? "shikigami", body, at, undefined, { follow: desk.app + ":" + f.id });
   put(desk, { ...f, state: "ask", about, askId: a.id });
 }
 

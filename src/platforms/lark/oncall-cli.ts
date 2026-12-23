@@ -181,9 +181,11 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "followup") return followup(desk, rest, receiverRunning, session);
   if (op === "know") return know(desk, rest);
   if (op === "ask") {
-    if (rest.length < 1 || rest.length > 2 || !session) throw Error("ask <text> [<session>]");
+    const plain = rest.filter((x) => x !== "--read-only" && x !== "--blocked");
+    if (plain.length < 1 || plain.length > 2 || plain.some((x) => /^--[a-z-]+$/.test(x)) || !session) throw Error("ask [--read-only] [--blocked] <text> [<session>]");
     if (!receiverRunning()) throw Error("On-call is not running: ask the user in this session");
-    const a = await ask(desk, session(rest[1]), rest[0]!);
+    const a = await ask(desk, session(plain[1]), plain[0]!, undefined, undefined, { readOnly: rest.includes("--read-only"), blocked: rest.includes("--blocked"), relayed: plain[1] !== undefined });
+    if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
     return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes.");
   }
   if (op === "trial") {
