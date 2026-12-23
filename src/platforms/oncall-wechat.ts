@@ -8,7 +8,7 @@ import { readState } from "../wake.ts";
 import type { LarkMessage } from "./lark/chat.ts";
 import { NotSent, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
-import { note, say, trial } from "./lark/oncall-session.ts";
+import { note, say, trial, wakeSession } from "./lark/oncall-session.ts";
 import { Desk, home } from "./lark/oncall.ts";
 import { cliRunner } from "./run.ts";
 import type { CliRun } from "./types.ts";
@@ -211,8 +211,9 @@ export class WechatDesk extends Desk {
     }
     this.observe(!this.get("error"));
     for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {
-      const a = JSON.parse(v) as { name: string }, owner = main.plan()?.owner;
-      if (owner) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
+      const a = JSON.parse(v) as { name: string; why?: string }, owner = main.plan()?.owner;
+      const woken = a.why === "open" && (await wakeSession(this, k.slice(6), a.name));
+      if (owner && !woken) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
       this.db.run("delete from local where k=? and v=?", [k, v]);
     }
     this.db.run("delete from events where at<?", [Date.now() - 7 * 86400000]);

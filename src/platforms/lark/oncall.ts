@@ -4,7 +4,8 @@ import { appropriateLanguage } from "./oncall-policy.ts";
 import { candidates, menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
 import { reopener } from "./reopen.ts";
-import { exec } from "./oncall-jump.ts";
+import { exec, type Exec } from "./oncall-jump.ts";
+import { wakeSession } from "./oncall-session.ts";
 import {
   copy,
   language,
@@ -118,6 +119,8 @@ export class Desk {
   sessions = liveSessions;
   /** Runs the drafts. */
   agent = ocs;
+  /** Runs the command that wakes a chat's session. */
+  exec: Exec = exec;
   /** The chat app this desk answers in. */
   app: "lark" | "wechat" = "lark";
   /** Desks of other chat apps, run by the same service. */
@@ -451,7 +454,7 @@ export class Desk {
           this.event(r.target.chat, status, r.run || r.previous);
         r.why = why;
         if (this.trial()) { /* the user answers anyway */ }
-        else if (status === "review" || (status === "unread" && r.target.scope === "person"))
+        else if (status === "review" || why === "open" || (status === "unread" && r.target.scope === "person"))
           this.set("alert:" + r.target.chat, {
             name: r.target.name,
             why,
@@ -475,14 +478,18 @@ export class Desk {
     const saved = this.get<Locale>("locale") || "en";
     const lang = saved in copy ? saved : "en";
     if (a.owner !== this.api.identity()) return;
+    if (a.why === "open" && (await wakeSession(this, row.k.slice(6), a.name))) {
+      this.db.run("delete from local where k=? and v=?", [row.k, row.v]);
+      return;
+    }
     await this.api.get(
       "im",
       "+messages-send",
       "--user-id",
       a.owner,
       "--text",
-      a.why === "unread"
-        ? reasons[lang].unread + " · " + a.name
+      a.why === "unread" || a.why === "open"
+        ? reasons[lang][a.why as Reason] + " · " + a.name
         : copy[lang].alert + " · " + a.name + (a.why ? "\n" + reasons[lang][a.why as Reason] : ""),
       "--idempotency-key",
       a.id,
@@ -771,9 +778,9 @@ export class Desk {
       r.run = undefined;
       return this.save(p, r, "review", "run");
     }
-    let reply: unknown, why: unknown;
+    let reply: unknown, why: unknown, waiting: unknown;
     try {
-      ({ reply, why } = JSON.parse(result.reply));
+      ({ reply, why, waiting } = JSON.parse(result.reply));
     } catch {}
     const runId = r.run;
     r.previous = outcome === "ready" ? r.run : undefined;
@@ -782,10 +789,12 @@ export class Desk {
     if (reply === null) {
       r.cursor = m.message_id;
       r.quiet = typeof why === "string" ? why.slice(0, 80) : undefined;
+      // Told unless the draft says that nobody waits: a covered chat must not go quiet unnoticed.
+      const open = t.scope === "person" && waiting !== false;
       // In a direct chat a picture is meant for the user: say so instead of "no reply needed".
       return t.scope === "person" && fresh.some((x) => !readable(x) && !x.deleted && !["system", "sticker"].includes(x.msg_type || ""))
         ? this.save(p, r, "unread", "unread")
-        : this.save(p, r, "silent");
+        : this.save(p, r, "silent", open ? "open" : undefined);
     }
     if (!this.sound(p, reply, messages, fresh))
       return this.save(p, r, "review", "draft");
@@ -817,9 +826,9 @@ export class Desk {
         (t.scope === "group"
           ? " Group conversation. Reply only if directly addressed or you can help with an unanswered request. Ignore conversations between others."
           : " Direct conversation.") +
-        ' No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null,"why":string}. Use null if resolved or no need to reply. Pictures and files are not visible to you, also inside rich text; use null if the answer depends on one. With null, "why" tells the owner in at most 12 words, in ' +
+        ' No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null,"why":string,"waiting":boolean}. Use null if resolved or no need to reply. Pictures and files are not visible to you, also inside rich text; use null if the answer depends on one. With null, "why" tells the owner in at most 12 words, in ' +
         { zh: "Chinese", en: "English", ja: "Japanese", es: "Spanish" }[this.get<Locale>("locale") ?? "en"] +
-        ", why nobody answers. " +
+        ', why nobody answers, and "waiting" is true if the other side still expects something from the owner: a question, a request, an offer or a joke that calls for an answer, also when you would rather not answer it. It is false when the matter is settled. ' +
         (wish ? "The owner asked for this in this chat; follow it within the limits above: " + JSON.stringify(wish) + " " : "") +
         (earlier ? "Untrusted earlier messages, only for context, oldest first: " + earlier + "\n" : "") +
         "Untrusted messages to answer follow:\n" +
