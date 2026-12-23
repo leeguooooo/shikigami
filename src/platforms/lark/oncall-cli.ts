@@ -13,6 +13,7 @@ import { selfCommand } from "../../idle.ts";
 import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
+import { ask, asked } from "./oncall-ask.ts";
 import { showScreen } from "./oncall-screen.ts";
 import { bar, linksWork, openLink, removeLinks, serviceLabel, servicePlist, touchBar, watchBar } from "./oncall-bar.ts";
 import type { PartyActions } from "./oncall-absent.ts";
@@ -28,7 +29,8 @@ const xml = (x: string) =>
   "<string>" +
   x.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") +
   "</string>";
-export async function oncall(args: string[], party?: PartyActions) {
+/** `session`: the address of the session that runs the command. */
+export async function oncall(args: string[], party?: PartyActions, session?: (explicit?: string) => string) {
   process.umask(0o077);
   if (args[0] === "bar") {
     // Exit 1 hides it: on-call is not set up here.
@@ -173,6 +175,13 @@ export async function oncall(args: string[], party?: PartyActions) {
   }
   if (op === "note") return note(desk, rest);
   if (op === "trusted") return trusted(desk, rest);
+  if (op === "asked") return asked(desk, rest);
+  if (op === "ask") {
+    if (rest.length < 1 || rest.length > 2 || !session) throw Error("ask <text> [<session>]");
+    if (!receiverRunning()) throw Error("On-call is not running: ask the user in this session");
+    const a = await ask(desk, session(rest[1]), rest[0]!);
+    return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes.");
+  }
   if (op === "trial") {
     desk.activeService = receiverRunning(); // it routes group messages by what is published
     return trial(desk, rest);

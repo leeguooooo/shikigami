@@ -120,7 +120,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
     members: () => party(readState(env)).members,
     leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null,
     transfer: (chat, owner, to) => transferParty(chat, owner, to, env),
-  });
+  }, (explicit) => W.resolveOwner(explicit, L, env));
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],

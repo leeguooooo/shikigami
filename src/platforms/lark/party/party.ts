@@ -1,5 +1,6 @@
 import {control, covered, enqueue, held, markHuman} from "../routing.ts";
-import { trustedPeople } from "../trust.ts";
+import { readTrusted, trusts, type Trusted } from "../trust.ts";
+import { verdict } from "../verdict.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
 //
 // Each person takes part as themselves: their agent speaks with their own lark-cli user login, and
@@ -126,8 +127,6 @@ const PROMISES_KEPT = 200;
 
 export interface PartyAsk { chat: string; id: string; owner: string; at: number; text: string }
 export const ASK_TTL_MS = 3 * 86_400_000;
-const YES = new Set(["THUMBSUP", "OK", "DONE", "CheckMark"]);
-const NO = new Set(["ThumbsDown", "No", "CrossMark"]);
 /** Reaction ocs puts on a `party send --ask` message, as the user, so the group sees it waits for them. In neither
  * YES nor NO: the user's own marker must never read as their answer. Taken off once they decide. */
 export const ASK_PENDING = "OneSecond";
@@ -151,13 +150,7 @@ export function selfNameHits(text: string, names: ReadonlyArray<string>): string
   return [...hits];
 }
 
-/** The user's own reaction on an ask: yes, no, or null (none, or both kinds). Other people's reactions do not count. */
-export function verdict(reactions: Array<{ emoji?: string; by?: string }>, self: string): "yes" | "no" | null {
-  const mine = reactions.filter((r) => r.by === self).map((r) => r.emoji ?? "");
-  const yes = mine.some((e) => YES.has(e));
-  const no = mine.some((e) => NO.has(e));
-  return yes === no ? null : yes ? "yes" : "no";
-}
+export { verdict };
 
 export function emptyParty(): PartyState {
   return { members: [], cursors: {}, polled: {}, sends: {}, pending: {}, sent: [], mine: [], asks: [], times: {}, reacts: {}, settle: {}, approved: [], promises: [] };
@@ -254,7 +247,7 @@ function clip(text: string, bytes: number): string {
 
 /** Several messages for us from one round in one group: one wake. Newest kept whole first; older ones beyond the
  * budget are counted, never silently left out. A single message keeps the one-message note. */
-export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, T: PartyNoteText, brief = false, people: ReadonlySet<string> = new Set()): string {
+export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, T: PartyNoteText, brief = false, people: Trusted | null = null): string {
   if (items.length === 1) return partyNote(items[0]!.message, member, items[0]!.kind, T, brief, people);
   const trust = trustLine(items.map((x) => x.message), member, T, people), room = BATCH_BYTES - Buffer.byteLength(trust.join("\n"));
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
@@ -303,13 +296,13 @@ export function guidance(member: PartyMember, T: PartyNoteText, id: string, reac
 }
 
 /** Which of the writers the user trusts. Judged by their account, not by the name. */
-function trustLine(messages: LarkMessage[], member: PartyMember, T: PartyNoteText, people: ReadonlySet<string>): string[] {
+function trustLine(messages: LarkMessage[], member: PartyMember, T: PartyNoteText, people: Trusted | null): string[] {
   if (member.trusted !== undefined || T.person === undefined) return [];
-  const names = new Map(messages.flatMap((m) => (m.sender?.id !== undefined && people.has(m.sender.id) ? [[m.sender.id, clip((m.sender.name || m.sender.id).replace(/\s+/g, " "), 40)] as const] : [])));
+  const names = new Map(messages.flatMap((m) => (m.sender?.id !== undefined && trusts(people, member.chat, m) ? [[m.sender.id, clip((m.sender.name || m.sender.id).replace(/\s+/g, " "), 40)] as const] : [])));
   return names.size === 0 ? [] : [T.person([...names.values()].slice(0, 5).join(", "))];
 }
 
-export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText, brief = false, people: ReadonlySet<string> = new Set()): string {
+export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText, brief = false, people: Trusted | null = null): string {
   const speaker = message.sender?.name || message.sender?.id || "?";
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
   const trust = trustLine([message], member, T, people), room = NOTE_CONTENT_BYTES - Buffer.byteLength(trust.join("\n"));
@@ -559,7 +552,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
   const context = deps.context?.(member.owner) ?? null;
   const brief = deps.text.brief !== undefined && knowsRules(member, context, deps.now());
-  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text, brief, trustedPeople(deps.env, deps.selfUser)));
+  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text, brief, readTrusted(deps.env, deps.selfUser)));
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {
     state.inflight = state.inflight.filter((x) => !keys.includes(x));

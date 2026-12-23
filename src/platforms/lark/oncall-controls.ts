@@ -2,6 +2,8 @@
 import type { Desk } from "./oncall.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
+import { decide } from "./oncall-ask.ts";
+import { EVERYBODY } from "./trust.ts";
 
 const PANEL_MS = 2 * 60_000;
 const ROWS = 8;
@@ -14,6 +16,8 @@ export type Act =
   | { do: "mute" | "unmute"; chat: string; name: string }
   /** Stop following it for good. The user stays in the group and the session stays open. */
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
+  /** The user's answer to a session's request. */
+  | { do: "answer"; id: string; yes: boolean }
   /** Whether what a person asks for may be done without asking the user first. */
   | { do: "trust" | "distrust"; id: string; name: string }
   | { do: "pick"; scope: "person" | "group"; trust?: boolean }
@@ -49,9 +53,18 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "trial": desk.setTrial(true); return undefined;
     case "trust":
       if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
-      desk.setTrusted(act.id, act.name);
+      if (act.id === EVERYBODY) await desk.setTrustAll(true);
+      else desk.setTrusted(act.id, act.name);
       return undefined;
-    case "distrust": desk.setTrusted(act.id, null); return undefined;
+    case "distrust":
+      if (act.id === EVERYBODY) await desk.setTrustAll(false);
+      else desk.setTrusted(act.id, null, act.name);
+      return undefined;
+    case "answer":
+      // A yes needs the whole request on the screen first.
+      if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
+      if (!decide(desk, act.id, act.yes ? "yes" : "no", "tab", undefined, now)) throw Error("Already answered");
+      return undefined;
     case "all":
     case "live":
     case "start":
