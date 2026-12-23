@@ -8,7 +8,7 @@ import { readState } from "../wake.ts";
 import type { LarkMessage } from "./lark/chat.ts";
 import { NotSent, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
-import { note, say } from "./lark/oncall-session.ts";
+import { note, say, trial } from "./lark/oncall-session.ts";
 import { Desk, home } from "./lark/oncall.ts";
 import { cliRunner } from "./run.ts";
 import type { CliRun } from "./types.ts";
@@ -231,6 +231,7 @@ export async function wechatOncall(args: string[]): Promise<void> {
   if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
   const [op, ...rest] = args;
   if (op === "note") return note(desk, rest);
+  if (op === "trial") { desk.ready(); return trial(desk, rest); }
   if (op === "say") {
     if (rest.length !== 2) throw Error("say <chat> <text>");
     return say(desk, rest[0]!, rest[1]!);

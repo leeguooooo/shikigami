@@ -132,6 +132,15 @@ export async function say(desk: Desk, chat: string, text: string): Promise<void>
   await desk.api.say(chat, text);
 }
 
+/** `oncall trial [on|off]`: write replies without sending them; without an argument, the drafts beside the user's own answers. */
+export function trial(desk: Desk, args: string[]): void {
+  if (args.length > 1 || (args[0] !== undefined && args[0] !== "on" && args[0] !== "off")) throw Error("trial [on|off]");
+  if (args[0] === undefined) return console.log(JSON.stringify({ on: desk.trial(), count: desk.trials.count(), drafts: desk.trials.list() }));
+  if (!desk.plan()) throw Error("On-call is not set up");
+  if ((args[0] === "on") !== desk.trial()) desk.setTrial(args[0] === "on");
+  console.log(args[0] === "on" ? "Trial: replies are written but not sent" : "Replies are sent again");
+}
+
 /** `oncall note <chat> <text>`: how the user wants this chat answered. Empty text removes it. */
 export async function note(desk: Desk, args: string[]): Promise<void> {
   const [chat, text] = args;

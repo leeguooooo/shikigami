@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
 import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
-import { note, project, say, setProject } from "./oncall-session.ts";
+import { note, project, say, setProject, trial } from "./oncall-session.ts";
 import { showScreen } from "./oncall-screen.ts";
 import { bar, linksWork, openLink, removeLinks, serviceLabel, servicePlist, touchBar, watchBar } from "./oncall-bar.ts";
 import type { PartyActions } from "./oncall-absent.ts";
@@ -172,6 +172,10 @@ export async function oncall(args: string[], party?: PartyActions) {
     );
   }
   if (op === "note") return note(desk, rest);
+  if (op === "trial") {
+    desk.activeService = receiverRunning(); // it routes group messages by what is published
+    return trial(desk, rest);
+  }
   if (op === "say") {
     if (rest.length !== 2) throw Error("say <oc_chat> <text>");
     return say(desk, rest[0]!, rest[1]!);

@@ -261,6 +261,7 @@ export function render(
   s: {
     coverage: ReturnType<typeof coverage>;
     drill: boolean;
+    trial?: unknown;
     error: unknown;
     online: boolean;
   },
@@ -273,6 +274,7 @@ export function render(
     v.mode === "all" ? c.all : v.mode === "selected" ? c.selected : c.standby,
   ];
   if (s.drill) head.push(c.test);
+  if (s.trial) head.push({ zh: "试写中，不会发出去", en: "Trial, nothing is sent", ja: "試し書き中、送信しません", es: "Prueba, no se envía nada" }[lang]);
   if (!s.online || s.error) head.push(c.error);
   const sections: [
     string,

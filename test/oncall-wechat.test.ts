@@ -99,7 +99,7 @@ test("the tab shows each app by itself and a WeChat button works on WeChat", asy
   const show = () => screen(desk.status(), "zh", links(desk), [{ s: wechat.status(), links: links(wechat) }]);
   const view = show(), at = lines(view).indexOf("━━ 微信 ━━");
   expect(lines(view).indexOf("━━ 飞书 ━━")).toBeLessThan(at);
-  expect(lines(view)[at + 2]).toBe("[开全局接管]  [全部暂停]  [接管私聊]  [接管群]");
+  expect(lines(view)[at + 2]).toBe("[开全局接管]  [全部暂停]  [试写]  [接管私聊]  [接管群]");
   expect(view.text).toContain("🟢 小张  [会话]  [飞书]  [暂停]  [关闭]");
   expect(view.text).toContain("🟢 小林  [会话]  [暂停]  [关闭]");
   for (const b of view.buttons) expect(b.target.app).toBe(b.line > at ? "wechat" : undefined);
