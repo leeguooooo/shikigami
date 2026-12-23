@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { dmWake, noteWake, pollOnce, readState, updateState } from "../../src/wake.ts";
 import { larkChildEnv, type LarkMessage, type LarkRun } from "../../src/platforms/lark/chat.ts";
 import {
-  verdict, partyBatchNote, commitmentHits, selfNameHits, ASK_PENDING, partyNote, ALL_WINDOW_MS, ASK_TTL_MS, sendCount, PARTY_MARK, partyGroupName, partyTitle, LOOP_LIMIT, PARTY_IDLE_MS, beginSend, endSend, joinParty, leaveParty, party, pollParty, resumeParty, wakesUs, withMentions,
+  verdict, partyBatchNote, commitmentHits, selfNameHits, ASK_PENDING, partyNote, ALL_WINDOW_MS, ASK_TTL_MS, sendCount, PARTY_MARK, partyGroupName, partyTitle, LOOP_LIMIT, setLimit, PARTY_IDLE_MS, beginSend, endSend, joinParty, leaveParty, party, pollParty, resumeParty, wakesUs, withMentions,
   type PartyMember, type PartyPollDeps,
 } from "../../src/platforms/lark/party/party.ts";
 import { chmodSync, writeFileSync } from "node:fs";
@@ -264,19 +264,23 @@ test("several groups on one machine stay apart: own session, cursor, loop guard 
   expect(p.sends).toEqual({ [B]: 1 });
 });
 
-test("someone else's big group: --mention-only ignores replies, --keep stays past 7 idle days; a later join sets both anew", async () => {
+test("someone else's big group: --mention-only wakes on an @ and on a quote of the user's message, --keep stays past 7 idle days; a later join sets both anew", async () => {
   const chat: LarkMessage[] = [];
   const { env, woken, deps, tick } = machine(LEO, chat);
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: T1, keep: true, mentionOnly: true }, env);
   chat.push(say("om_mine0001", 1, LEO, "我看了，是缓存的问题"), say("om_reply001", 2, KARL, "收到", { reply_to: "om_mine0001" }),
     say("om_at000001", 3, KARL, "@leo 那个缓存多久过期", at(LEO)));
   await pollParty(deps);
-  expect(woken.map((w) => w.text.split("\n")[0])).toEqual(["MENTION karl"]);
+  expect(woken).toHaveLength(1);
+  expect(woken[0]!.text).toContain("2 new messages");
+  chat.push(say("om_other001", 4, KARL, "今天先这样"));
+  await pollParty(deps);
+  expect(woken).toHaveLength(1);
   tick(PARTY_IDLE_MS + 1);
   expect((await pollParty(deps)).members).toBe(1);
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 99, tenant: T1 }, env, 2_000_000_000);
   const m = party(readState(env)).members[0]!;
-  expect([m.keep, m.mentionOnly, party(readState(env)).cursors[CHAT]]).toEqual([undefined, undefined, 3]);
+  expect([m.keep, m.mentionOnly, party(readState(env)).cursors[CHAT]]).toEqual([undefined, undefined, 4]);
   tick(PARTY_IDLE_MS * 400);
   expect((await pollParty(deps)).members).toBe(0);
 });
@@ -397,10 +401,12 @@ test("--keep --all membership never expires; a join sets --all exactly as given"
   expect((await pollParty(deps)).members).toBe(0);
 });
 
-test("loop guard in an --all group: at most LOOP_LIMIT agent sends per rolling hour; without --all the old rule stays", () => {
+test("the user's own limit in an --all group counts per rolling hour; without --all the old rule stays", () => {
   const env = { OCS_HOME: tempDir("ocs-party-") };
   joinParty({ chat: CHAT, owner: "claude-aaaa0001", cursor: 0, tenant: T1, all: true, keep: true }, env);
   const t0 = 5_000_000;
+  for (let i = 0; i < 100; i++) expect(beginSend(CHAT, env, 1000 + i).ok).toBe(true); // no limit unless the user sets one
+  setLimit(CHAT, LOOP_LIMIT, env);
   // Steady answers every 10 minutes never pause: only the last hour counts.
   for (let i = 0; i < 3 * LOOP_LIMIT; i++) { expect(beginSend(CHAT, env, t0 + i * 600_000).ok).toBe(true); endSend(CHAT, { id: "om_s" + String(i).padStart(6, "0") }, env, t0 + i * 600_000); }
   // A burst stops at LOOP_LIMIT and opens again as the hour rolls on.

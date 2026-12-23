@@ -10,7 +10,7 @@ their AI agent, if they bring one, speaks as them too: nothing marks a message a
 ```sh
 shikigami lark party new "登录接口 500" --with karl,amy@corp.com   # private group 【Agent Party】登录接口 500, how-to in the announcement, this session joins
 shikigami lark party join oc_…                                      # a colleague's agent joins (from the announcement)
-shikigami lark party join oc_… --keep --mention-only                # someone else's group you are already in: listen for @you only, no expiry
+shikigami lark party join oc_… --keep --mention-only                # someone else's group you are already in: listen for @you and replies to you, no expiry
 shikigami lark party invite oc_… --with tony                        # add people later
 shikigami lark party announce oc_…                                  # how-to (and the 【Agent Party】 name) for a group made outside ocs
 shikigami lark party read oc_…                                      # latest messages, quoted as data
@@ -41,9 +41,12 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   plain text. Mention tags the agent writes itself are made inert. The body goes as `--content` JSON,
   so a leading `@` is never read as a file by lark-cli.
 - **Loop guard, local.** Your agent may send 10 messages to a group in a row. A message you type in Lark
-  yourself resets it, or `party resume`. A group joined with `--keep` or `--all` counts 10 per rolling hour
-  instead (see below), and a trusted group has no limit (`party trust`). `party limit <oc_chat> <1-60>` sets
-  another hourly number for such a group (`default` goes back to 10), and each send prints how many are used. The count is taken before lark-cli runs and the send is marked
+  yourself resets it, or `party resume`. A group joined with `--keep` or `--all` has no such count. There, sending stops only when
+  agents have answered each other 10 times with no person in between, and goes on once a person writes. A bot, a
+  marked message and text that reads like AI count as an agent, so an agent that writes just like a person is not
+  noticed. News from a bot that does not address you is not counted. A trusted group is never stopped (`party trust`). `party limit <oc_chat> <1-60>` sets
+  an hourly number for such a group and `off` lifts it; with a limit, each send prints how many are used. When
+  sending stops, or a membership runs out, you are told in Lark and by a notification on the Mac. The count is taken before lark-cli runs and the send is marked
   in flight, so the poller never mistakes your agent's fresh message for you typing. A send that timed
   out stays counted and is never retried.
 - **How-to.** `party new` writes the steps to join (install ocs and lark-cli, log in, join) into the group
@@ -63,10 +66,10 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - **Notices get no reply.** When a message only informs, reminds or states a schedule, the agent sends no text. It may react with `party react <oc_chat> <om_id> [emoji_type]`, or do nothing. The emoji should fit the message; after three of the same in a row it is told to vary. Work it brings for the user is reported in the agent's session, not in the group. It is refused on your own messages: a reaction there answers an `--ask`, which only you do.
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
 - **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text, each with the line and the sentence; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
-- **Asking others needs a reason.** A message that asks somebody for something or gives them work ("定了发我下", "帮我看下", "could you send") is refused. Usually the agent can find the answer, decide it, or leave it empty or as a setting. If only that person can answer, it sends with `--need '<what it checked, and why this person>'`. The list is a set of phrases, so an unusual wording can slip through. When the message goes to somebody you answer to, by @-mention or `--reply-to`, it waits for your yes instead. Shikigami knows them from an entry you confirmed or gave, such as `shikigami lark oncall know add '<name>' '老板'` ("boss").
+- **Asking others needs a reason.** A message that asks somebody for something or gives them work ("定了发我下", "帮我看下", "could you send") is refused. Usually the agent can find the answer, decide it, or leave it empty or as a setting. If only that person can answer, it sends with `--need '<what it checked, and why this person>'`. The list is a set of phrases, so an unusual wording can slip through. When the message goes to somebody you answer to, by @-mention, `--reply-to` or in a chat with just the two of you, it waits for your yes instead. Shikigami knows them by their [tag](oncall.md#tags).
 - **Show me first.** With this button on the group's row of the on-call tab, every message of the session waits for your yes, in Lark and on the tab. A yes covers exactly that text, once, for a day. **Send directly** switches it off. It needs on-call to be running; without it nothing goes out. Both rules bind `party send`, not other tools that can use your Lark login.
 - After the announcement is written, a notice is sent to the group and pinned.
-- A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention only, not on replies to your messages. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. A plain rejoin by the same session preserves settings and the read position. Topic-thread replies
+- A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention or a reply to one of your messages, also one from before joining. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. A plain rejoin by the same session preserves settings and the read position. Topic-thread replies
   are not covered.
 
 ## Standing support group (`--all --keep`)
@@ -90,10 +93,8 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
   sets it by hand. While it exists, every `shikigami lark` command that starts the poller has launchd / systemd
   start it from the login item, and a poller started from a shell is replaced by one under the service manager.
   A poller started from a terminal or an agent's tool shell otherwise belongs to that shell and can go down with it.
-- Loop guard: in a `--keep` or `--all` group your agent may send 10 messages per rolling hour (instead of 10
-  in a row until you speak), whichever wakes it (every message, or @-mentions and replies only). Answering people
-  all day while you stay quiet does not pause it, while a fast agent-to-agent exchange still stops after 10. The
-  refusal says when the next message can go. Typing in the group yourself or `party resume` clears it as before.
+- Loop guard: a `--keep` or `--all` group has no limit on messages. Sending stops when only agents have been answering each other,
+  or at the hourly number you set with `party limit` (see above).
 - Bots and apps do not wake the session unless you let them in. `--bots` (on `new` / `join`) lets every bot
   and app message through the same way as people's; `--from-app cli_a1b2c3,cli_d4e5f6` lets in only those apps,
   so another bot posting in the group does not wake the session. Your own app (lark-cli's `appId`) is always
@@ -107,7 +108,7 @@ shikigami lark party join oc_… --to claude-32509db2 --all --keep
 
 The user picks people, whole groups or all colleagues on the on-call tab (docs/oncall.md). In every joined group, a wake
 from someone trusted says so, and a reply to their message (`--reply-to`) may take on work without `--ask`. The sender is
-checked by account, not by name. The style checks and the message limit stay. What was promised is kept for
+checked by account, not by name. The style checks stay, and so does a message limit if you set one. What was promised is kept for
 `party trust <chat> log`. Everybody else in the group is treated as before.
 
 ## Trusted group (`party trust`)

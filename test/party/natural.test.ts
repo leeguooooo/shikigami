@@ -152,7 +152,7 @@ test("#44: --check runs the checks, sends nothing and costs nothing", async () =
   const good = await s.cmd(["send", CHAT, "可以了"], "check");
   expect(good).toMatchObject({ code: 0 });
   expect(good.out).toContain("It passes");
-  expect(good.out).toContain("0 of 10");
+  expect(good.out).not.toContain(" of "); // no limit in a standing group
   const bad = await s.cmd(["send", CHAT, "坏".repeat(80)], "check");
   expect(bad.code).toBe(4);
   expect(bad.out).toContain("IM3");

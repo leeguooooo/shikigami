@@ -2,6 +2,8 @@ import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
 import { knows } from "../know.ts";
+import { readsAsAi } from "../style.ts";
+import { unmark } from "../mark.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
 //
 // Each person takes part as themselves: their agent speaks with their own lark-cli user login, and
@@ -9,7 +11,8 @@ import { knows } from "../know.ts";
 // open_id) or a reply to one of your messages wakes the session bound to the group on this machine.
 // Your own messages never wake you. Since the chat cannot tell agents from people, the loop guard is
 // local: your agent may send LOOP_LIMIT messages to a group in a row; a message you type yourself
-// (from your account, not sent by your agent) or `party resume` resets it. The count is taken before
+// (from your account, not sent by your agent) or `party resume` resets it. A --keep or --all group has no such
+// count: there it stops only when agents have been answering each other with no person in between. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
 import { each, readState, updateState } from "../../../wake.ts";
@@ -26,6 +29,8 @@ export const PARTY_IDLE_MS = 7 * 86_400_000;
 /** In an --all group the loop guard counts the agent's sends in this rolling window. */
 export const ALL_WINDOW_MS = 3_600_000;
 const PENDING_MS = 5 * 60_000;
+/** How long a quoted message that cannot be read holds up its group. */
+const QUOTE_MS = 3 * 60_000;
 const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
 /** lark-cli gives message times to the minute. */
@@ -44,7 +49,7 @@ export interface PartyMember {
   title?: string;
   /** Stay until `party leave`: no 7-day idle exit (a big group where @-mentions are rare). */
   keep?: boolean;
-  /** Only an @-mention wakes; replies to your messages do not (a busy group). */
+  /** What people address to the user wakes: an @-mention or a reply to their message (also what a plain join does). */
   mentionOnly?: boolean;
   /** Wake on every message people of our tenant post in the group, not only @-mentions of us and replies to us. */
   all?: boolean;
@@ -58,12 +63,12 @@ export interface PartyMember {
   label?: boolean;
   /** When this session last got the full rules, how big its context was then, and the short wakes since. */
   told?: { owner: string; at: number; context: number | null; wakes: number };
-  /** Sends an hour the user allows in this group (`party limit`). Unset: LOOP_LIMIT. */
+  /** Sends an hour the user allows in this group (`party limit`). Unset: no limit where sends are counted by the hour. */
   limit?: number;
 }
 
-/** How many sends the loop guard allows: a group's own number applies where sends are counted by the hour. */
-export const sendLimit = (member: PartyMember | undefined): number => hourlyGuard(member) ? member?.limit ?? LOOP_LIMIT : LOOP_LIMIT;
+/** How many sends are allowed: in a --keep or --all group only what the user set, elsewhere LOOP_LIMIT in a row. */
+export const sendLimit = (member: PartyMember | undefined): number => hourlyGuard(member) ? member?.limit ?? Infinity : LOOP_LIMIT;
 
 /** Set or clear (null) a group's own hourly limit. Null when this machine has not joined it. */
 export function setLimit(chat: string, limit: number | null, env: NodeJS.ProcessEnv): PartyMember | null {
@@ -117,6 +122,10 @@ export interface PartyState {
   settle: Record<string, { id: string; at: number; first: number }>;
   /** chat → when our agent started each send in the last hour (--all groups: at most LOOP_LIMIT per rolling hour). */
   times: Record<string, number[]>;
+  /** chat → how often other agents answered ours since a person last wrote; `ours`: ours spoke last. */
+  turns?: Record<string, { n: number; ours: boolean }>;
+  /** chat → sending has stopped and the user was told. */
+  stopped?: Record<string, true>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
   approved: string[];
   /** Messages sent in a trusted group that the commitment check would have stopped, for the user to review. */
@@ -181,6 +190,24 @@ const tenantOf = (m: LarkMessage): string | undefined => (m.sender as { tenant_k
 
 export type WakeKind = "mention" | "reply" | "message";
 
+/** Written by an agent, as far as it can be told: a bot, a marked message, or one that reads like AI. */
+const byAgent = (m: LarkMessage, env: NodeJS.ProcessEnv): boolean => (m.sender?.sender_type !== undefined && m.sender.sender_type !== "user") ||
+  unmark(m.content ?? "") !== (m.content ?? "") || readsAsAi(plainText(m), env);
+
+/** Agents answering each other: count the turns until a person writes. A bot that does not address us is just news. */
+function countTurn(m: LarkMessage, chat: string, addressed: boolean, env: NodeJS.ProcessEnv): void {
+  if (m.msg_type === "system" || m.deleted === true) return;
+  const now = party(readState(env)), t = now.turns?.[chat];
+  if (t === undefined && now.stopped?.[chat] === undefined) return;
+  const agent = byAgent(m, env);
+  if (agent && ((m.sender?.sender_type !== undefined && m.sender.sender_type !== "user" && !addressed) || !t?.ours)) return;
+  updateState(env, (state) => {
+    const p = party(state);
+    if (agent) p.turns = { ...p.turns, [chat]: { n: t!.n + 1, ours: false } };
+    else { delete p.turns?.[chat]; if (hourlyGuard(p.members.find((x) => x.chat === chat)) && (t?.n ?? 0) >= LOOP_LIMIT) delete p.stopped?.[chat]; }
+  });
+}
+
 /** Should this message wake our member? (Not ours, from a person of our tenant, and @-mentions us or replies to us;
  *  with --all any such message.) */
 export function wakesUs(message: LarkMessage, member: PartyMember, selfUser: string, mine: ReadonlySet<string>, selfBot?: string): WakeKind | null {
@@ -196,9 +223,9 @@ export function wakesUs(message: LarkMessage, member: PartyMember, selfUser: str
   const tenant = tenantOf(message);
   if (member.tenant !== null && tenant !== undefined && tenant !== member.tenant && message.sender.id!==member.allowPeer) return null;
   if (mentionsOf(message).some((x) => x.id === selfUser)) return "mention";
-  if (member.mentionOnly === true) return null;
   const replyTo = message.reply_to ?? null;
   if (replyTo !== null && mine.has(replyTo)) return "reply";
+  if (member.mentionOnly === true) return null;
   return member.all === true ? "message" : null;
 }
 
@@ -341,6 +368,8 @@ export interface PartyPollDeps {
   /** Our own app id (lark-cli's appId): its messages never wake, even with --bots. */
   selfBot?: string;
   onError?: (error: LarkError) => Promise<void>;
+  /** This session stopped following a group by itself: the user hears of it. */
+  ended?: (chat: string, title: string) => Promise<void>;
 }
 
 export interface PartyReport { delivered: number; failed: number; members: number; errors: string[]; /** Groups Lark would not let us read. */ unread: string[]; /** Groups whose messages wait for the next ones. */ settling: number }
@@ -356,7 +385,10 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     for (const m of gone) forgetChat(p, m.chat);
     return gone;
   });
-  for (const m of expired) deps.log("party: left " + m.chat + " after 7 days without activity");
+  for (const m of expired) {
+    deps.log("party: left " + m.chat + " after 7 days without activity");
+    await deps.ended?.(m.chat, m.title ?? m.chat).catch(() => {});
+  }
   const snapshot = party(readState(env));
   report.members = snapshot.members.length;
   if (deps.selfUser === undefined) { if (snapshot.members.length > 0) report.errors.push("party: own open_id unknown (lark-cli auth status)"); return report; }
@@ -375,6 +407,16 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     const lastRead = Math.max(...listed.map((m) => larkTime(m.create_time)).filter((t): t is number => t !== null), 0);
     const messages = listed.filter((m) => (num(m.message_position) ?? -Infinity) > cursor)
       .sort((a, b) => num(a.message_position)! - num(b.message_position)!);
+    // A reply quotes a message by its id only. Ours from before this session joined are not on record: look them up.
+    const known = new Set(party(readState(env)).mine), own = new Set(listed.flatMap((m) => (m.sender?.id === self && typeof m.message_id === "string" ? [m.message_id] : [])));
+    const asked = messages.filter((m) => m.sender?.id !== self && typeof m.reply_to === "string" && !known.has(m.reply_to) && !listed.some((x) => x.message_id === m.reply_to));
+    for (let i = 0, ids = [...new Set(asked.map((m) => m.reply_to!))]; i < ids.length; i += 50) {
+      const found = parseLarkJson(await deps.run(["im", "+messages-mget", "--as", "user", "--message-ids", ids.slice(i, i + 50).join(","), "--format", "json"]));
+      if (found.ok) { for (const m of (found.data.messages as LarkMessage[] | undefined) ?? []) if (m.sender?.id === self && typeof m.message_id === "string") own.add(m.message_id); continue; }
+      report.errors.push(found.error.type + ": " + found.error.message);
+      // Try again next round, but one message that cannot be read must not hold up the group.
+      if (asked.some((m) => now() - (larkTime(m.create_time) ?? 0) < QUOTE_MS)) return;
+    }
     let reached = cursor;
     let complete = !partial || lastRead > 0;
     // Everything for us in this round goes out as one wake; the cursor before the first of them is where a
@@ -391,12 +433,14 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
           const pending = p.pending[chat];
           const inFlight = pending !== undefined && now() - pending < PENDING_MS;
           if(!p.sent.includes(id)&&!inFlight)markHuman(state,chat,self,id,m.content||"",now());
+          if (!p.sent.includes(id) && !inFlight) { delete p.turns?.[chat]; delete p.stopped?.[chat]; }
           if (!p.sent.includes(id) && !inFlight && control(state)?.out[chat]?.id!==id && (p.sends[chat] ?? 0) > 0) { p.sends[chat] = 0; delete p.times[chat]; deps.log("party: you spoke in " + chat + "; loop guard reset"); }
         });
       } else {
         const state = party(readState(env));
         const current = state.members.find((x) => x.chat === chat);
-        const kind = current === undefined ? null : wakesUs(m, current, self, new Set(state.mine), deps.selfBot);
+        const kind = current === undefined ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
+        if (current !== undefined) countTurn(m, chat, kind === "mention" || kind === "reply", env);
         if (current !== undefined && kind !== null) {
           if (batch.length === 0) beforeBatch = reached;
           batch.push({ message: m, kind });
@@ -585,7 +629,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
@@ -637,7 +681,7 @@ export function transferParty(chat: string, from: string, to: string, env: NodeJ
 }
 
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
-  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; const c=control(state);if(c)c.held=c.held.filter(x=>x!==chat); });
+  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; const c=control(state);if(c)c.held=c.held.filter(x=>x!==chat); });
 }
 
 /** The loop guard counts per rolling hour in a standing group (--keep) or an --all group: those answer people all day
@@ -649,9 +693,18 @@ export function sendCount(p: PartyState, member: PartyMember, now = Date.now()):
   return hourlyGuard(member) ? (p.times[member.chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS).length : p.sends[member.chat] ?? 0;
 }
 
-export type SendBudget = { ok: true } | { ok: false; count: number; hourly: boolean; resumes: number | null };
+export type SendBudget = { ok: true } | { ok: false; count: number; hourly: boolean; resumes: number | null; /** Only agents were answering each other. */ loop?: true };
 
-/** Take one send from the loop-guard budget before lark-cli runs; refused at LOOP_LIMIT. A trusted group has no limit. */
+/** Only agents have been talking for LOOP_LIMIT turns. */
+export const looping = (p: PartyState, chat: string): boolean => (p.turns?.[chat]?.n ?? 0) >= LOOP_LIMIT;
+
+/** Sending has stopped here: true the first time, so that the user is told once. */
+export function firstStop(chat: string, env: NodeJS.ProcessEnv): boolean {
+  return updateState(env, (state) => { const p = party(state), first = p.stopped?.[chat] === undefined; p.stopped = { ...p.stopped, [chat]: true }; return first; });
+}
+
+/** Take one send before lark-cli runs. Refused at the user's own hourly limit, when only agents answer each other, and
+ * in a short-lived party at LOOP_LIMIT in a row. A trusted group has no limit. */
 export function beginSend(chat: string, env: NodeJS.ProcessEnv, now = Date.now()): SendBudget {
   return updateState(env, (state): SendBudget => {
     const p = party(state);
@@ -664,8 +717,11 @@ export function beginSend(chat: string, env: NodeJS.ProcessEnv, now = Date.now()
     if (hourlyGuard(member)) {
       const recent = (p.times[chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS);
       p.times[chat] = recent;
+      if (looping(p, chat)) return { ok: false as const, count: LOOP_LIMIT, hourly: true, resumes: null, loop: true as const };
       if (recent.length >= sendLimit(member)) return { ok: false as const, count: recent.length, hourly: true, resumes: Math.min(...recent) + ALL_WINDOW_MS };
       p.times[chat] = [...recent, now];
+      p.turns = { ...p.turns, [chat]: { n: p.turns?.[chat]?.n ?? 0, ours: true } };
+      delete p.stopped?.[chat];
       p.sends[chat] = recent.length + 1;
       p.pending[chat] = now;
       return { ok: true as const };

@@ -88,6 +88,19 @@ shikigami lark oncall know wrong <id>
 
 The text of the chats goes to the model that writes the drafts. The notes stay on this Mac. The model is told to leave out private life, judgements of people and secrets. Entries have no effect on whom you trust. **Stop learning** keeps the notes, **Forget everything** (under the list) deletes them. WeChat is not read.
 
+## Tags
+
+**Tags** beside **Who does what** on the on-call tab says what people are to you. Press **Tag somebody**, pick a person and then a word such as Boss or Client. For any other word, tell a session: "tag Karl as supplier".
+
+- **The AI tags too.** While it reads your chats it guesses one tag per person, shown with a "?". Answer with **Right** or **Wrong**. Once you have said something about the tags of a person, it adds no more to them.
+- **Each tag has a rule** that you switch with a click: **Send as usual**, **Show me requests to them first** or **Show me everything first**. Boss and the like start with the second, all others with the first.
+- **Guessed tags hold messages back too**, since a rule only makes a message wait for you. Drafts take into account confirmed tags only.
+- What a session sends in a group waits for your yes and then goes out. On-call does not send its own draft to such a person and asks you to answer. A tag never makes anybody trusted.
+
+```sh
+shikigami lark oncall know tag <name> '<tag>' [off]
+```
+
 ## Decisions that sessions need from you
 
 A session that needs your decision, for example before a production release, can put it to you instead of waiting in its own tab:

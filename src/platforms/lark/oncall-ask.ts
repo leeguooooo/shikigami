@@ -69,6 +69,21 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   return a;
 }
 
+/** One line for the user, in Lark and as a notification. Nothing to answer. */
+export async function tell(desk: Desk, text: string): Promise<void> {
+  const me = desk.plan()?.owner;
+  if (me && desk.api.identity() === me) await desk.api.get("im", "+messages-send", "--user-id", me, "--text", text, "--idempotency-key", randomUUID()).catch(() => {});
+  if (process.platform === "darwin") await desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", text.slice(0, 180), "Shikigami");
+}
+export type Stop = "loop" | "limit" | "row" | "idle";
+const stops: Record<Locale, Record<Stop, (t: string) => string>> = {
+  zh: { loop: (t) => "「" + t + "」里只有 AI 在互相回，已经 10 个来回，先停了。群里有人说句话就恢复。", limit: (t) => "「" + t + "」一小时内发满了你设的条数，先停了，过一会儿自动恢复。不想限制，跟会话说一声「不限条数」。", row: (t) => "「" + t + "」里连着发了 10 条，先停了。你在群里说句话就恢复。", idle: (t) => "「" + t + "」7 天没动静，会话不再跟进。要继续，跟会话说一声重新跟进。" },
+  en: { loop: (t) => "Only AIs were answering each other in " + t + " (10 turns), so sending has stopped. It goes on once a person writes there.", limit: (t) => "The hourly limit you set for " + t + " is used up. Sending goes on by itself in a while. To lift it, tell the session “no limit”.", row: (t) => "10 messages in a row went to " + t + ", so sending has stopped. Write something there and it goes on.", idle: (t) => "Nothing happened in " + t + " for 7 days: the session no longer follows it. Tell the session if it should go on." },
+  ja: { loop: (t) => "「" + t + "」で AI 同士の応答が 10 往復続いたため、送信を止めました。誰かが発言すると再開します。", limit: (t) => "「" + t + "」は設定した 1 時間の上限に達しました。しばらくすると自動で再開します。", row: (t) => "「" + t + "」に 10 件続けて送ったため止めました。グループで発言すると再開します。", idle: (t) => "「" + t + "」は 7 日間動きがなく、フォローを終了しました。続ける場合はセッションに伝えてください。" },
+  es: { loop: (t) => "En " + t + " solo se respondían IA entre sí (10 turnos): el envío se ha parado. Sigue cuando escriba una persona.", limit: (t) => "Se agotó el límite por hora que pusiste en " + t + ". El envío sigue solo dentro de un rato.", row: (t) => "Se enviaron 10 mensajes seguidos a " + t + ": el envío se ha parado. Escribe algo allí y sigue.", idle: (t) => "Sin actividad en " + t + " durante 7 días: la sesión ya no lo sigue. Dile a la sesión si debe continuar." },
+};
+export const tellStop = (desk: Desk, title: string, why: Stop): Promise<void> => tell(desk, "⚠️ " + stops[lang(desk)][why](title));
+
 const HOLD_MS = 86_400_000;
 /** May this message go out? "go" once after the user's yes to exactly this text; otherwise it is put to the user. */
 export async function hold(desk: Desk, owner: string, m: { chat: string; title: string; text: string }, at = Date.now()): Promise<"go" | Ask> {

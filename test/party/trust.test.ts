@@ -2,7 +2,7 @@
 // and only the user at their own terminal can trust one.
 import { expect, test } from "bun:test";
 import { readState } from "../../src/wake.ts";
-import { ALL_WINDOW_MS, LOOP_LIMIT, beginSend, endSend, joinParty, party, partyNote, recordPromise, setTrusted, type PartyMember } from "../../src/platforms/lark/party/party.ts";
+import { ALL_WINDOW_MS, LOOP_LIMIT, beginSend, endSend, joinParty, party, partyNote, recordPromise, setLimit, setTrusted, type PartyMember } from "../../src/platforms/lark/party/party.ts";
 import { memberLine, partyCommand, partyNoteText, sendRefusals, type PartyCore } from "../../src/platforms/lark/party/cli.ts";
 import { partyMessages } from "../../src/platforms/lark/party/i18n.ts";
 import { tempDir, autoCleanupTempDirs } from "../tmp";
@@ -37,6 +37,7 @@ async function run(args: string[], c: PartyCore, env: NodeJS.ProcessEnv): Promis
 test("#5: a --keep group in mention mode counts per rolling hour, and the refusal says when it opens again", () => {
   const env = { OCS_HOME: tempDir("ocs-trust-") };
   joinParty({ chat: CHAT, owner: OWNER, cursor: 0, tenant: T1, keep: true, mentionOnly: true }, env);
+  setLimit(CHAT, LOOP_LIMIT, env);
   const t0 = 9_000_000;
   // Answers every 10 minutes all day while the user never speaks: never paused.
   for (let i = 0; i < 4 * LOOP_LIMIT; i++) { expect(beginSend(CHAT, env, t0 + i * 600_000).ok).toBe(true); endSend(CHAT, { id: "om_k" + String(i).padStart(6, "0") }, env, t0 + i * 600_000); }

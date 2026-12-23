@@ -4,7 +4,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OncallApi } from "../../src/platforms/lark/oncall-api.ts";
 import { decide, hold, openAsks, type Ask } from "../../src/platforms/lark/oncall-ask.ts";
-import { setReview, type Fact } from "../../src/platforms/lark/know.ts";
+import { setReview, setRule, setTag, type Fact } from "../../src/platforms/lark/know.ts";
 import { perform, type Act } from "../../src/platforms/lark/oncall-controls.ts";
 import { screen } from "../../src/platforms/lark/oncall-screen.ts";
 import { Desk } from "../../src/platforms/lark/oncall.ts";
@@ -91,6 +91,23 @@ test("a request to a superior waits for the user, by mention and by reply; the y
   expect((await send("@chen 帮我看下像素 ID", need)).code).toBe(0);
   expect((await send("@chen 帮我看下像素 ID", need)).code).toBe(4); // used up
   expect((await send("预算表更新了", { "reply-to": "om_fromboss" })).code).toBe(0); // no request: goes out
+});
+
+test("a tag with “show me everything first” holds what goes to that person, not the rest of the group", async () => {
+  setTag(desk, KARL, "karl", "客户", true);
+  expect((await send("@karl 登录修好了")).code).toBe(0);
+  setRule(desk, "客户", "all");
+  const r = await send("@karl 可以再试一次");
+  expect(r.code).toBe(4);
+  expect(r.out).toContain("发给这个人的消息");
+  expect((await send("已经上测试环境了", { "reply-to": "om_fromkarl" })).code).toBe(4);
+  expect((await send("预算表更新了", { "reply-to": "om_fromboss" })).code).toBe(0);
+  expect(sent()).toBe(2);
+  // The automatic answers of on-call look at the same tags.
+  const careful = (reply: string, from: string) => (desk as unknown as { careful(p: object, t: object, fresh: object[], reply: string): boolean }).careful(desk.plan(), { scope: "group", chat: CHAT }, [{ sender: { id: from } }], reply);
+  expect([careful("修好了", KARL), careful("修好了", BOSS)]).toEqual([true, false]);
+  setTag(desk, BOSS, "chen", "老板", true);
+  expect([careful("修好了", BOSS), careful("像素 ID 定了发我下", BOSS)]).toEqual([false, true]);
 });
 
 test("“show me first” holds every message of that chat, and is switched on the row", async () => {

@@ -1,7 +1,7 @@
 import {refresh} from "./refresh.ts";
 import {oncall} from "./oncall-cli.ts";
 import { Desk, receiverRunning } from "./oncall.ts";
-import { hold } from "./oncall-ask.ts";
+import { hold, tellStop } from "./oncall-ask.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook (docs/lark.md).
@@ -27,7 +27,7 @@ import {
   liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, wakesUs } from "./party/party.ts";
+import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, looping, wakesUs } from "./party/party.ts";
 import { memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { control, covered, held, probe } from "./routing.ts";
 import { partyMessages } from "./party/i18n.ts";
@@ -81,6 +81,7 @@ function larkWake(lang: Lang): WakeCli {
       const report = await pollParty({
         env: c.env, run: c.run, full: c.full, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
         text: partyNoteText(lang), settleMs: 8_000,
+        ended: (_chat, title) => tellStop(new Desk(), title, "idle"),
         context: (owner) => claudeContextTokens(owner.replace(/^claude-/, ""), c.env),
         deliver: c.deliver,
         onError: async (error) => {
@@ -101,7 +102,7 @@ function larkWake(lang: Lang): WakeCli {
       return {
         owners: p.members.map((m) => m.owner),
         json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT },
-        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P)),
+        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat))),
         needsAutostart: p.members.some((m) => m.keep === true),
       };
     },
@@ -147,6 +148,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
       const desk = new Desk(), got = await hold(desk, W.resolveOwner(undefined, L, env), m);
       return got === "go" ? { go: true } : { go: false, id: got.id };
     },
+    stopped: (m) => tellStop(new Desk(), m.title, m.why),
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,
     followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env, "user", true),
