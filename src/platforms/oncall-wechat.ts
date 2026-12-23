@@ -36,9 +36,13 @@ const codeOf = (text: string) => /(?:错误码|详情|error)[：:]\s*([a-z]+(?:_
 const CLOSED = /live account identity unavailable|(?:专用|独立)微信[^，。\n]{0,12}(?:未启动|未运行|没有运行)|\b(?:wechat_not_running|managed_wechat_unavailable)\b/;
 /** Why wechat-use gave up, for people: in the language of whoever reads it. */
 export class WechatTrouble extends Error {
-  constructor(readonly text: (l: Locale) => string) { super(text(detectLang())); }
+  constructor(readonly text: (l: Locale) => string, readonly closed = false) { super(text(detectLang())); }
 }
-const closed = () => new WechatTrouble((l) => setup[l].wechat);
+const closed = () => new WechatTrouble((l) => setup[l].wechat, true);
+/** After opening WeChat, leave it alone this long: it may be starting, or the user has quit it again. */
+const REOPEN_MS = 30 * 60_000;
+/** WeChat may sign in by itself after it starts; only then is it worth calling the user. */
+const LOGIN_MS = 2 * 60_000;
 /** From what a failed call printed: the JSON on stdout, or the lines on stderr. */
 export function wechatTrouble(stdout: string, stderr: string): WechatTrouble {
   if (CLOSED.test(stdout + "\n" + stderr)) return closed();
@@ -56,7 +60,21 @@ export class WechatApi implements DeskApi {
   constructor(private bin: string, private run: CliRun = cliRunner(bin, process.env, 120_000), 
     /** Where a message would go, without sending one. */
     private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"], undefined, ([out, err]) => { throw wechatTrouble(out!, err!); }),
-    private pause = 2_000) {}
+    private pause = 2_000,
+    /** Opens an app behind the other windows. */
+    private launch: (app: string) => boolean = (app) => Bun.spawnSync(["/usr/bin/open", "-g", app], { stdout: "ignore", stderr: "ignore" }).exitCode === 0) {}
+
+  /** Is the WeChat that wechat-use works with running? Undefined when it does not say. */
+  async running(): Promise<boolean | undefined> {
+    const r = json(await this.run(["setup", "--json"])), service = r.ok && isObject(r.value) ? r.value.service : undefined;
+    return isObject(service) && typeof service.wechat_running === "boolean" ? service.wechat_running : undefined;
+  }
+  /** Opens that WeChat, never the user's main one. */
+  async open(): Promise<boolean> {
+    const r = json(await this.run(["clone", "status", "--json"])), managed = r.ok && isObject(r.value) ? r.value.managed : undefined;
+    const app = isObject(managed) ? managed.app_path : undefined;
+    return typeof app === "string" && /^\/.+\.app\/?$/.test(app) && this.launch(app);
+  }
 
   /** The account messages would go out from. `accounts` cannot tell: it also lists those signed in here before. */
   identity(): string {
@@ -203,8 +221,30 @@ export class WechatDesk extends Desk {
   }
   /** The status, which is worth showing without WeChat too: `error` then says why. */
   checked() {
-    try { this.ready(); } catch (e) { return { ...this.status(), error: reasonOf(e, localeOf(this.get("locale"))) }; }
+    try { this.ready(); } catch (e) {
+      // The receiver knows more: whether WeChat is being opened or waits for a sign-in.
+      const known = e instanceof WechatTrouble && e.closed && Date.now() - (this.get<number>("heartbeat") ?? 0) < 60_000 ? this.get<string>("error") : null;
+      return { ...this.status(), error: known || reasonOf(e, localeOf(this.get("locale"))) };
+    }
     return this.status();
+  }
+  /** WeChat is closed or not signed in while somebody is covered: open it, or ask the user once to sign in. */
+  private async revive(main: Desk, since: number): Promise<string | undefined> {
+    const p = this.plan() as ReturnType<Desk["plan"]> | undefined, lang = localeOf(main.get("locale"));
+    if (!p || (!p.allSince && Object.keys(p.targets).length === 0)) return undefined;
+    const running = await this.api.running();
+    if (running === false) {
+      if (Date.now() - (this.get<number>("opened") ?? 0) < REOPEN_MS) return undefined;
+      this.set("opened", Date.now());
+      return (await this.api.open()) ? setup[lang].wechatOpening : undefined;
+    }
+    if (!running) return undefined;
+    const owner = main.plan()?.owner;
+    if (owner && !this.get("asked-login") && Date.now() - Math.max(since, this.get<number>("opened") ?? 0) > LOGIN_MS) {
+      this.set("asked-login", true);
+      main.set("alert:wechat:login", { text: setup[lang].wechatLogin, name: APPS.wechat[lang], id: randomUUID(), owner });
+    }
+    return setup[lang].wechatLogin;
   }
   /** Groups chosen before stay covered. */
   override coverAll(at = Date.now()): void {
@@ -231,12 +271,14 @@ export class WechatDesk extends Desk {
       this.set("lastPoll", Date.now());
       this.set("error", null);
       this.set("failing", null);
+      this.set("asked-login", null);
     } catch (e) {
-      const text = reasonOf(e, localeOf(main.get("locale")));
+      let text = reasonOf(e, localeOf(main.get("locale")));
       // A short gap in reading is not an outage: only say so when it lasts. Counted from the first failed round, as
       // lastPoll also moves on when only some chats could be read.
       const since = this.get<number>("failing") ?? Date.now();
       this.set("failing", since);
+      if (e instanceof WechatTrouble && e.closed) text = (await this.revive(main, since).catch(() => undefined)) ?? text;
       if (!BUSY.test(text) || Date.now() - since > BUSY_MS) this.set("error", text);
     }
     this.observe(!this.get("error"));
