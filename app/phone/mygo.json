@@ -6,9 +6,12 @@
   "out": "build",
   "icon": "../resources/icon.png",
   "ios": {
+    "distribution": "unsigned",
+    "team": "6ZPXG4KVVS",
     "infoPlist": {
       "NSCameraUsageDescription": "Scans the code that your Mac shows, to pair with it.",
-      "LSApplicationCategoryType": "public.app-category.productivity"
+      "LSApplicationCategoryType": "public.app-category.productivity",
+      "NSLocalNetworkUsageDescription": "Connects straight to your Mac when both are on the same network."
     }
   }
 }
