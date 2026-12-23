@@ -1,0 +1,432 @@
+// Package link is the real on-call service: a child process,
+// `shikigami lark oncall app`, that says one JSON per line. The rules of what
+// needs a yes are all on its side.
+package link
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/leeguooooo/shikigami/app/desk"
+)
+
+const protocol = 1
+
+const (
+	greetWithin = 20 * time.Second
+	// WeChat needs seconds to read, and a closed session to open.
+	answerWithin = 90 * time.Second
+	// A restart shorter than this, as after an upgrade, is not shown.
+	patience = 8 * time.Second
+)
+
+// Client keeps the child running and remembers what it said last.
+type Client struct {
+	// Locate says how to start shikigami. It is asked again before every start.
+	Locate func() (Command, error)
+	// Waits are the pauses between starts that fail, the last one repeated.
+	Waits []time.Duration
+
+	mu       sync.Mutex
+	proc     *proc // nil while none answers
+	cmd      Command
+	snap     *desk.Snapshot
+	fault    desk.Fault    // why there is no proc, once that is sure
+	news     chan struct{} // closed at every change of the above
+	kick     chan struct{}
+	watchers map[int]func()
+	n        int
+	stop     context.CancelFunc
+}
+
+type proc struct {
+	in      io.WriteCloser
+	mu      sync.Mutex
+	n       int
+	waiting map[int]chan answer
+	gone    chan struct{}
+	can     map[string]bool // only read() touches it
+}
+
+type answer struct {
+	ID    int
+	OK    json.RawMessage
+	Ask   *struct{ Question, Name, Detail, Why string }
+	Error string
+	// Message is the directory, when that is what is gone.
+	Message string
+
+	Event string
+	State *desk.Snapshot
+}
+
+func New() *Client {
+	return &Client{Locate: Installed, Waits: []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 30 * time.Second},
+		news: make(chan struct{}), kick: make(chan struct{}, 1), watchers: map[int]func(){}}
+}
+
+// Start begins to look for the service. Close ends the child.
+func (c *Client) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	c.stop = cancel
+	go c.keep(ctx)
+}
+
+func (c *Client) Close() {
+	if c.stop != nil {
+		c.stop()
+	}
+}
+
+func (c *Client) set(fn func()) {
+	c.mu.Lock()
+	fn()
+	close(c.news)
+	c.news = make(chan struct{})
+	fns := make([]func(), 0, len(c.watchers))
+	for _, w := range c.watchers {
+		fns = append(fns, w)
+	}
+	c.mu.Unlock()
+	for _, w := range fns {
+		w()
+	}
+}
+
+func (c *Client) keep(ctx context.Context) {
+	var since time.Time // since when nothing answers
+	for try := 0; ctx.Err() == nil; {
+		if since.IsZero() {
+			since = time.Now()
+		}
+		fault, answered := c.run(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if answered {
+			since, try = time.Now(), 0
+		}
+		wait := c.Waits[min(try, len(c.Waits)-1)]
+		try++
+		c.mu.Lock()
+		shown := c.snap != nil && c.fault == desk.NoFault
+		c.mu.Unlock()
+		if fault != desk.Silent || !shown || time.Since(since)+wait > patience {
+			c.set(func() { c.fault, c.snap = fault, nil })
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		case <-c.kick:
+		}
+	}
+}
+
+// run is the life of one child: why it ended, and whether it ever answered.
+func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
+	how, err := c.Locate()
+	if err != nil {
+		return desk.Missing, false
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := how.command(ctx, "lark", "oncall", "app")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return desk.Silent, false
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return desk.Silent, false
+	}
+	if err := cmd.Start(); err != nil {
+		return desk.Silent, false
+	}
+	p := &proc{in: in, waiting: map[int]chan answer{}, gone: make(chan struct{})}
+	go func() {
+		defer close(p.gone)
+		c.read(p, out)
+		cancel()
+		_ = cmd.Wait()
+	}()
+	defer func() { _ = in.Close(); cancel(); <-p.gone }()
+
+	hello, stop := context.WithTimeout(ctx, greetWithin)
+	defer stop()
+	got, err := p.call(hello, map[string]any{"do": "hello", "protocol": protocol})
+	if err != nil {
+		if got.Error == "protocol" {
+			// It names its own number only to people; an app this old is told to go.
+			return desk.AppOld, false
+		}
+		if ctx.Err() == nil {
+			return desk.Silent, false
+		}
+		// It ended without a word: one from before this command, if it runs at all.
+		if how.command(context.Background(), "--version").Run() == nil {
+			return desk.TooOld, false
+		}
+		return desk.Silent, false
+	}
+	c.set(func() { c.proc, c.cmd = p, how })
+	select {
+	case <-p.gone:
+	case <-ctx.Done():
+	}
+	c.mu.Lock()
+	c.proc = nil
+	c.mu.Unlock()
+	return desk.Silent, true
+}
+
+func (c *Client) read(p *proc, out io.Reader) {
+	lines := bufio.NewScanner(out)
+	lines.Buffer(nil, 16<<20)
+	for lines.Scan() {
+		var a answer
+		if json.Unmarshal(lines.Bytes(), &a) != nil {
+			continue
+		}
+		if a.Event == "sessions" {
+			c.set(func() {})
+			continue
+		}
+		if a.Event == "state" && a.State != nil {
+			s := *a.State
+			s.ReadOnly = !p.can[string(desk.Pause)]
+			c.set(func() {
+				if s.Fault == desk.NotSetUp {
+					c.fault, c.snap = desk.NotSetUp, nil
+				} else {
+					c.fault, c.snap = desk.NoFault, &s
+				}
+			})
+			continue
+		}
+		if p.can == nil { // the first answer is to the greeting
+			var ok struct{ Can []string }
+			_ = json.Unmarshal(a.OK, &ok)
+			p.can = map[string]bool{}
+			for _, v := range ok.Can {
+				p.can[v] = true
+			}
+		}
+		p.mu.Lock()
+		ch := p.waiting[a.ID]
+		delete(p.waiting, a.ID)
+		p.mu.Unlock()
+		if ch != nil {
+			ch <- a
+		}
+	}
+}
+
+var (
+	errClosed = errors.New("the on-call service went away")
+	errUnsent = errors.New("the on-call service was gone already")
+)
+
+func (p *proc) call(ctx context.Context, m map[string]any) (answer, error) {
+	ch := make(chan answer, 1)
+	p.mu.Lock()
+	p.n++
+	id := p.n
+	m["id"] = id
+	p.waiting[id] = ch
+	b, err := json.Marshal(m)
+	if err == nil {
+		_, err = p.in.Write(append(b, '\n'))
+	}
+	if err != nil {
+		delete(p.waiting, id)
+	}
+	p.mu.Unlock()
+	if err != nil {
+		// Its end is noticed a moment later than the closed pipe.
+		select {
+		case <-p.gone:
+		case <-ctx.Done():
+		}
+		return answer{}, errUnsent
+	}
+	select {
+	case a := <-ch:
+		switch a.Error {
+		case "":
+			return a, nil
+		case "expired":
+			return a, desk.ErrExpired
+		case "readonly":
+			return a, desk.ErrReadOnly
+		case "blocked":
+			return a, desk.ErrBlocked
+		case "gone":
+			return a, desk.ErrGone
+		case "unsure":
+			return a, desk.ErrUnsure
+		case "moved":
+			return a, &desk.Moved{Dir: a.Message}
+		}
+		return a, errors.New(a.Error)
+	case <-p.gone:
+		return answer{}, errClosed
+	case <-ctx.Done():
+		p.mu.Lock()
+		delete(p.waiting, id)
+		p.mu.Unlock()
+		return answer{}, ctx.Err()
+	}
+}
+
+// until waits for what is looked for, or a fault other than but.
+func (c *Client) until(ctx context.Context, is func() bool, but desk.Fault) error {
+	for {
+		c.mu.Lock()
+		ok, fault, news := is(), c.fault, c.news
+		c.mu.Unlock()
+		if ok {
+			return nil
+		}
+		if fault != desk.NoFault && fault != but {
+			return fault
+		}
+		select {
+		case <-news:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (c *Client) Load(ctx context.Context) (s desk.Snapshot, err error) {
+	err = c.until(ctx, func() bool {
+		if c.snap != nil {
+			s = *c.snap
+		}
+		return c.snap != nil
+	}, desk.NoFault)
+	return s, err
+}
+
+func (c *Client) Watch(fn func()) (stop func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+	id := c.n
+	c.watchers[id] = fn
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.watchers, id)
+	}
+}
+
+func (c *Client) call(ctx context.Context, m map[string]any) (answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, answerWithin)
+	defer cancel()
+	var p, dead *proc
+	for {
+		if err := c.until(ctx, func() bool { p = c.proc; return p != nil && p != dead }, desk.NotSetUp); err != nil {
+			return answer{}, err
+		}
+		got, err := p.call(ctx, m)
+		if err != errUnsent {
+			return got, err
+		}
+		dead = p // no whole line reached it, so the next one may get the same
+	}
+}
+
+func (c *Client) Do(ctx context.Context, a desk.Action) (*desk.Question, error) {
+	if a.Do == desk.Retry {
+		if done, err := c.repair(ctx); done {
+			return nil, err
+		}
+	}
+	got, err := c.call(ctx, map[string]any{"do": "act", "act": a})
+	if err != nil {
+		return nil, err
+	}
+	if got.Ask == nil {
+		var at struct{ App, TTY *string }
+		if json.Unmarshal(got.OK, &at) == nil && at.App != nil && at.TTY != nil {
+			return nil, &desk.Elsewhere{App: *at.App, TTY: *at.TTY}
+		}
+		return nil, nil
+	}
+	// The name is the service's: what the yes is about, not what was clicked.
+	a.Name = got.Ask.Name
+	return &desk.Question{ID: got.Ask.Question, Action: a, Detail: got.Ask.Detail, Why: got.Ask.Why}, nil
+}
+
+func (c *Client) Confirm(ctx context.Context, id string) error {
+	_, err := c.call(ctx, map[string]any{"do": "confirm", "question": id})
+	return err
+}
+
+func (c *Client) Find(ctx context.Context, app desk.App, scope desk.Scope, query string) (p desk.Page, err error) {
+	got, err := c.call(ctx, map[string]any{"do": "find", "app": app, "scope": scope, "query": query})
+	if err == nil {
+		err = json.Unmarshal(got.OK, &p)
+	}
+	return p, err
+}
+
+func (c *Client) Sessions(ctx context.Context, query string, all bool) (h desk.History, err error) {
+	got, err := c.call(ctx, map[string]any{"do": "sessions", "query": query, "all": all})
+	if err == nil {
+		err = json.Unmarshal(got.OK, &h)
+	}
+	return h, err
+}
+
+// repair is what the app does itself while there is no child to ask: it brings
+// an old shikigami up to date, or looks again. Done is false when the service
+// answers and can see to its own fault.
+func (c *Client) repair(ctx context.Context) (done bool, err error) {
+	c.mu.Lock()
+	fault, alive := c.fault, c.proc != nil
+	c.mu.Unlock()
+	if alive && fault != desk.NotSetUp {
+		return false, nil
+	}
+	if fault == desk.TooOld {
+		how, err := c.Locate()
+		if err != nil {
+			return true, err
+		}
+		// Downloads the newest release with shikigami's own installer.
+		if out, err := how.command(ctx, "upgrade").CombinedOutput(); err != nil {
+			return true, errors.Join(err, errors.New(string(out)))
+		}
+	}
+	if !alive {
+		c.set(func() { c.fault = desk.NoFault })
+		select {
+		case c.kick <- struct{}{}:
+		default:
+		}
+	}
+	return true, nil
+}
+
+// Command is how to run shikigami.
+type Command struct {
+	Args []string
+	Dir  string
+	Env  []string
+}
+
+func (how Command) command(ctx context.Context, more ...string) *exec.Cmd {
+	args := append(append([]string{}, how.Args...), more...)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Dir, cmd.Env = how.Dir, how.Env
+	cmd.WaitDelay = 3 * time.Second
+	return cmd
+}

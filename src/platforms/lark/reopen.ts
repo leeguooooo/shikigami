@@ -1,6 +1,6 @@
 // Open the closed session of a group again, as the same conversation (docs/oncall.md, "When a group's agent is gone").
 // The address of a Claude session comes from its conversation, so a resumed one still owns its groups.
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { liveAddresses } from "../../wake-cli.ts";
@@ -134,30 +134,40 @@ export async function reopen(owner: string, tab: Tab | undefined, title: string,
   const pid = live.get(owner.toLowerCase()) ?? (start && live.get(addressOf(start.id)));
   if (pid !== undefined) return deps.blockOf(pid);
   if (start?.args === undefined || !UUID.test(start.id) || !existsSync(start.cwd) || deps.transcript(start.id) === null) return null;
-  // Two processes in one conversation would damage it: the poller and the on-call tab share this lock.
-  const lock = join(larkDir(env), "reopen-" + addressOf(start.id) + ".lock");
+  return once(start.id, env, now, (made) => inRex(["claude", ...start.args!, "--resume", start.id], start.cwd, tab!.name ?? title, async (sessions) => {
+    const session = await room(tab!, sessions, live, deps);
+    return session === undefined ? { label: tab!.place?.label ?? title } : { session };
+  }, deps.run, made));
+}
+
+/** Two processes in one conversation would damage it: the poller, the on-call tab and `shikigami open` share this lock.
+ * `make` says where it opened as soon as it did; whoever comes second gets the same place. */
+export async function once(id: string, env: NodeJS.ProcessEnv, now: number, make: (made: (where: string) => void) => Promise<void>): Promise<string | null> {
+  const lock = join(larkDir(env), "reopen-" + addressOf(id) + ".lock");
+  mkdirSync(larkDir(env), { recursive: true, mode: 0o700 });
   try { if (now - statSync(lock).mtimeMs > LOCK_MS) rmSync(lock, { force: true }); } catch { /* none */ }
   try { writeFileSync(lock, "", { flag: "wx", mode: 0o600 }); } catch {
     try { return readFileSync(lock, "utf8") || null; } catch { return null; }
   }
-  let block: string | undefined;
-  try {
-    const command = ["--json", "--cwd", start.cwd, "--interactive", "--", "claude", ...start.args, "--resume", start.id];
-    const listed = await deps.run("rex", "session", "list", "--json");
-    if (listed === null) return null;
-    const target = await room(tab!, (JSON.parse(listed) as { sessions?: { session_id: string; label?: string }[] }).sessions ?? [], live, deps);
-    const out = await (target === undefined ? deps.run("rex", "new", tab!.place?.label ?? title, ...command) : deps.run("rex", "run", "-s", target, "--focus=false", ...command));
-    if (out === null) return null;
-    const made = JSON.parse(out) as { window_id?: string; block_ids?: string[]; initial_windows?: { window_id: string; block_ids?: string[] }[] };
-    const window = made.initial_windows?.[0] ?? made;
-    block = window.block_ids?.[0];
-    if (block === undefined) return null;
-    writeFileSync(lock, block);
-    if (window.window_id !== undefined) await deps.run("rex", "window", "rename", window.window_id, "-s", block, "--", tab!.name ?? title);
-    return block;
-  } catch { return block ?? null; } finally {
-    if (block === undefined) rmSync(lock, { force: true });
-  }
+  let where: string | undefined;
+  try { await make((x) => { where = x; writeFileSync(lock, x); }); } catch { /* where it is, if it got that far */ }
+  if (where === undefined) rmSync(lock, { force: true });
+  return where ?? null;
+}
+
+/** Starts a command in a new tab with a name: in a Rex session there is, or in a new one with a label. */
+export async function inRex(command: string[], cwd: string, name: string, room: (sessions: { session_id: string; label?: string }[]) => Promise<{ session: string } | { label: string }>, run: Exec, made: (block: string) => void): Promise<void> {
+  const listed = await run("rex", "session", "list", "--json");
+  if (listed === null) return;
+  const target = await room((JSON.parse(listed) as { sessions?: { session_id: string; label?: string }[] }).sessions ?? []);
+  const how = ["--json", "--cwd", cwd, "--interactive", "--", ...command];
+  const out = await ("label" in target ? run("rex", "new", target.label, ...how) : run("rex", "run", "-s", target.session, "--focus=false", ...how));
+  if (out === null) return;
+  const got = JSON.parse(out) as { window_id?: string; block_ids?: string[]; initial_windows?: { window_id: string; block_ids?: string[] }[] };
+  const window = got.initial_windows?.[0] ?? got, block = window.block_ids?.[0];
+  if (block === undefined) return;
+  made(block);
+  if (window.window_id !== undefined) await run("rex", "window", "rename", window.window_id, "-s", block, "--", name);
 }
 
 /** Beside the tabs it was with: the same Rex session, one with its name after a restart, or the one of its project. */

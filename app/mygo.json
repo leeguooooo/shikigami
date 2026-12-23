@@ -1,0 +1,13 @@
+{
+  "name": "式神",
+  "slug": "shikigami",
+  "identifier": "com.leeguooooo.shikigami.app",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.productivity"
+    }
+  }
+}

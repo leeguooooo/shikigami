@@ -14,6 +14,7 @@ import { cmdSkill } from "./skill.ts";
 import { cmdReport, reportMessages, reportNotice } from "./report.ts";
 import { selfCommand } from "./idle.ts";
 import { spawnDetached } from "./detach.ts";
+import { cmdSessions } from "./sessions/index.ts";
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
@@ -37,9 +38,13 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail …\n\n" +
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | sessions [words] | open <id> | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail …\n\n" +
         reportMessages(detectLang()).hint,
     );
+    return;
+  }
+  if (cmd === "sessions" || cmd === "open") {
+    process.exitCode = await cmdSessions(cmd, args, detectLang());
     return;
   }
   const command = platformCommand(cmd);
