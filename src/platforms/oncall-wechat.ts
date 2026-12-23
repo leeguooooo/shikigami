@@ -212,7 +212,7 @@ export class WechatDesk extends Desk {
     this.observe(!this.get("error"));
     for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {
       const a = JSON.parse(v) as { name: string; why?: string }, owner = main.plan()?.owner;
-      const woken = a.why === "open" && (await wakeSession(this, k.slice(6), a.name));
+      const woken = (a.why === "open" || a.why === "look") && (await wakeSession(this, k.slice(6), a.name, a.why));
       if (owner && !woken) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
       this.db.run("delete from local where k=? and v=?", [k, v]);
     }

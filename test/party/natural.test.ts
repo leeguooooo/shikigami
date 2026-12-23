@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { partyCommand, partyNoteText } from "../../src/platforms/lark/party/cli.ts";
-import { outOfScale } from "../../src/platforms/lark/party/check.ts";
+import { outOfScale, sameWords } from "../../src/platforms/lark/party/check.ts";
 import { joinParty, knowsRules, party, pollParty, type PartyMember, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
 import { mark, unmark } from "../../src/platforms/lark/mark.ts";
 import type { LarkMessage, LarkRun } from "../../src/platforms/lark/chat.ts";
@@ -177,4 +177,12 @@ test("#46, #47: a long message needs --long, a marked group marks it, and the sh
   expect(party(readState(s.env)).members[0]!.label).toBeTrue();
   await s.cmd(["label", CHAT, "off"]);
   expect((await s.cmd(["rules", CHAT])).out).toContain("no AI marker");
+});
+
+test("the same “on it” twice in a short time is refused; another wording, facts and older ones pass", () => {
+  const own = ["我看下", "修好了", "好"];
+  for (const same of ["我看下", "我看下。", "@小林 我看下"]) expect(sameWords(same, own)).toBeTrue();
+  for (const fine of ["行 我看下", "好", "修好了", "我看下日志，是 token 过期"]) expect(sameWords(fine, own)).toBeFalse();
+  expect(sameWords("我看下", ["我看下", "a", "b", "c", "d", "e"])).toBeFalse();
+  expect(sameWords("On it!", ["on it"])).toBeTrue();
 });

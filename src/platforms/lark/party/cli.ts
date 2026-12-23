@@ -5,7 +5,7 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
 // core command layer (../cli.ts); what it needs from there comes in as PartyCore.
 import { mark } from "../mark.ts";
-import { checkProfile, outOfScale, recentTexts, slopHits } from "./check.ts";
+import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
 import { reportMessages } from "../../../report.ts";
@@ -269,8 +269,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const failed = await reactAs(run, id, emoji);
     if (failed !== null) throw new Error(L.partyReactFailed(id, failed.message || failed.type));
     console.log(L.partyReacted(id, emoji));
-    const count = noteReaction(chat, id, env);
+    const { count, same } = noteReaction(chat, id, emoji, env);
     if (count >= 4) console.log(L.partyReactsMany(count));
+    if (same) console.log(L.partyReactsSame(emoji));
     return;
   }
 
@@ -311,6 +312,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: selfNames(me, users, await contactLookup) }, L);
+  if (sameWords(body, (await recentLookup).own.map((m) => m.content!))) refusals.push(L.partySameWords(body.trim()));
   const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
   if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
   if (parsed.flags.has("check")) {
