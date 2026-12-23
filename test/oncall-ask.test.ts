@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
-import { answerNote, ask, decide, openAsks, pollAsks, type Ask } from "../src/platforms/lark/oncall-ask.ts";
+import { answerNote, ask, askWords, decide, openAsks, pollAsks, recall, standing, type Ask } from "../src/platforms/lark/oncall-ask.ts";
 import { perform, type Act, type Panel } from "../src/platforms/lark/oncall-controls.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
@@ -95,4 +95,71 @@ test("a session that could not be woken is told again later", async () => {
   await pollAsks(desk, t + 61_000);
   expect(woken).toHaveLength(2);
   expect(stored(a.id).told).toBeTrue();
+});
+
+const DAY = 86_400_000, READ = "看一下测试库里的表结构", only = { readOnly: true };
+const view = (panel?: Panel, lang: "zh" | "en" | "ja" | "es" = "zh") => screen(desk.status(), lang, { icon: () => undefined, pane: () => undefined, names: new Map(), panel });
+const acts = (panel?: Panel) => view(panel).buttons.flatMap((b) => (b.target.kind === "act" ? [b.target.act] : []));
+
+test("the user can let a session look things up for a week; it is recorded, and only that session has it", async () => {
+  const t = Date.now(), a = await ask(desk, S, READ, t, undefined, only);
+  expect(sent[0]).toContain("会话说明这件事只读");
+  expect(sent[0]).toContain("📌");
+  react("Pin", "ou_other");
+  await pollAsks(desk, t);
+  expect(openAsks(desk)).toHaveLength(1);
+  react("Pin", ME);
+  await pollAsks(desk, t);
+  expect(stored(a.id)).toMatchObject({ state: "yes", via: "lark", always: true });
+  expect(woken[0]!.at(-1)).toContain("7 天内的只读操作也不用等");
+  const b = await ask(desk, S, "再看一下日志", t + DAY, undefined, only);
+  expect(b).toMatchObject({ state: "yes", via: "standing" });
+  expect(sent).toHaveLength(1);
+  expect(standing(desk, t + DAY)).toMatchObject([{ owner: S, count: 1, last: [{ text: "再看一下日志" }] }]);
+  await pollAsks(desk, t + DAY);
+  expect(woken).toHaveLength(1); // it has its answer already
+  // Not for what is not marked, what the host stopped, a request by somebody else, another session, or a message to send.
+  for (const [owner, to, about] of [[S, undefined, {}], [S, undefined, { ...only, blocked: true }], [S, undefined, { ...only, relayed: true }], ["claude-bbbb0002", undefined, only], [S, { chat: "oc_a", hash: "h" }, only]] as const)
+    expect((await ask(desk, owner, "别的 " + JSON.stringify([owner, to, about]), t + DAY, to, about)).state).toBe("open");
+  expect(sent).toHaveLength(6);
+  expect((await ask(desk, S, "一周以后", t + 7 * DAY + 1, undefined, only)).state).toBe("open");
+});
+
+test("the pin means nothing on other requests, and is unclear together with a no", async () => {
+  const a = await ask(desk, S, TEXT), b = await ask(desk, S, READ, Date.now(), undefined, { ...only, blocked: true }), c = await ask(desk, S, READ + " 2", Date.now(), undefined, { ...only, relayed: true });
+  for (const text of sent) expect(text).not.toContain("📌");
+  expect(sent[1]).toContain("权限检查拦下");
+  react("Pin", ME);
+  await pollAsks(desk);
+  for (const x of [a, b, c]) { expect(stored(x.id).state).toBe("open"); expect(decide(desk, x.id, "yes", "tab", undefined, Date.now(), true)).toBeFalse(); }
+  const d = await ask(desk, S, READ + " 3", Date.now(), undefined, only);
+  react("ThumbsDown", ME);
+  await pollAsks(desk);
+  expect(stored(a.id).state).toBe("no");
+  expect(stored(d.id).state).toBe("open");
+  expect(standing(desk)).toEqual([]);
+});
+
+test("on the tab: allow it after the question, see what was done, take it back", async () => {
+  await ask(desk, S, READ, Date.now(), undefined, only);
+  for (const lang of ["zh", "en", "ja", "es"] as const) { expect(view(undefined, lang).text).toContain(askWords[lang].readOnly); expect(view(undefined, lang).text).toContain("[" + askWords[lang].button + "]"); }
+  const press = acts().find((x) => x.do === "ask" && x.then.do === "answer" && x.then.always) as Extract<Act, { do: "ask" }>;
+  await expect(perform(desk, press.then, undefined)).rejects.toThrow("Expired");
+  const panel = await perform(desk, press, undefined);
+  expect(view(panel).text).toContain("7 天内的只读操作都不用再问？");
+  await perform(desk, press.then, panel);
+  await ask(desk, S, "查一下版本号", Date.now(), undefined, only);
+  expect(view().text).toContain("用了 1 次  [收回]");
+  expect(view().text).toContain("查一下版本号");
+  await perform(desk, acts().find((x) => x.do === "recall")!, undefined);
+  expect(view().text).not.toContain("[收回]");
+  expect((await ask(desk, S, "再查一下", Date.now(), undefined, only)).state).toBe("open");
+});
+
+test("another Lark login does not inherit it", async () => {
+  const a = await ask(desk, S, READ, Date.now(), undefined, only);
+  decide(desk, a.id, "yes", "lark", undefined, Date.now(), true);
+  desk.set("plan", { ...desk.plan(), owner: "ou_new" });
+  expect((await ask(desk, S, "再看", Date.now(), undefined, only)).state).toBe("open");
+  recall(desk, S);
 });

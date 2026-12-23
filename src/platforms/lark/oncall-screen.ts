@@ -12,6 +12,7 @@ import { fresh, LINES, ROWS, pausedChats, perform, shownItems, type Act, type By
 import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
+import { askWords, marks } from "./oncall-ask.ts";
 import { order, type Fact, type Rule } from "./know.ts";
 import { AREAS, areaName, clean, key, phrase, projectKey, type Duty, type Part } from "./duty.ts";
 import { clicks, exec, hit, jump, type Button, type Outcome, type Target } from "./oncall-jump.ts";
@@ -146,10 +147,15 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   if (s.asks.length > 0) lines.push("", w.asks);
   for (const a of s.asks) {
     const block = links.pane(a.owner);
-    lines.push("  " + time(a.at, lang) + "  " + safe(a.owner), ...whole(a.text));
-    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [w.noDo, act({ do: "answer", id: a.id, yes: false })], [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
+    lines.push("  " + time(a.at, lang) + "  " + safe(a.owner), ...whole(a.text), ...marks(a, lang).map((x) => "    " + x));
+    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [askWords[lang].button, a.offer ? act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true, always: true } }) : undefined], [w.noDo, act({ do: "answer", id: a.id, yes: false })], [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
   }
-  if (s.asks.length > 0) lines.push("");
+  if (s.reads.length > 0) lines.push("", askWords[lang].list);
+  for (const r of s.reads) {
+    put("  " + safe(r.owner) + "  " + askWords[lang].until(time(r.until, lang), r.count), [[askWords[lang].recall, act({ do: "recall", owner: r.owner })]]);
+    for (const x of r.last) lines.push("    " + time(x.at, lang) + "  " + safe(x.text).slice(0, 60) + (x.text.length > 60 ? "…" : ""));
+  }
+  if (s.asks.length > 0 || s.reads.length > 0) lines.push("");
   const v = s.coverage;
   // One line per reply: only the last thing that happened to it.
   const runs = new Set<string>();
@@ -173,7 +179,7 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   ]);
   if (panel?.kind === "ask") {
     const name = panel.name === "" ? w.everything : safe(panel.name);
-    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? w.askYes : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
+    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? (panel.then.always ? askWords[lang].confirm : w.askYes) : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
     if (panel.then.do === "answer") lines.push(...whole(panel.name));
     put("  ", [[w.yes, act(panel.then)], [w.no, act({ do: "close" })]]);
   } else if (panel?.kind === "know") {

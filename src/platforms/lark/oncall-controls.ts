@@ -2,7 +2,7 @@
 import type { Desk } from "./oncall.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
-import { decide } from "./oncall-ask.ts";
+import { decide, recall } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
 import { amend, facts, forget, judge, noted, projectNames, projects, sameProject, setReview, setRule, setTag, start, stop, type Fact, type Rule } from "./know.ts";
 import { areaName, key, projectKey, type Part } from "./duty.ts";
@@ -21,7 +21,9 @@ export type Act =
   /** Stop following it for good. The user stays in the group and the session stays open. */
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
   /** The user's answer to a session's request. */
-  | { do: "answer"; id: string; yes: boolean }
+  | { do: "answer"; id: string; yes: boolean; always?: boolean }
+  /** Read-only work of this session is asked about again. */
+  | { do: "recall"; owner: string }
   /** Learning who does what from the chats, and the user's word on what was learned. */
   | { do: "know"; what: "start" | "stop" | "forget" }
   | { do: "know"; what: "list"; by?: By }
@@ -123,10 +125,11 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "fact":
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
       return panel?.kind === "duty" && act.ok ? edit(act.id) : panel?.kind === "know" || panel?.kind === "duty" ? list() : panel;
+    case "recall": recall(desk, act.owner); return undefined;
     case "answer":
       // A yes needs the whole request on the screen first.
       if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
-      if (!decide(desk, act.id, act.yes ? "yes" : "no", "tab", undefined, now)) throw Error("Already answered");
+      if (!decide(desk, act.id, act.yes ? "yes" : "no", "tab", undefined, now, act.always)) throw Error("Already answered");
       return undefined;
     case "all":
     case "live":

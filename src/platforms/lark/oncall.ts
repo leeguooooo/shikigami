@@ -38,7 +38,7 @@ import { mark } from "./mark.ts";
 import { ANSWER_MS, Trials } from "./oncall-trial.ts";
 import { requestHits } from "./request.ts";
 import { TRUSTED, trusts, type Trusted } from "./trust.ts";
-import { openAsks, pollAsks } from "./oncall-ask.ts";
+import { openAsks, pollAsks, standing } from "./oncall-ask.ts";
 import { background, careOf, knowStatus, larkReader, learn, reviewed } from "./know.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
@@ -273,7 +273,8 @@ export class Desk {
       except: Object.entries(this.trust().except ?? {}).map(([id, x]) => ({ id, name: x.name })),
       review: reviewed(this),
       know: this.app === "lark" ? knowStatus(this) : null,
-      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text })),
+      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text, readOnly: a.readOnly, blocked: a.blocked, offer: a.offer })),
+      reads: this.plan() ? standing(this) : [],
       writing: rooms.filter((r) => r.run && r.status === "drafting").map((r) => r.run!),
       scope: p?.allSince
         ? "all"
