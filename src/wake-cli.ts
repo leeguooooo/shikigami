@@ -190,6 +190,13 @@ export function pause(interval: number, took: number, errors: readonly string[])
 }
 
 const QUIET_MS = 10 * 60_000;
+const LIVELY_MS = 3 * 60_000;
+const LIVELY_S = 2;
+/** Seconds to the next round when nobody set --interval: short while people are talking, longer once it is quiet. */
+export function pace(standard: number, sinceDelivery: number): number {
+  return sinceDelivery < LIVELY_MS ? Math.min(LIVELY_S, standard) : sinceDelivery > QUIET_MS ? standard * 2 : standard;
+}
+
 const FULL_MS = 20_000;
 /** One delivery at a time per receiver, so its messages keep their order; receivers do not wait for each other. */
 export function inOrder<T>(deliver: (owner: string, text: string) => Promise<T>): (owner: string, text: string) => Promise<T> {
@@ -579,7 +586,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         if (once || stopping) break;
         if (Date.now() - lastActive > IDLE_EXIT_MS) { stamp("nothing to watch for 30 min; exiting (shikigami " + P.id + " send/watch starts it again)"); break; }
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, pause(interval === cli.interval && Date.now() - heard > QUIET_MS ? interval * 2 : interval, Date.now() - began, errors));
+          const timer = setTimeout(resolve, pause(interval === cli.interval ? pace(interval, Date.now() - heard) : interval, Date.now() - began, errors));
           wake = () => { clearTimeout(timer); resolve(); };
         });
         wake = null;

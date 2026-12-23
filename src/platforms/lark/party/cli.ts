@@ -14,7 +14,7 @@ import { pollerLogPath, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
-  ASK_PENDING, LOOP_LIMIT, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
+  ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
 
@@ -62,7 +62,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], react: [], read: ["limit"], resume: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask"], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -111,6 +111,16 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       if (typed.trim() !== name && typed.trim() !== chat) { console.error(L.partyTrustMismatch); process.exitCode = 4; return; }
       setTrusted(chat, true, env);
       console.log(L.partyTrustOn(chat, m.owner));
+      return;
+    }
+    if (action === "limit") {
+      const n = rest[2] === "default" ? null : Number(rest[2]);
+      if (rest.length !== 3 || (n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_LIMIT))) throw new Error(L.partyBadLimit(MAX_LIMIT));
+      const m = party(readState(env)).members.find((x) => x.chat === chat);
+      if (m === undefined) { console.error(L.partyNotMember(chat)); process.exitCode = 1; return; }
+      if (!hourlyGuard(m)) { console.error(L.partyLimitHourly); process.exitCode = 1; return; }
+      setLimit(chat, n, env);
+      console.log(L.partyLimitSet(chat, n ?? LOOP_LIMIT));
       return;
     }
     if (action === "resume") {
@@ -258,6 +268,10 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const words = rest.slice(2);
   const body = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\n+$/, "") : words.join(" ");
   if (body.trim() === "") throw new Error(L.usage);
+  // Everything the checks need, asked at once: one after the other took seconds on every send.
+  const recentLookup = recentOwn(run, chat, me);
+  const contactLookup = contactNames(run, me);
+  recentLookup.catch(() => {}); // reported below, where a failed lookup stops the send
   const users = await groupUsers(run, chat, L);
   const converted = withMentions(body, users);
   if (!converted.ok) throw new Error(L.partyAmbiguous(converted.name, converted.candidates.map((u) => u.name + " " + u.id).join(", ")));
@@ -267,7 +281,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   let slop: string[] | null = null;
   try {
     checkProfile(env);
-    const recent = await recentOwn(run, chat, me);
+    const recent = await recentLookup;
     if (replyTo && recent.some(m => m.reply_to === replyTo && m.content?.trim() === body.trim())) {
       console.error("shikigami lark: already replied with this text");
       process.exitCode = 4;
@@ -282,13 +296,16 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     process.exitCode = 4;
     return;
   }
-  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: await selfNames(run, me, users) }, L);
+  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: selfNames(me, users, await contactLookup) }, L);
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
   const snap=readState(env),ctrl=control(snap);
   if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
-  if(replyTo&&!reserveReply(env,chat,me,replyTo))throw Error("Another owner has already claimed this reply");
+  let by = "";
+  if (replyTo !== undefined) { try { by = core.resolveOwner(undefined); } catch { /* not in a session: one reply per message */ } }
+  if(replyTo&&!reserveReply(env,chat,me,replyTo,by))throw Error(L.partyClaimed(replyTo));
+  const member = party(readState(env)).members.find((m) => m.chat === chat);
   const budget = beginSend(chat, env);
-  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, LOOP_LIMIT, chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
+  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, sendLimit(member), chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
     ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
@@ -324,7 +341,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const viaExt = ext !== null;
   if (result.ok && (MESSAGE_ID_RE.test(id) || viaExt)) {
     if(viaExt)updateState(env,state=>{const c=control(state);if(c)c.out[chat]={at:Date.now(),hash:digest(converted.text)}});
-    if(replyTo)settleReply(env,replyTo,false);
+    if(replyTo)settleReply(env,replyTo,false,by);
     endSend(chat, { id }, env);
     // In a trusted group nothing stops a commitment: keep it so the user can see what was promised for them.
     if (trusted && !approvedReply && commitmentHits(body).length > 0) recordPromise({ chat, id, at: Date.now(), text: body }, env);
@@ -332,6 +349,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if (approvedReply) updateState(env, (state) => { const p = party(state); p.approved = p.approved.filter((x) => x !== replyTo); });
     console.log(ext !== null ? L.partySentExt(id, ext)
       : L.partySent(id, converted.mentioned.map((u) => u.name).join(", ")));
+    if (!trusted) console.log(L.partyLoopLeft(sendCount(party(readState(env)), member!), sendLimit(member), hourlyGuard(member)));
     if (parsed.flags.has("ask")) {
       const owner = party(readState(env)).members.find((m) => m.chat === chat)?.owner;
       if (owner !== undefined) {
@@ -448,10 +466,15 @@ export function sendRefusals(body: string, o: { ask: boolean; approved: boolean;
   return refusals;
 }
 
-/** The user's own names, for the third-person check: their name in this group, plus their contact names when the
- * lookup works (a failed lookup only narrows the check, it never blocks a send). */
-async function selfNames(run: LarkRun, me: string, users: ReadonlyArray<GroupUser>): Promise<string[]> {
-  const names = users.filter((u) => u.id === me).map((u) => u.name);
+/** The user's own names, for the third-person check: their name in this group, plus their contact names. */
+function selfNames(me: string, users: ReadonlyArray<GroupUser>, contact: string[]): string[] {
+  const names = [...users.filter((u) => u.id === me).map((u) => u.name), ...contact];
+  return [...new Set(names.map((n) => n.trim()).filter((n) => n !== ""))];
+}
+
+/** A failed lookup only narrows the check, it never blocks a send. */
+async function contactNames(run: LarkRun, me: string): Promise<string[]> {
+  const names: string[] = [];
   try {
     const r = parseLarkJson(await run(["contact", "+get-user", "--as", "user", "--format", "json"]));
     const u = r.ok ? (r.data.user as Record<string, unknown> | undefined) : undefined;
@@ -462,7 +485,7 @@ async function selfNames(run: LarkRun, me: string, users: ReadonlyArray<GroupUse
       if (/^[A-Za-z][A-Za-z0-9._-]{2,}$/.test(local)) names.push(local);
     }
   } catch { /* group name only */ }
-  return [...new Set(names.map((n) => n.trim()).filter((n) => n !== ""))];
+  return names;
 }
 
 function endSendRecordMine(id: string, chat: string, env: NodeJS.ProcessEnv): void {
@@ -537,7 +560,7 @@ export function memberLine(m: PartyMember, sends: number, L: PartyMessages, prom
   return [m.chat, m.title ?? "", "→ " + m.owner, m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
     m.bots !== undefined ? L.partyBotsTag(m.bots) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
     m.trusted !== undefined ? L.partyTrustedTag + (promises > 0 ? "  " + L.partyPromisesTag(promises) : "")
-      : sends >= LOOP_LIMIT ? L.partyLoopPaused(LOOP_LIMIT, hourlyGuard(m)) : L.partyLoop(sends, LOOP_LIMIT)].filter((s) => s !== "").join("  ");
+      : sends >= sendLimit(m) ? L.partyLoopPaused(sendLimit(m), hourlyGuard(m)) : L.partyLoop(sends, sendLimit(m))].filter((s) => s !== "").join("  ");
 }
 
 /** After party new/join: keep a --keep membership's poller alive across logins, flag duplicate watches. */

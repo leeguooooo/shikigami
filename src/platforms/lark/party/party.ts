@@ -13,6 +13,8 @@ import { each, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
+/** The most a group's own hourly limit can be: two agents answering each other still stop. */
+export const MAX_LIMIT = 60;
 /** Every party group's name starts with this, so people see what the group is. */
 export const PARTY_MARK = "【Agent Party】";
 export const partyGroupName = (title: string) => (title.startsWith(PARTY_MARK) ? title : PARTY_MARK + title).slice(0, 60);
@@ -47,6 +49,22 @@ export interface PartyMember {
   /** Messages from bots and apps that still wake (`--bots`: any; `--from-app`: these app ids). Unset: people only. */
   bots?: "all" | string[];
   allowPeer?: string;
+  /** Sends an hour the user allows in this group (`party limit`). Unset: LOOP_LIMIT. */
+  limit?: number;
+}
+
+/** How many sends the loop guard allows: a group's own number applies where sends are counted by the hour. */
+export const sendLimit = (member: PartyMember | undefined): number => hourlyGuard(member) ? member?.limit ?? LOOP_LIMIT : LOOP_LIMIT;
+
+/** Set or clear (null) a group's own hourly limit. Null when this machine has not joined it. */
+export function setLimit(chat: string, limit: number | null, env: NodeJS.ProcessEnv): PartyMember | null {
+  return updateState(env, (state) => {
+    const m = party(state).members.find((x) => x.chat === chat);
+    if (m === undefined) return null;
+    if (limit === null) delete m.limit;
+    else m.limit = limit;
+    return m;
+  });
 }
 
 export interface PartyState {
@@ -483,6 +501,8 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
       ...(input.title !== undefined ? { title: input.title } : old?.title !== undefined ? { title: old.title } : {}),
       ...(input.keep === true ? { keep: true } : {}), ...(input.mentionOnly === true ? { mentionOnly: true } : {}), ...(input.all === true ? { all: true } : {}),
       ...(input.bots !== undefined ? { bots: input.bots } : {}),
+      // The limit is the user's setting for the group, whichever session answers there.
+      ...(old?.limit !== undefined ? { limit: old.limit } : {}),
       // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     p.members = [...p.members.filter((m) => m !== old), member];
@@ -539,7 +559,7 @@ export function beginSend(chat: string, env: NodeJS.ProcessEnv, now = Date.now()
     if (hourlyGuard(member)) {
       const recent = (p.times[chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS);
       p.times[chat] = recent;
-      if (recent.length >= LOOP_LIMIT) return { ok: false as const, count: recent.length, hourly: true, resumes: Math.min(...recent) + ALL_WINDOW_MS };
+      if (recent.length >= sendLimit(member)) return { ok: false as const, count: recent.length, hourly: true, resumes: Math.min(...recent) + ALL_WINDOW_MS };
       p.times[chat] = [...recent, now];
       p.sends[chat] = recent.length + 1;
       p.pending[chat] = now;

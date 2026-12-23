@@ -191,10 +191,13 @@ export function reserveReply(
   chat: string,
   me: string,
   parent: string,
+  /** The session that wants to reply. It may add to its own answer (#36). */
+  by = "",
 ) {
   return updateState(env, (s) => {
     const k = "answered:" + parent;
-    if (held(s, chat, me) || s.handled.includes(k) || s.inflight.includes(k))
+    const own = by !== "" && s.handled.includes(k + "@" + by);
+    if (held(s, chat, me) || (s.handled.includes(k) && !own) || s.inflight.includes(k))
       return false;
     s.inflight.push(k);
     return true;
@@ -204,10 +207,12 @@ export function settleReply(
   env: NodeJS.ProcessEnv,
   parent: string,
   rejected: boolean,
+  by = "",
 ) {
   updateState(env, (s) => {
     const key = "answered:" + parent;
     s.inflight = s.inflight.filter((x) => x !== key);
-    if (!rejected) s.handled.push(key);
+    if (rejected) return;
+    for (const k of by === "" ? [key] : [key, key + "@" + by]) if (!s.handled.includes(k)) s.handled.push(k);
   });
 }

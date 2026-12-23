@@ -29,7 +29,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - **Anyone in the group can wake your agent**, and it answers as you. Keep the group private and to the
   people on the issue. The wake quotes their text as data, says how to read earlier messages if it
   needs them, and tells the agent to stay silent if the question is answered or not its to answer.
-- **One wake per round.** Everything for you that one poll (every 5 to 10 s) finds in a group goes out as a single
+- **One wake per round.** Everything for you that one poll (every few seconds) finds in a group goes out as a single
   wake, each message with its sender and `om_…` id, oldest first; nothing is filtered or held back for a
   later round. Every wake re-reads the agent's whole context, so a burst of five lines costs one wake, not
   five. The note stays under the 4 KiB inline limit: if a burst is longer, the newest messages are quoted
@@ -42,7 +42,8 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   so a leading `@` is never read as a file by lark-cli.
 - **Loop guard, local.** Your agent may send 10 messages to a group in a row. A message you type in Lark
   yourself resets it, or `party resume`. A group joined with `--keep` or `--all` counts 10 per rolling hour
-  instead (see below), and a trusted group has no limit (`party trust`). The count is taken before lark-cli runs and the send is marked
+  instead (see below), and a trusted group has no limit (`party trust`). `party limit <oc_chat> <1-60>` sets
+  another hourly number for such a group (`default` goes back to 10), and each send prints how many are used. The count is taken before lark-cli runs and the send is marked
   in flight, so the poller never mistakes your agent's fresh message for you typing. A send that timed
   out stays counted and is never retried.
 - **How-to.** `party new` writes the steps to join (install ocs and lark-cli, log in, join) into the group
@@ -60,7 +61,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   and it is never resent.
 - **Notices get a reaction, not a reply.** When a message only informs, reminds or states a schedule, the wake tells the agent to run `party react <oc_chat> <om_id> [emoji_type]` (default `OK`) and send no text. Work it brings for the user is reported in the agent's session, not in the group. It is refused on your own messages: a reaction there answers an `--ask`, which only you do.
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
-- **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
+- **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text, each with the line and the sentence; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - After the announcement is written, a notice is sent to the group and pinned.
 - A membership ends after 7 days without a wake or a send, or with `party leave`. `--keep` stays until `party leave`; `--mention-only` wakes on an @-mention only, not on replies to your messages. `join` never writes to the group (no rename, announcement or notice), so it is safe in a team chat you did not create. A plain rejoin by the same session preserves settings and the read position. Topic-thread replies
   are not covered.
@@ -137,7 +138,7 @@ context has grown 100k tokens past that start, not at a fixed size. When the sta
 
 ### Reply checks
 
-Before drafting, read stop-slop-zh and your private chat-style.md if configured. Before delivery, the CLI checks that the optional profile is readable and nonempty. It never passes the profile to the detector. The host must verify that the authoring agent read it. The CLI looks at the latest 50 group messages, keeps up to ten of your own text or post messages, and refuses an identical reply to the same parent. This is a snapshot, not a lock across concurrent writers.
+Before drafting, read stop-slop-zh and your private chat-style.md if configured. Before delivery, the CLI checks that the optional profile is readable and nonempty. It never passes the profile to the detector. The host must verify that the authoring agent read it. The CLI looks at the latest 50 group messages, keeps up to ten of your own text or post messages, and refuses an identical reply to the same parent. The session that answered a message may reply to it again with something new; another session may not. This is a snapshot, not a lock across concurrent writers.
 
 Chinese drafts require stop-slop 1.12.0 or newer on PATH. The CLI passes prior text via stdin to `detect --chat --history -` and removes its private draft file after checking. A failed lookup or missing compatible checker stops delivery. The same checks apply before the external fallback. Use `--ask` for a decision, not to skip writing checks.
 
