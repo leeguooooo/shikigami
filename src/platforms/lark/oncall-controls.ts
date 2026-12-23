@@ -4,7 +4,7 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
-import { forget, judge, start, stop, sure, type Fact } from "./know.ts";
+import { forget, judge, setReview, start, stop, sure, type Fact } from "./know.ts";
 
 const PANEL_MS = 2 * 60_000;
 const ROWS = 8;
@@ -22,6 +22,8 @@ export type Act =
   /** Learning who does what from the chats, and the user's word on what was learned. */
   | { do: "know"; what: "start" | "stop" | "list" | "forget" }
   | { do: "fact"; id: string; ok: boolean }
+  /** Messages of the chat's session wait for the user's yes. */
+  | { do: "review"; chat: string; on: boolean }
   /** Whether what a person asks for may be done without asking the user first. */
   | { do: "trust" | "distrust"; id: string; name: string }
   | { do: "pick"; scope: "person" | "group"; trust?: boolean }
@@ -73,6 +75,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined) throw Error("Expired");
       if (act.what === "start") start(desk); else forget(desk);
       return undefined;
+    case "review": setReview(desk, act.chat, act.on); return undefined;
     case "fact":
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
       return panel?.kind === "know" ? { ...panel, items: panel.items.filter((f) => f.id !== act.id), at: now } : panel;

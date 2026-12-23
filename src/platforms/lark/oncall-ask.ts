@@ -8,6 +8,7 @@ import type { Locale } from "./oncall-view.ts";
 import { selfCommand } from "../../idle.ts";
 import { dmWake } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
+import { textHash } from "./sent-log.ts";
 
 export type Ask = {
   id: string;
@@ -18,6 +19,8 @@ export type Ask = {
   /** The message in Lark; absent when it could not be sent and only the tab shows the request. */
   message?: string;
   state: "open" | "yes" | "no" | "words" | "expired";
+  /** A chat message that waits for the user's yes: it covers this text in this chat, once. */
+  message_for?: { chat: string; hash: string; used?: boolean };
   /** What the user wrote instead of a plain yes or no. */
   words?: string;
   via?: "lark" | "tab";
@@ -35,21 +38,21 @@ const save = (desk: Desk, a: Ask) => desk.set("ask:" + a.id, a);
 export const openAsks = (desk: Desk): Ask[] => all(desk).filter((a) => a.state === "open");
 
 const words = {
-  zh: { title: (o: string) => "🙋 等你决定（" + o + "）", how: "👍 同意，👎 不同意，也可以直接回复这条消息。只对这一件事有效。", told: "有会话在等你决定" },
-  en: { title: (o: string) => "🙋 Waiting for you (" + o + ")", how: "👍 yes, 👎 no, or reply to this message. It holds for this one request.", told: "A session is waiting for your decision" },
-  ja: { title: (o: string) => "🙋 判断待ち（" + o + "）", how: "👍 承認、👎 却下。このメッセージへの返信でも構いません。この件だけに有効です。", told: "セッションが判断を待っています" },
-  es: { title: (o: string) => "🙋 Esperan tu decisión (" + o + ")", how: "👍 sí, 👎 no, o responde a este mensaje. Vale solo para esta petición.", told: "Una sesión espera tu decisión" },
+  zh: { title: (o: string) => "🙋 等你决定（" + o + "）", how: "👍 同意，👎 不同意，也可以直接回复这条消息。只对这一件事有效。", told: "有会话在等你决定", message: (t: string) => "要发到「" + t + "」：" },
+  en: { title: (o: string) => "🙋 Waiting for you (" + o + ")", how: "👍 yes, 👎 no, or reply to this message. It holds for this one request.", told: "A session is waiting for your decision", message: (t: string) => "To send in " + t + ":" },
+  ja: { title: (o: string) => "🙋 判断待ち（" + o + "）", how: "👍 承認、👎 却下。このメッセージへの返信でも構いません。この件だけに有効です。", told: "セッションが判断を待っています", message: (t: string) => "「" + t + "」に送る内容:" },
+  es: { title: (o: string) => "🙋 Esperan tu decisión (" + o + ")", how: "👍 sí, 👎 no, o responde a este mensaje. Vale solo para esta petición.", told: "Una sesión espera tu decisión", message: (t: string) => "Para enviar en " + t + ":" },
 } satisfies Record<Locale, unknown>;
 const lang = (desk: Desk): Locale => { const l = desk.get<Locale>("locale"); return l && l in words ? l : "en"; };
 
 /** Put a request to the user. The same open request of the same session is not sent twice. */
-export async function ask(desk: Desk, owner: string, text: string, at = Date.now()): Promise<Ask> {
+export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"]): Promise<Ask> {
   const body = text.trim();
-  if (body === "" || body.length > MAX_ASK) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
+  if (body === "" || body.length > (to ? 4 * MAX_ASK : MAX_ASK)) throw Error("ask <what you want to do, its effect and how to undo it, at most " + MAX_ASK + " characters> [<session>]");
   if (!desk.plan()) throw Error("On-call is not set up: ask the user in this session");
   const same = openAsks(desk).find((a) => a.owner === owner && a.text === body);
   if (same) return same;
-  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open" }, w = words[lang(desk)];
+  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}) }, w = words[lang(desk)];
   save(desk, a); // on the tab from here on, also when Lark is out of reach
   try {
     const me = desk.plan().owner;
@@ -64,6 +67,15 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   // A message to oneself makes no sound.
   if (process.platform === "darwin") void desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", body.replace(/\s+/g, " ").slice(0, 180), w.told);
   return a;
+}
+
+const HOLD_MS = 86_400_000;
+/** May this message go out? "go" once after the user's yes to exactly this text; otherwise it is put to the user. */
+export async function hold(desk: Desk, owner: string, m: { chat: string; title: string; text: string }, at = Date.now()): Promise<"go" | Ask> {
+  const hash = textHash(m.text);
+  const yes = all(desk).find((a) => a.state === "yes" && a.message_for?.chat === m.chat && a.message_for.hash === hash && !a.message_for.used && at - (a.decided ?? 0) < HOLD_MS);
+  if (yes) { save(desk, { ...yes, message_for: { ...yes.message_for!, used: true } }); return "go"; }
+  return ask(desk, owner, words[lang(desk)].message(m.title) + "\n\n" + m.text, at, { chat: m.chat, hash });
 }
 
 /** The first answer counts. */
@@ -81,9 +93,9 @@ export function answerNote(a: Ask, zh: boolean): string {
   const quoted = a.text.split("\n").map((l) => "> " + l).join("\n");
   const said = (a.words ?? "").split("\n").map((l) => "> " + l).join("\n");
   const check = self() + " lark oncall asked " + a.id;
-  if (zh) return "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? "用户同意了。" : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
+  if (zh) return "式神：你用 oncall ask 请用户决定的事（" + a.id + "），" + (a.state === "yes" ? (a.message_for ? "用户同意发这条。一字不改，把刚才那条 party send 原样再运行一次。" : "用户同意了。") : a.state === "no" ? "用户不同意，不要做。" : a.state === "words" ? "用户回了话，按这句话做，没说同意就别做：\n" + said + "\n" : "三天没有答复，已失效，不要做。")
     + "核对：" + check + "\n只对下面这一件事有效。做法变了就重新请示。宿主的权限检查如果仍然不让做，就停下来，请用户到这个会话里处理，不要绕过。\n" + quoted;
-  return "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? "the user agreed." : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
+  return "Shikigami: about your request " + a.id + " (oncall ask), " + (a.state === "yes" ? (a.message_for ? "the user agreed to this message. Run the same party send again, without changing a word." : "the user agreed.") : a.state === "no" ? "the user said no. Do not do it." : a.state === "words" ? "the user wrote this. Do as it says; without a clear yes, do not go ahead:\n" + said + "\n" : "there was no answer in three days. It has lapsed: do not do it.")
     + " Check: " + check + "\nIt holds for exactly the request below. If the plan changes, ask again. If the host's permission check still refuses, stop and have the user deal with it in this session. Do not go around it.\n" + quoted;
 }
 

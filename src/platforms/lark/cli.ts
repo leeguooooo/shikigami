@@ -1,5 +1,7 @@
 import {refresh} from "./refresh.ts";
 import {oncall} from "./oncall-cli.ts";
+import { Desk, receiverRunning } from "./oncall.ts";
+import { hold } from "./oncall-ask.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook (docs/lark.md).
@@ -34,7 +36,7 @@ export { codeStamp, legacyContent };
 /** Two misses in a row hand a group to on call; a health record counts for 90 s (routing.ts). */
 const HEALTH_MS = 20_000;
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app", "need"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -125,7 +127,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], style: ["days", "limit", "direct"],
-    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots", "from-app"],
+    party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "need", "ask", "check", "long", "keep", "mention-only", "all", "bots", "from-app"],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
@@ -140,6 +142,11 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
     return;
   }
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
+    hold: async (m) => {
+      if (!receiverRunning()) throw new Error(partyMessages(lang).partyHoldOff);
+      const desk = new Desk(), got = await hold(desk, W.resolveOwner(undefined, L, env), m);
+      return got === "go" ? { go: true } : { go: false, id: got.id };
+    },
     resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
     selfUser: async (run) => (await selfIds(run)).user,
     followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env, "user", true),

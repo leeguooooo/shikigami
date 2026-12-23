@@ -61,6 +61,8 @@ You can say how a chat should be answered, for example "only banter, joke back".
 
 **Answer for real** ends it, after you confirm. The same chats stay covered, from that moment on. `shikigami lark oncall trial` (or `wechat`) prints the comparison for an agent, `trial on` and `trial off` switch.
 
+On a group that a session follows, **Show me first** makes every message of that session wait for your yes ([details](party.md)).
+
 Two more buttons beside a chat take you there:
 
 - **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, it opens again with its conversation.
