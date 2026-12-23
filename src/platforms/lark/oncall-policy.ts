@@ -4,7 +4,37 @@ export type Scope = "person" | "group" | "all";
 export type Intent =
   | { action: "start" | "stop"; scope: Scope; name: string }
   | { action: "status"; page?: number; menu?: boolean }
+  | ({ action: "follow" } & Follow)
   | { action: "help" };
+/** What the user sends themselves about follow-ups. `rest` starts with the person, `group` was named before the verb. */
+export type Follow =
+  | { op: "add"; when: string; rest: string; group?: string; wechat?: true }
+  | { op: "list" }
+  | { op: "cancel"; id: string }
+  | { op: "move"; id: string; when: string };
+
+const COVER = /^(?:请|帮我|替我)?(?:接管|盯着|值守|停止|我来|我回来|交还|take over|cover |take back|対応|解除|cubrir|retomar)/i;
+const ASK = /问(?:问|(?:一?下|一?声))?(?![题卷号])|催(?:催|一?下)?|跟进(?:一?下)?|\b(?:ask|follow up with|check with)\b/i;
+const TIMELY = /[\d零一二两三四五六七八九十半]\s*(?:点|时|分|号|日|月|周|天|个?半?小时|:|am\b|pm\b)|[今明后每]|周|星期|工作日|[早晚]|[上中下]午|\b(?:today|tonight|tomorrow|noon|every|daily|weekdays?|in|at|on|next|mon|tue|wed|thu|fri|sat|sun)/i;
+/** "明早九点问下小林好了没", "tomorrow 9am ask Karl if it is done", and the words that change one. Null: about something else. */
+export function follow(line: string): Follow | null {
+  const s = line.trim().replace(/^(?:式神|shikigami)[，,:： ]*/i, "").trim();
+  if (/^(?:跟进|跟进列表|有哪些跟进|查看跟进|follow-?ups?)[?？。]?$/i.test(s)) return { op: "list" };
+  let m = /^(?:取消跟进|跟进取消|cancel follow-?up)\s*(\S.*?)[。.!！]*$/i.exec(s);
+  if (m) return { op: "cancel", id: m[1]! };
+  if ((m = /^(?:把)?跟进\s*(\S+?)\s*(?:改到|改成|挪到)\s*(.+?)[。]*$/.exec(s) ?? /^move follow-?up (\S+) to (.+?)$/i.exec(s))) return { op: "move", id: m[1]!, when: m[2]! };
+  const at = COVER.test(s) ? null : ASK.exec(s);
+  if (!at) return null;
+  let head = s.slice(0, at.index), group: string | undefined;
+  if (head.trim() !== "" && !TIMELY.test(head)) return null;
+  const wechat = /(?:在|用|到)?微信(?:上|里)?|\b(?:on|in) wechat\b/i.exec(head);
+  if (wechat) head = head.replace(wechat[0], " ");
+  const room = /(?:在|到|去)\s*(?:群\s*)?[「“"]([^」”"]+)[」”"]\s*群?(?:里面?|内|中)?[\s，,]*$|(?:在|到|去)\s*([^在到去，,]+?群)(?:里面?|内|中)?[\s，,]*$|\bin (?:the )?group "?([^"]+?)"?[\s,]*$/i.exec(head);
+  if (room) { head = head.slice(0, room.index); group = room[1] ?? room[2] ?? room[3]; }
+  const filler = /^[\s，,]*(?:请|帮我|替我|麻烦你?|记得|please)[\s，,]*|[\s，,]*(?:请|帮我|替我|麻烦你?|记得|你|去|再|的时候|please|remember to)[\s，,]*$/i;
+  for (let before = ""; before !== head;) { before = head; head = head.replace(filler, ""); }
+  return { op: "add", when: head.trim(), rest: s.slice(at.index + at[0].length).trim(), ...(group ? { group } : {}), ...(wechat ? { wechat: true } : {}) };
+}
 
 export function intent(input: string): Intent {
   const line = input
@@ -26,6 +56,8 @@ export function intent(input: string): Intent {
     )
   )
     return { action: "status" };
+  const asked = follow(line);
+  if (asked) return { action: "follow", ...asked };
   // Questions must never expand coverage.
   if (/[?？]$/.test(line) && line.length > 1)
     return { action: "status", menu: true };

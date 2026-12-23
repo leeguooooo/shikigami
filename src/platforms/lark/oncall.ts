@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { NotSent, OncallApi, type DeskApi } from "./oncall-api.ts";
 import {
   draftState,
+  follow,
   intent,
   transition,
   permitted,
@@ -38,7 +39,8 @@ import { mark } from "./mark.ts";
 import { ANSWER_MS, Trials } from "./oncall-trial.ts";
 import { requestHits } from "./request.ts";
 import { TRUSTED, trusts, type Trusted } from "./trust.ts";
-import { openAsks, pollAsks } from "./oncall-ask.ts";
+import { openAsks, pollAsks, standing } from "./oncall-ask.ts";
+import { byMessage, followList, followups } from "./followup.ts";
 import { background, careOf, knowStatus, larkReader, learn, reviewed } from "./know.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
@@ -99,6 +101,8 @@ export function stopRun(run: string, call: (...args: string[]) => any = ocs) {
 }
 export const home = () =>
   join(process.env.SHIKIGAMI_HOME || join(homedir(), ".shikigami"), "oncall");
+/** "式神明早九点问下…", written without a space. Without a time it is a note about something else. */
+const followsOn = (line: string): boolean => { const f = /^式神/.test(line) ? follow(line) : null; return f !== null && (f.op !== "add" || f.when !== ""); };
 const report = (error: unknown) =>
   error instanceof Error ? error.message.slice(0, 100) : "check service";
 /** Whether a receiver holds the service lock. `ps` cannot tell: on a busy Mac it may leave out a live process's arguments. */
@@ -273,7 +277,9 @@ export class Desk {
       except: Object.entries(this.trust().except ?? {}).map(([id, x]) => ({ id, name: x.name })),
       review: reviewed(this),
       know: this.app === "lark" ? knowStatus(this) : null,
-      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text })),
+      followups: followList(this),
+      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text, readOnly: a.readOnly, blocked: a.blocked, offer: a.offer })),
+      reads: this.plan() ? standing(this) : [],
       writing: rooms.filter((r) => r.run && r.status === "drafting").map((r) => r.run!),
       scope: p?.allSince
         ? "all"
@@ -383,6 +389,7 @@ export class Desk {
     const request = intent(line);
     if (request.action === "status" || request.action === "help")
       return this.status();
+    if (request.action === "follow") throw Error("Use oncall followup");
     const t =
       request.scope === "all"
         ? undefined
@@ -569,9 +576,9 @@ export class Desk {
           !x.deleted &&
           x.msg_type === "text" &&
           x.content &&
-          /^(?:(?:式神|shikigami)(?:$|[ ,，:：?？])|式神(?:现在|目前|接管状态|状态|菜单|帮助|怎么))/i.test(
+          (/^(?:(?:式神|shikigami)(?:$|[ ,，:：?？])|式神(?:现在|目前|接管状态|状态|菜单|帮助|怎么))/i.test(
             x.content.trim(),
-          ),
+          ) || followsOn(x.content.trim())),
       );
     this.set("lastSelf", me[0].message_id);
     if (!m?.content) return pollMenu(this);
@@ -584,7 +591,8 @@ export class Desk {
     try {
       const request = intent(m.content);
       this.set("locale", lang);
-      if (request.action === "help") text = c.help;
+      if (request.action === "follow") text = await byMessage(this, request, lang);
+      else if (request.action === "help") text = c.help;
       else {
         const before = this.rooms().sort((a, b) => b.at - a.at);
         const status = await this.command(m.content);
@@ -1294,6 +1302,10 @@ export class Desk {
     void (async () => {
       const reader = larkReader(this);
       while (!this.stopping) { try { await learn(this, reader); } catch { await Bun.sleep(60_000); } await Bun.sleep(5000); }
+    })();
+    // Its own round too: reading WeChat takes long, and nobody's answer waits for it.
+    void (async () => {
+      while (!this.stopping) { for (const desk of [this, ...this.others]) await followups(this, desk).catch(() => {}); await Bun.sleep(5000); }
     })();
     let errors = 0;
     while (!this.stopping) {

@@ -120,7 +120,7 @@ shikigami lark oncall know tag <name> '<tag>' [off]
 
 ## Decisions that sessions need from you
 
-A session that needs your decision, for example before a production release, can put it to you instead of waiting in its own tab:
+Sessions look things up, run tests and change code on their own branch without asking. For a production release, deleting data, money, access or secrets, or when the permission check of its host (such as Claude Code) stopped it, a session can put the request to you instead of waiting in its own tab. It is told to put what belongs together into one request:
 
 ```sh
 shikigami lark oncall ask 'Release v1.2 to production. Restarts for 10 s. Undo: switch back to v1.1.'
@@ -131,8 +131,38 @@ The request goes to your own Lark chat and appears at the top of the on-call tab
 - An answer holds for exactly that request. If the plan changes, the session has to ask again. After three days without an answer the request lapses.
 - A session that coordinates others can ask for one of them: add its address after the text. The answer goes to that session.
 - `shikigami lark oncall asked <id>` shows the recorded answer, so a session need not take another agent's word for it.
-- It does not replace your agent's permission checks. If the host still refuses, the session stops and you deal with it there.
+- **No more questions about read-only work.** A request that the session marks with `--read-only` has one more answer: 📌 in Lark, or **Stop asking for this session's read-only work** on the tab. It agrees to this request, and for 7 days further read-only requests of that session are agreed to at once, without a message in Lark. The tab shows how often it was used and the latest ones. **Take back** ends it. Another session does not inherit it, and it does not cover requests that another session makes for this one.
+- Read-only means no writing, deleting, messages, releases, spending or values of secrets. The session says so itself and Shikigami cannot check it, so allow it only for a session you trust with that. Everything else is asked one by one as before.
+- It does not replace your agent's permission checks. With `--blocked` a session says that such a check stopped it, so that you see why it asks. These requests always come to you. If the host still refuses after your yes, the session stops and you approve it or say so there.
 - Only your own account's reaction or reply counts. A program that can already use your Lark login on this Mac could fake one, so this is no protection against a hostile agent.
+
+## Follow-ups: ask somebody later
+
+Tell any session "ask Karl tomorrow at nine if it is done". It notes the follow-up with one command and tells you the person and the time it understood. In Lark you can send yourself the same:
+
+| Send yourself | What it does |
+| --- | --- |
+| `Shikigami tomorrow 9am ask Karl if it is done` | Notes a follow-up |
+| `Shikigami every weekday at 9:30 until Jan 15 ask Karl if the report is out` | Repeats it |
+| `Shikigami follow-ups` | Lists them with their numbers |
+| `Shikigami move follow-up 3 to tomorrow 2pm` | Changes the time |
+| `Shikigami cancel follow-up 3` | Drops it |
+
+These messages are read in English and Chinese. An unclear time ("tomorrow at 3") or a name that nobody or several people have is asked back, and nothing is noted. The name has to be complete. For a group, write `… in the group "Login QA" ask if it is done`.
+
+**When it is due**, the on-call service reads the recent messages of that chat first. If they have answered, the matter is settled, or you asked yourself, nothing is sent and you get one line saying why. Otherwise it writes one short message in your style, which passes the same checks as other replies.
+
+**Your sentence is the permission** for this one question. You see the text first when it says more than you did, when on-call is not sure, when the person's tag says show me first, or when **Show me first** is on for the group. A follow-up never asks for a production release, deleting data, money, or access and secrets, not even after a yes. Asking how a release stands is fine.
+
+**The answer** wakes the session that noted the follow-up. If that session is gone, the chat's own session gets it, or a new one is opened in Rex, and you are told in Lark. In a group, only a reply to the question, a message in its topic or a mention of you counts as an answer. If nobody answers within 4 hours, you are told once, by day. Nobody is asked a second time unless you say so ("ask again if there is no answer"): then it asks again a day later, at most 3 times. After 3 days it stops looking.
+
+**Repeating** works daily, on weekdays or on chosen days of the week. It ends after 30 days unless you name another day, at most 180 days ahead. It does not know public holidays.
+
+**Times.** Without a clock time from you, it only sends between 9:00 and 21:00. If the Mac was asleep, it makes up for up to an hour. After that, or when it has become night, it asks you whether to ask now.
+
+The on-call tab lists the follow-ups, with **Change time** and **Cancel**. **Pause everything** and a trial stop them too. Handing chats back does not, since you asked for them separately. They need the on-call service. If it is not installed or not running, the command says so and notes nothing. For agents: `shikigami lark oncall followup` (`add`, `list`, `move`, `cancel`, `chase`).
+
+WeChat works the same with `shikigami wechat oncall followup`, or "Shikigami tomorrow 9am on WeChat ask Karl …", once WeChat on-call is set up. Differences: answers are noticed within about 5 minutes, it waits while the WeChat window is in front, any message by others in a group counts as an answer, and tags and **Show me first** do not apply.
 
 ## People you trust
 
@@ -180,7 +210,7 @@ shikigami lark oncall bar --json
 
 ## A session for each chat you hand over
 
-On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It is told to send and change nothing until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.
+On-call answers messages that arrive after the hand-over. For what was already waiting, handing over one person or group also opens a Claude Code session (Codex when Claude Code is not installed) in a Rex tab beside the on-call tab, named after the chat. It reads the recent messages, checks the facts and gives you a draft for each open item. It may look things up, run tests and change code on a branch of its own. It is told to send nothing and change nothing else until you agree in that session. That is an instruction, not an access control, so your agent's own permission settings still matter.
 
 Replies you agree to go out with `shikigami lark oncall say`, so on-call keeps covering the chat. Covering all chats and drills open no sessions. Without Rex none open.
 

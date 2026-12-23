@@ -1,7 +1,7 @@
 // `shikigami wechat …`: message wake for WeChat on the shared command layer (src/wake-cli.ts).
 import type { Lang } from "../../i18n.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
-import { WAKE_SPEC, wakeCommand, type Sent, type WakeCli } from "../../wake-cli.ts";
+import { WAKE_SPEC, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import { cliRunner } from "../run.ts";
 import type { CliRun } from "../types.ts";
 import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, history, isObject, json, wechatCliPath } from "./chat.ts";
@@ -89,6 +89,6 @@ export function wechatWake(lang: Lang): WakeCli {
 }
 
 export async function cmdWechat(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (parsed.positional[0] === "oncall" && parsed.flags.size === 0) return (await import("../oncall-wechat.ts")).wechatOncall(parsed.positional.slice(1));
+  if (parsed.positional[0] === "oncall" && parsed.flags.size === 0) return (await import("../oncall-wechat.ts")).wechatOncall(parsed.positional.slice(1), (explicit) => { const cli = wechatWake(lang); return wakeCommands(cli).resolveOwner(explicit, cli.L, env); });
   return wakeCommand(wechatWake(lang), parsed, env);
 }

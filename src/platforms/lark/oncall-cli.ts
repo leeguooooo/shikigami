@@ -14,6 +14,7 @@ import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
 import { ask, asked } from "./oncall-ask.ts";
+import { byMessage, followup } from "./followup.ts";
 import { know } from "./know.ts";
 import { app } from "./oncall-app.ts";
 import { showScreen } from "./oncall-screen.ts";
@@ -179,11 +180,14 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "note") return note(desk, rest);
   if (op === "trusted") return trusted(desk, rest);
   if (op === "asked") return asked(desk, rest);
+  if (op === "followup") return followup(desk, rest, receiverRunning, session);
   if (op === "know") return know(desk, rest);
   if (op === "ask") {
-    if (rest.length < 1 || rest.length > 2 || !session) throw Error("ask <text> [<session>]");
+    const plain = rest.filter((x) => x !== "--read-only" && x !== "--blocked");
+    if (plain.length < 1 || plain.length > 2 || plain.some((x) => /^--[a-z-]+$/.test(x)) || !session) throw Error("ask [--read-only] [--blocked] <text> [<session>]");
     if (!receiverRunning()) throw Error("On-call is not running: ask the user in this session");
-    const a = await ask(desk, session(rest[1]), rest[0]!);
+    const a = await ask(desk, session(plain[1]), plain[0]!, undefined, undefined, { readOnly: rest.includes("--read-only"), blocked: rest.includes("--blocked"), relayed: plain[1] !== undefined });
+    if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
     return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes.");
   }
   if (op === "trial") {
@@ -206,7 +210,15 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     return console.log(rest[0] ? setProject(desk, rest[0]) : project(desk));
   }
   const line = args.join(" ");
-  if (intent(line).action === "help")
+  const request = intent(line);
+  if (request.action === "help")
     return console.log(copy[language(line)].help);
+  if (request.action === "follow") {
+    if (!desk.plan()) return followup(desk, [], receiverRunning); // says that on-call is not set up
+    if (!receiverRunning()) throw Error("On-call is not running: nothing was changed. See shikigami lark oncall status");
+    let owner: string | undefined;
+    try { owner = session?.(); } catch { /* the user's own terminal: they hear the answer in Lark */ }
+    return console.log(await byMessage(desk, request, language(line), Date.now(), owner));
+  }
   console.log(JSON.stringify(await desk.command(line)));
 }
