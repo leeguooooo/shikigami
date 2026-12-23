@@ -21,7 +21,7 @@ for (const zh of [false, true]) {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 884" width="1160" height="884" role="img" aria-labelledby="title desc">
 <title id="title">Shikigami · ${heading}</title>
-<desc id="desc">${tr("The controller polls a task platform (Lark or DingTalk) through its adapter, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller per chat platform (Lark, DingTalk, WeChat, Slack, Telegram) wakes existing sessions.", "控制器经平台适配层轮询任务平台（飞书或钉钉）、核对权限并交给 OCS 执行，Rex 接入同一轮次。结果核验后经发件箱写回。每个聊天平台（飞书、钉钉、微信、Slack、Telegram）各有一个回复轮询服务，可唤醒原会话。")}</desc>
+<desc id="desc">${tr("The controller polls a task platform (Lark or DingTalk) through its adapter, checks permissions and sends a run to OCS. Rex attaches to the same run. Verified results return through the outbox. A separate poller per chat platform (Lark, DingTalk, WeChat, Slack, Telegram, mail) wakes existing sessions.", "控制器经平台适配层轮询任务平台（飞书或钉钉）、核对权限并交给 OCS 执行，Rex 接入同一轮次。结果核验后经发件箱写回。每个聊天平台（飞书、钉钉、微信、Slack、Telegram、邮件）各有一个回复轮询服务，可唤醒原会话。")}</desc>
 <style>
 text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 .h{font-size:24px;font-weight:700}
@@ -243,8 +243,8 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
     253,
     846,
     tr(
-      "&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram (wake)",
-      "&lt;im&gt;　lark 飞书：任务·群聊·唤醒·群协作　dingtalk 钉钉：任务·唤醒　微信 · slack · telegram：唤醒",
+      "&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram · mail (wake)",
+      "&lt;im&gt;　lark 飞书：任务·群聊·唤醒·群协作　dingtalk 钉钉：任务·唤醒　微信 · slack · telegram · 邮件：唤醒",
     ),
     "body",
   );

@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from "node:path";
 import { spawnDetached } from "./detach.ts";
 import { selfCommand } from "./idle.ts";
 import {
-  DEFAULT_INTERVAL_S, DEFAULT_TTL_MS, dmWake, noteWake, platformDir, pollOnce, pollerLogPath as wakePollerLogPath, pollerPath as wakePollerPath,
+  DEFAULT_INTERVAL_S, DEFAULT_TTL_MS, dmWake, matchText, noteWake, platformDir, pollOnce, pollerLogPath as wakePollerLogPath, pollerPath as wakePollerPath,
   readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type NoteText, type Watch,
 } from "./wake.ts";
 import { acquireLock } from "./store.ts";
@@ -108,6 +108,8 @@ export interface WakeCli {
   runner(bin: string, env: NodeJS.ProcessEnv): CliRun;
   /** Seconds between rounds unless --interval says otherwise. */
   interval?: number;
+  /** Keep to `interval` instead of polling faster while people are talking and slower once it is quiet. */
+  steady?: boolean;
   /** Our own sender ids: messages from them are never routed to a watch. */
   selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
   /** Extra work in every poller round; `active` keeps an otherwise idle poller alive. */
@@ -122,7 +124,7 @@ export interface WakeCli {
 }
 
 /** A message the platform CLI just sent. position null = the poller looks it up. */
-export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null }
+export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null; match?: Record<string, string> }
 
 export interface PollerRecord { pid: number; interval: number; started: number; lastPoll?: number; lastError?: string; code?: string }
 
@@ -268,7 +270,7 @@ function listWatches(json: boolean, L: WakeText, env: NodeJS.ProcessEnv): void {
 
 function watchLine(w: Watch): string {
   return [w.id, w.as, w.chat, w.thread ?? "-", "→ " + w.owner, "until " + new Date(w.expires).toLocaleString(),
-    w.chatWide ? "wide" : w.p2p === true ? "p2p" : "", w.replies.length > 0 ? w.replies.length + " repl." : ""].filter((s) => s !== "").join("  ");
+    w.match !== undefined ? "[" + matchText(w.match) + "]" : w.chatWide ? "wide" : w.p2p === true ? "p2p" : "", w.replies.length > 0 ? w.replies.length + " repl." : ""].filter((s) => s !== "").join("  ");
 }
 
 
@@ -563,7 +565,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         try {
           const report = await pollOnce({
             env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
-            text: { replied: L.replied, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
+            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
             authFailed: async (owners, error) => {
               stamp("auth failure: " + error.type + " " + error.subtype + " " + error.message);
@@ -586,7 +588,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         if (once || stopping) break;
         if (Date.now() - lastActive > IDLE_EXIT_MS) { stamp("nothing to watch for 30 min; exiting (shikigami " + P.id + " send/watch starts it again)"); break; }
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, pause(interval === cli.interval ? pace(interval, Date.now() - heard) : interval, Date.now() - began, errors));
+          const timer = setTimeout(resolve, pause(interval === cli.interval && cli.steady !== true ? pace(interval, Date.now() - heard) : interval, Date.now() - began, errors));
           wake = () => { clearTimeout(timer); resolve(); };
         });
         wake = null;
@@ -605,7 +607,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
   }
 
   /** Register a message the agent sent (or wants to watch) and make sure the poller runs. */
-  async function watch(input: { id: string; chat: string; as: Identity; owner: string; ttlMs: number; chatWide: boolean; once: boolean; thread?: string | null; position?: number | null }, L: WakeText, env: NodeJS.ProcessEnv): Promise<Watch> {
+  async function watch(input: { id: string; chat: string; as: Identity; owner: string; ttlMs: number; chatWide: boolean; once: boolean; thread?: string | null; position?: number | null; match?: Record<string, string> }, L: WakeText, env: NodeJS.ProcessEnv): Promise<Watch> {
     const w = registerWatch(input, env, Date.now(), P);
     console.error(L.watching(w.id, input.owner, new Date(w.expires).toLocaleString()));
     await reportPoller(L, env);
