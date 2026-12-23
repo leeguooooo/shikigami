@@ -6,7 +6,11 @@ import { classify } from "../src/platforms/lark/oncall-policy.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
 import { handoverPrompt, note, openHandovers, say } from "../src/platforms/lark/oncall-session.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
-import { WechatApi, WechatDesk } from "../src/platforms/oncall-wechat.ts";
+import { WechatApi, WechatDesk, wechatTrouble } from "../src/platforms/oncall-wechat.ts";
+import { LOCALES } from "../src/i18n.ts";
+import { setup } from "../src/platforms/lark/oncall-setup.ts";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
@@ -423,3 +427,46 @@ test("“I'll have a look” goes out and the chat's session is asked to look, o
   await ask(105, "One sec, checking");
   expect(lark()).toMatchObject({ why: "look" });
 });
+
+/** What wechat-use 1.19.45 prints for `send … --dry-run --json` while WeChat is closed. It exits with 2. */
+const CLOSED_OUT = '{"error":"live account identity unavailable","exit_code":2,"ok":false}', CLOSED_ERR = "错误：命令没有完成。\n详情（反馈问题时请一并附上）：live account identity unavailable";
+/** A stand-in for wechat-use that only prints and exits. */
+function fake(out: string, err: string, code: number): string {
+  const dir = tempDir("fake-wechat-"), bin = join(dir, "wechat-use");
+  writeFileSync(join(dir, "out"), out); writeFileSync(join(dir, "err"), err);
+  writeFileSync(bin, '#!/bin/sh\ncat "' + dir + '/out"\ncat "' + dir + '/err" >&2\nexit ' + code + "\n");
+  chmodSync(bin, 0o755);
+  return bin;
+}
+test("WeChat that is closed is said so, and other errors of wechat-use are not taken for it", async () => {
+  for (const [out, err] of [[CLOSED_OUT, CLOSED_ERR], ["", "错误：独立微信 4.1.9 未启动。请打开它并登录，然后重试；不会改用主微信"], ["", "错误：专用微信没有运行，请先打开并登录（错误码：managed_wechat_unavailable）"]] as const)
+    for (const l of LOCALES) expect(wechatTrouble(out, err).text(l)).toBe(setup[l].wechat);
+  for (const [out, err, detail] of [
+    ["", "错误：不认识的参数：--wxid\n用法：运行 `wechat-use <命令> --help` 查看说明\n详情：unexpected argument '--wxid' found", "unexpected argument '--wxid' found"],
+    ['{"error":"profile_expired","exit_code":2,"ok":false}', "", "profile_expired"],
+    ["", "错误：暂时读不到聊天记录（错误码：receive_unavailable）\n详情：database generation unavailable", "receive_unavailable, database generation unavailable"],
+    ["", "", "no output"],
+  ] as const) for (const l of LOCALES) expect(wechatTrouble(out, err).text(l)).toBe(setup[l].wechatTool(detail));
+
+  // The tab gets the reason in its own language; what is covered stays.
+  const dir = tempDir("oncall-wechat-"), shut = new WechatDesk(new WechatApi(fake(CLOSED_OUT, CLOSED_ERR, 2)), dir);
+  shut.set("plan", { owner: ME, epoch: "one", allSince: 0, targets: { [LIN]: { chat: LIN, scope: "person", peer: LIN, name: "小林", since: 1 } }, excluded: [] });
+  try {
+    await shut.round(desk);
+    expect(shut.get<string>("error")).toBe(setup.zh.wechat);
+    shut.set("error", null); shut.set("locale", "zh");
+    expect(shut.checked()).toMatchObject({ error: setup.zh.wechat, coverage: { mode: "selected" } });
+    await expect(shut.command("cover 小林")).rejects.toThrow(setup.en.wechat);
+  } finally { shut.db.close(); }
+  const open = new WechatDesk(new WechatApi(fake('{"expected_account":"' + ME + '"}', "", 0)), tempDir("oncall-wechat-"));
+  try { expect(open.checked()).toMatchObject({ coverage: { mode: "standby" } }); expect(open.checked().error).toBeFalsy(); } finally { open.db.close(); }
+});
+test.skipIf(process.platform !== "darwin")("shikigami wechat oncall status works while WeChat is closed", () => {
+  const home = tempDir("wechat-status-");
+  const run = (bin: string) => Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), "wechat", "oncall", "status"], {
+    env: { HOME: home, PATH: "/usr/bin:/bin", SHIKIGAMI_HOME: join(home, "s"), OCS_HOME: join(home, "o"), SHIKIGAMI_NO_UPDATE_CHECK: "1", SHIKIGAMI_LANG: "es", OCS_WECHAT_CLI: bin }, cwd: home, stdout: "pipe", stderr: "pipe" });
+  const r = run(fake(CLOSED_OUT, CLOSED_ERR, 2));
+  expect([r.exitCode, r.stderr.toString()]).toEqual([0, ""]);
+  expect(JSON.parse(r.stdout.toString())).toMatchObject({ error: setup.es.wechat, online: false, coverage: { mode: "standby" }, followups: { list: [] } });
+  expect(JSON.parse(run(fake("", "错误：需要先激活订阅", 2)).stdout.toString()).error).toBe(setup.es.wechatTool("需要先激活订阅"));
+}, 60_000);

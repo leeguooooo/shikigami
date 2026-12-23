@@ -56,7 +56,8 @@ test("no probing for a different owner, no writes after switching users or a fai
   }
 });
 
-import { matchesService } from "../src/platforms/lark/refresh.ts";
+import { matchesService, refresh, type Waiting } from "../src/platforms/lark/refresh.ts";
+import { codeStamp, type PollerRecord } from "../src/wake-cli.ts";
 test("only refresh matching service processes from the same user and binary",()=>{
   const bin="/tmp/with spaces/shikigami";
   const check=(line:string)=>matchesService(line,501,bin,"poller");
@@ -67,4 +68,30 @@ test("only refresh matching service processes from the same user and binary",()=
   expect(check("501 "+bin+" lark serve --once")).toBeFalse();
   expect(matchesService("501 "+bin+" lark oncall serve",501,bin,"desk")).toBeTrue();
   expect(matchesService("501 "+bin+" lark oncall supervise",501,bin,"desk")).toBeFalse();
+});
+
+test("after an upgrade a slow start is waited for, and one service that fails does not stop the other", async () => {
+  const old: PollerRecord = { pid: 11, interval: 30, started: 1, code: process.execPath + "@old" }, now: PollerRecord = { ...old, pid: 12, code: codeStamp() };
+  const said: string[] = [], log = console.log;
+  console.log = (x: string) => { said.push(x); };
+  const go = async (o: { after?: number; starts?: boolean; ensure?: () => Promise<number | null>; receiver?: () => Promise<void>; from?: PollerRecord }) => {
+    said.length = 0;
+    let record: PollerRecord | null = o.from ?? old, received = 0;
+    const w: Waiting = { owned: () => true, starting: () => o.starts === true, patience: 300, pause: 5, notice: 40 };
+    // Like the real one on a busy Mac: it gives up before the new poller has written its record.
+    const ensure = o.ensure ?? (async () => { record = null; if (o.after !== undefined) setTimeout(() => { record = now; }, o.after); return null; });
+    const error = await refresh(() => record, ensure, async () => { received++; await o.receiver?.(); }, w).then(() => "", (e: Error) => e.message);
+    return { error, received, said: [...said] };
+  };
+  try {
+    expect(await go({ after: 10 })).toEqual({ error: "", received: 1, said: ["Lark poller updated"] });
+    expect(await go({ after: 120 })).toEqual({ error: "", received: 1, said: ["Services are still starting, please wait…", "Lark poller updated"] });
+    const slow = await go({ starts: true });
+    expect([slow.error, slow.received, slow.said.at(-1)]).toEqual(["", 1, "The new Lark poller is still starting. Check later with shikigami lark status"]);
+    const gone = await go({});
+    expect([gone.error, gone.received]).toEqual(["The Lark poller did not start after the upgrade. Check shikigami lark status", 1]);
+    expect(await go({ ensure: async () => { throw Error("lock"); }, receiver: async () => { throw Error("receiver"); } })).toEqual({ error: "lock\nreceiver", received: 1, said: [] });
+    expect(await go({ from: { ...old, interval: 1 } })).toMatchObject({ error: "Check Lark polling interval", received: 1 });
+    expect(await go({ from: now })).toEqual({ error: "", received: 1, said: [] });
+  } finally { console.log = log; }
 });
