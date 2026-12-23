@@ -7,10 +7,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -20,7 +22,9 @@ import (
 	"github.com/leeguooooo/shikigami/app/desk"
 	"github.com/leeguooooo/shikigami/app/desk/demo"
 	"github.com/leeguooooo/shikigami/app/desk/link"
+	"github.com/leeguooooo/shikigami/app/keep"
 	_ "github.com/leeguooooo/shikigami/app/locales" // names the bundle, and says mygo's own texts in Spanish
+	"github.com/leeguooooo/shikigami/app/pair"
 	"github.com/leeguooooo/shikigami/app/view"
 	"github.com/leeguooooo/shikigami/app/words"
 )
@@ -42,6 +46,7 @@ type app struct {
 	m     *view.Model
 	demo  *demo.Service // nil when the service is real
 	link  *link.Client
+	host  *pair.Host // for phones; nil with made-up data
 	win   *mygo.Window
 	tray  *mygo.Tray
 	panel *mygo.Window
@@ -71,6 +76,12 @@ func main() {
 		svc = a.link
 	}
 	a.m = view.NewModel(svc, t, mygo.RunOnMain)
+	if !*made && !quietly {
+		name, _ := os.Hostname()
+		a.host = pair.NewHost(strings.TrimSuffix(name, ".local"), keep.Secret("phones"), link.Open)
+		a.host.Changed = a.m.Linked
+		a.m.Phones = a.host
+	}
 	a.m.Demo = *made
 	if *page != "" {
 		a.m.Go(*page)
@@ -133,6 +144,9 @@ func (a *app) ready() {
 	if a.link != nil {
 		a.link.Start()
 	}
+	if a.host != nil {
+		go a.phones()
+	}
 	a.m.Start()
 	if panelSoon != nil {
 		panelSoon(a)
@@ -142,10 +156,27 @@ func (a *app) ready() {
 		if a.link != nil {
 			a.link.Close()
 		}
+		if a.host != nil {
+			a.host.Close()
+		}
 		if a.tray != nil {
 			a.tray.Destroy()
 		}
 	})
+}
+
+// phones lets the paired ones connect, as soon as there is a network.
+func (a *app) phones() {
+	for wait := 5 * time.Second; ; wait = min(2*wait, 5*time.Minute) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := a.host.Start(ctx)
+		cancel()
+		if err == nil {
+			return
+		}
+		log.Println("phones:", err)
+		time.Sleep(wait)
+	}
 }
 
 func (a *app) main() {

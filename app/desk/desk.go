@@ -192,6 +192,10 @@ const (
 	TooOld   Fault = "old"     // shikigami is older than this app needs
 	AppOld   Fault = "appold"  // and this app is older than shikigami needs
 	Silent   Fault = "silent"  // it does not answer
+
+	// And on a phone.
+	Far      Fault = "far"      // the Mac cannot be reached
+	Unpaired Fault = "unpaired" // no Mac is paired
 )
 
 func (f Fault) Error() string { return "on-call: " + string(f) }

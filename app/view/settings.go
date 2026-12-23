@@ -26,6 +26,13 @@ func (m *Model) settings() {
 	at := m.snap.Get
 	column(t.Settings, nil)
 	sheet(func() {
+		if onPhone {
+			m.macSection()
+			m.lookSection()
+			m.aboutSection()
+			return
+		}
+		m.phoneSection()
 		section(t.TrustSection, func() {
 			setting(t.TrustAll, t.TrustAllSub, func() {
 				m.toggle(t.TrustAll, func() bool { return at().TrustAll }, m.pair(desk.TrustAll, desk.DistrustAll, desk.Lark))
@@ -55,48 +62,58 @@ func (m *Model) settings() {
 				})
 			})
 		})
-		section(t.Look2, func() {
-			ui.Row().Style(row).Children(func() {
-				ui.Text(t.Appearance).Style(strong, s.Grow(1))
-				ui.Segmented(m.Appearance, t.Appearances[:]...).Label(t.Appearance)
-			})
-			line()
-			ui.Row().Style(row).Children(func() {
-				ui.Text(t.Language).Style(strong, s.Grow(1))
-				ui.SelectNamed(m.Language, append([]string{""}, words.Tags...), func(tag string) string {
-					if tag == "" {
-						return t.Appearances[0]
-					}
-					return words.Names[tag]
-				}).Label(t.Language).Style(s.Width(200)).OnChange(func() { m.Choose(m.Language.Peek()) })
-			})
-		})
-		section(t.About, func() {
-			fact := func(name string, value func() string) {
-				ui.Row().Style(row).Children(func() {
-					ui.Text(name).Style(strong, s.Grow(1))
-					ui.Text(value).Style(normal, digits, s.TextColor(s.Palette.TextMuted)).Selectable()
-				})
-			}
-			fact(t.Version, func() string { return at().Version })
-			line()
-			fact(t.Running, func() string {
-				if at().Started.IsZero() {
-					return "—"
-				}
-				return t.Since(at().Started)
-			})
-			line()
-			fact(t.Health, func() string {
-				if at().Healthy < 0 {
-					return "—"
-				}
-				return i18n.FormatNumber(t.Locale, at().Healthy, i18n.NumberOptions{Percent: true, MinFractionDigits: 1, MaxFractionDigits: 1})
-			})
-		})
+		m.lookSection()
+		m.aboutSection()
 		if m.Demo {
 			ui.Text(t.Demo).Style(small, s.TextAlign(s.Center))
 		}
+	})
+}
+
+func (m *Model) lookSection() {
+	t := m.T
+	section(t.Look2, func() {
+		ui.Row().Style(row).Children(func() {
+			ui.Text(t.Appearance).Style(strong, s.Grow(1))
+			ui.Segmented(m.Appearance, t.Appearances[:]...).Label(t.Appearance)
+		})
+		line()
+		ui.Row().Style(row).Children(func() {
+			ui.Text(t.Language).Style(strong, s.Grow(1))
+			ui.SelectNamed(m.Language, append([]string{""}, words.Tags...), func(tag string) string {
+				if tag == "" {
+					return t.Appearances[0]
+				}
+				return words.Names[tag]
+			}).Label(t.Language).Style(s.Width(200)).OnChange(func() { m.Choose(m.Language.Peek()) })
+		})
+	})
+}
+
+func (m *Model) aboutSection() {
+	t, at := m.T, m.snap.Get
+	section(t.About, func() {
+		fact := func(name string, value func() string) {
+			ui.Row().Style(row).Children(func() {
+				ui.Text(name).Style(strong, s.Grow(1))
+				ui.Text(value).Style(normal, digits, s.TextColor(s.Palette.TextMuted)).Selectable()
+			})
+		}
+		fact(t.Version, func() string { return at().Version })
+		line()
+		fact(t.Running, func() string {
+			if at().Started.IsZero() {
+				return "—"
+			}
+			return t.Since(at().Started)
+		})
+		line()
+		fact(t.Health, func() string {
+			if at().Healthy < 0 {
+				return "—"
+			}
+			return i18n.FormatNumber(t.Locale, at().Healthy, i18n.NumberOptions{Percent: true, MinFractionDigits: 1, MaxFractionDigits: 1})
+		})
 	})
 }
 

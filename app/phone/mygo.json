@@ -1,0 +1,14 @@
+{
+  "name": "Shikigami",
+  "slug": "shikigami",
+  "identifier": "com.leeguooooo.shikigami.phone",
+  "version": "0.1.0",
+  "out": "build",
+  "icon": "../resources/icon.png",
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Scans the code that your Mac shows, to pair with it.",
+      "LSApplicationCategoryType": "public.app-category.productivity"
+    }
+  }
+}

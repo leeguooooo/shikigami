@@ -124,14 +124,9 @@ func start(t *testing.T, kind string) *Client {
 	}
 	c := New()
 	c.Waits = []time.Duration{20 * time.Millisecond}
+	file := filepath.Join(t.TempDir(), "new") // removed after Close, which ends whoever writes it
 	c.Locate = func() (Command, error) {
-		return Command{Args: []string{self}, Env: env("FAKE", kind, "FAKE_FILE", filepath.Join(t.TempDir(), "new"))}, nil
-	}
-	if kind == "old" {
-		file := filepath.Join(t.TempDir(), "new")
-		c.Locate = func() (Command, error) {
-			return Command{Args: []string{self}, Env: env("FAKE", kind, "FAKE_FILE", file)}, nil
-		}
+		return Command{Args: []string{self}, Env: env("FAKE", kind, "FAKE_FILE", file)}, nil
 	}
 	c.Start()
 	t.Cleanup(c.Close)

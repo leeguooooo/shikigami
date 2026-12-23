@@ -1,0 +1,358 @@
+package pair
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/tailscale/tailcat"
+	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
+)
+
+type memory struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (m *memory) Load() ([]byte, error) { m.mu.Lock(); defer m.mu.Unlock(); return m.b, nil }
+func (m *memory) Save(b []byte) error   { m.mu.Lock(); defer m.mu.Unlock(); m.b = b; return nil }
+
+// wires stands in for tailcat: the key it vouches for is that of the caller.
+type wires struct {
+	h       *Host
+	address string
+	closed  bool
+	dropped []string
+}
+
+func (w *wires) Address() string { return w.address }
+func (w *wires) Drop(k string)   { w.dropped = append(w.dropped, k) }
+func (w *wires) Close() error    { w.closed = true; return nil }
+
+func (w *wires) dial(_ context.Context, _, node string) (net.Conn, error) {
+	var k key.NodePrivate
+	if err := k.UnmarshalText([]byte(node)); err != nil {
+		return nil, err
+	}
+	if w.closed || !w.h.allow(k.Public().String()) {
+		return nil, errors.New("no answer")
+	}
+	here, there := net.Pipe()
+	go w.h.serve(there, k.Public().String())
+	return here, nil
+}
+
+// echo is a service that says back what it is asked.
+func echo() (io.ReadWriteCloser, error) {
+	here, there := net.Pipe()
+	go func() {
+		for in := bufio.NewScanner(there); in.Scan(); {
+			if _, err := there.Write(append(in.Bytes(), '\n')); err != nil {
+				return
+			}
+		}
+	}()
+	return here, nil
+}
+
+func setup(t *testing.T) (*Host, *wires) {
+	t.Helper()
+	ci := tailcat.ConnInfo{ServerPublic: tailcat.NodePublic{NodePublic: key.NewNode().Public()}, RegionID: tailcfg.DERPRegionID(1)}
+	h := NewHost("Studio", &memory{}, echo)
+	w := &wires{h: h, address: string(ci.Addr())}
+	h.listen = func(context.Context, *Host, *kept) (tunnel, error) { w.closed = false; return w, nil }
+	if err := h.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return h, w
+}
+
+func phone(w *wires) *Mac { m := NewMac(&memory{}); m.dial = w.dial; return m }
+
+// join pairs a phone, the user answering yes or no.
+func join(t *testing.T, h *Host, m *Mac, yes bool) error {
+	t.Helper()
+	return m.Pair(t.Context(), h.Status().Link, "Phone\n of mine", func(code string) {
+		synctest.Wait()
+		a := h.Status().Asking
+		if a == nil || a.Code != code || len(code) != 6 || a.Name != "Phone of mine" {
+			t.Errorf("asks as %+v, the phone shows %q", a, code)
+			return
+		}
+		if err := h.Answer(a.Key, yes); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func open(t *testing.T, h *Host) {
+	t.Helper()
+	if err := h.OpenLink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func talk(t *testing.T, c io.ReadWriter, line string) string {
+	t.Helper()
+	if _, err := io.WriteString(c, line+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 4096)
+	n, err := c.Read(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b[:n]))
+}
+
+func TestPairAndTalk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		if h.tunnel != nil {
+			t.Fatal("listens with nobody to listen for")
+		}
+		open(t, h)
+		m := phone(w)
+		if err := join(t, h, m, true); err != nil {
+			t.Fatal(err)
+		}
+		if name, ok := m.Name(); !ok || name != "Studio" {
+			t.Errorf("paired with %q, %v", name, ok)
+		}
+		s := h.Status()
+		if s.Link != "" || s.Asking != nil || len(s.Phones) != 1 {
+			t.Errorf("after pairing: %+v", s)
+		}
+		c, err := m.Dial(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := talk(t, c, `{"id":1,"do":"act","act":{"do":"pause"}}`); !strings.Contains(got, `"do":"pause"`) {
+			t.Errorf("the service got %s", got)
+		}
+		if got := talk(t, c, `{"id":2,"do":"act","act":{"do":"trustall"}}`); got != `{"error":"readonly","id":2}` {
+			t.Errorf("trusting everybody: %s", got)
+		}
+		// Quiet for long, but there.
+		read := make(chan error, 1)
+		go func() {
+			for in := bufio.NewScanner(c); ; {
+				if !in.Scan() {
+					read <- in.Err()
+					return
+				}
+			}
+		}()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if s := h.Status(); !s.Online[s.Phones[0].Key] {
+			t.Error("a quiet phone was dropped")
+		}
+		// Removed, it is out at once and stays out.
+		if err := h.Remove(s.Phones[0].Key); err != nil {
+			t.Fatal(err)
+		}
+		<-read
+		synctest.Wait()
+		if len(w.dropped) != 1 || !w.closed || len(h.Status().Online) != 0 {
+			t.Errorf("after removing: dropped %v, closed %v", w.dropped, w.closed)
+		}
+		if _, err := m.Dial(t.Context()); err == nil {
+			t.Error("a removed phone came back")
+		}
+		h.Close()
+	})
+}
+
+func TestRemovedWhileALinkIsOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		open(t, h)
+		m := phone(w)
+		if err := join(t, h, m, true); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Remove(h.Status().Phones[0].Key)
+		synctest.Wait()
+		open(t, h)
+		// It gets through, and is asked about like any new one.
+		if _, err := m.Dial(t.Context()); !errors.Is(err, ErrUnpaired) {
+			t.Errorf("a removed phone: %v", err)
+		}
+		h.Close()
+		synctest.Wait()
+	})
+}
+
+func TestNobodyWithoutTheUser(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		open(t, h)
+		link := h.Status().Link
+		if err := join(t, h, phone(w), false); !errors.Is(err, ErrRefused) {
+			t.Errorf("turned away: %v", err)
+		}
+		// The second to ask is turned away while the first one waits.
+		first := make(chan error, 1)
+		waits := make(chan struct{})
+		go func() { first <- phone(w).Pair(t.Context(), link, "one", func(string) { close(waits) }) }()
+		<-waits
+		if err := phone(w).Pair(t.Context(), link, "two", func(string) { t.Error("got a code") }); !errors.Is(err, ErrRefused) {
+			t.Errorf("the second one: %v", err)
+		}
+		if a := h.Status().Asking; a == nil || a.Name != "one" {
+			t.Errorf("asks: %+v", a)
+		}
+		// Unanswered, it ends with the link.
+		time.Sleep(openFor + time.Second)
+		if err := <-first; !errors.Is(err, ErrRefused) {
+			t.Errorf("unanswered: %v", err)
+		}
+		synctest.Wait()
+		if s := h.Status(); s.Link != "" || s.Asking != nil || len(s.Phones) != 0 || !w.closed {
+			t.Errorf("after the time: %+v, closed %v", s, w.closed)
+		}
+		if err := phone(w).Pair(t.Context(), link, "late", func(string) {}); err == nil {
+			t.Error("an old link still works")
+		}
+		if err := h.Answer("nodekey:other", true); err == nil {
+			t.Error("agreed to nobody")
+		}
+	})
+}
+
+func TestAskingEndsWithThePhone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		open(t, h)
+		ctx, cancel := context.WithCancel(t.Context())
+		if err := phone(w).Pair(ctx, h.Status().Link, "one", func(string) { cancel() }); err == nil {
+			t.Error("paired")
+		}
+		synctest.Wait()
+		if a := h.Status().Asking; a != nil {
+			t.Errorf("still asks: %+v", a)
+		}
+		h.Close()
+		synctest.Wait()
+	})
+}
+
+func TestKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		open(t, h)
+		m := phone(w)
+		if err := join(t, h, m, true); err != nil {
+			t.Fatal(err)
+		}
+		h.Close()
+		again := NewHost("Studio", h.Store, echo)
+		again.listen = func(context.Context, *Host, *kept) (tunnel, error) { w.closed = false; return w, nil }
+		w.h = again
+		if err := again.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		c, err := m.Dial(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Close()
+		again.Close()
+		synctest.Wait()
+		broken := NewHost("Studio", &memory{b: []byte("{")}, echo)
+		if err := broken.Start(t.Context()); err == nil {
+			t.Error("started over with a list that it could not read")
+		}
+	})
+}
+
+func TestSift(t *testing.T) {
+	for line, want := range map[string]string{
+		`{"id":1,"do":"hello","protocol":1,"locale":"ja"}`:              "on",
+		`{"id":1,"do":"find","app":"lark","scope":"group","query":"a"}`: "on",
+		`{"id":1,"do":"confirm","question":"q"}`:                        "on",
+		`{"id":1,"do":"act","act":{"do":"cover","id":"c"}}`:             "on",
+		`{"do":"ping"}`:            "pong",
+		`{"id":1,"do":"sessions"}`: "unknown",
+		`{"id":1,"do":"act","act":{"do":"open","id":"s"}}`:         "readonly",
+		`{"id":1,"do":"act","act":{"do":"trust","id":"c"}}`:        "readonly",
+		`{"id":1,"do":"act","act":{"do":"retry","rule":"all"}}`:    "on",
+		`{"id":1,"do":"act","act":{"do":"pause","do":"trustall"}}`: "readonly",
+		`nonsense`: "unknown",
+		`{"id":1,"do":"act","act":{"do":"cover","id":"c","tag":"x","rule":"off"},"x":1}`: "on",
+	} {
+		on, answer := sift([]byte(line))
+		switch want {
+		case "on":
+			if on == nil || strings.Contains(string(on), "rule") || !json.Valid(on) {
+				t.Errorf("%s: %s, %s", line, on, answer)
+			}
+		default:
+			if on != nil || !strings.Contains(string(answer), want) {
+				t.Errorf("%s: %s, %s", line, on, answer)
+			}
+		}
+	}
+}
+
+func TestLinks(t *testing.T) {
+	for _, bad := range []string{"", "https://example.com", scheme, scheme + "tcnonsense", "tc123"} {
+		if IsLink(bad) {
+			t.Errorf("%q is no link", bad)
+		}
+	}
+}
+
+// TestTailcat goes through the real relays, so only when asked to.
+func TestTailcat(t *testing.T) {
+	if os.Getenv("PAIR_REAL") == "" {
+		t.Skip("PAIR_REAL is not set")
+	}
+	h := NewHost("Studio", &memory{}, echo)
+	defer h.Close()
+	open(t, h)
+	m := NewMac(&memory{})
+	err := m.Pair(t.Context(), h.Status().Link, "Phone", func(code string) {
+		if err := h.Answer(h.Status().Asking.Key, true); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time with a Mac that started again
+		began := time.Now()
+		c, err := m.Dial(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := talk(t, c, `{"id":1,"do":"act","act":{"do":"pause"}}`); !strings.Contains(got, "pause") {
+			t.Error(got)
+		}
+		t.Log("connected and answered in", time.Since(began))
+		_ = c.Close()
+		h.Close()
+		if err := h.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.Remove(h.Status().Phones[0].Key); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := m.Dial(ctx); err == nil {
+		t.Error("a removed phone came back")
+	}
+}

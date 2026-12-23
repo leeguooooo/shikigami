@@ -54,7 +54,7 @@ func (m *Model) switches() {
 
 func (m *Model) hero() {
 	t := m.T
-	ui.Row().Style(s.Gap(16), s.Padding(8, 4), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Gap(16), s.Padding(8, 4), s.NoShrink(true), s.Wrap(onPhone)).Children(func() {
 		m.face(52)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(func() string { return m.mood().title }).Style(display)
@@ -126,6 +126,21 @@ func (m *Model) ask(a desk.Ask) {
 		icon, title = icons.Send, t.WantsToSend(a.From, a.To)
 	}
 	first, _, _ := strings.Cut(a.Text, "\n")
+	answers := func() {
+		button(t.Refuse, nil, plain, func() { m.Do(desk.Action{Do: desk.Refuse, ID: a.ID}) }).Disabled(m.locked)
+		button(t.AgreeDots, nil, primary, func() { m.Do(desk.Action{Do: desk.Agree, ID: a.ID, Name: a.From}) }).Disabled(m.locked)
+	}
+	if onPhone {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(6)).Children(func() {
+			ui.Text(title).Style(strong)
+			ui.Text(first).Style(small, s.MaxLines(3))
+			ui.Row().Style(s.Gap(8), s.Margin(6, 0, 0, 0)).Children(func() {
+				ui.Text(m.ago(a.At)).Style(small, s.NoWrap(true), s.Grow(1))
+				answers()
+			})
+		})
+		return
+	}
 	ui.Row().Style(row).Children(func() {
 		glyph(icon, toneWait, 32)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -138,8 +153,7 @@ func (m *Model) ask(a desk.Ask) {
 		if a.CanOpen {
 			iconButton(icons.SquareTerminal, t.OpenSession, func() { m.Do(desk.Action{Do: desk.OpenSession, ID: a.ID}) })
 		}
-		button(t.Refuse, nil, plain, func() { m.Do(desk.Action{Do: desk.Refuse, ID: a.ID}) }).Disabled(m.locked)
-		button(t.AgreeDots, nil, primary, func() { m.Do(desk.Action{Do: desk.Agree, ID: a.ID, Name: a.From}) }).Disabled(m.locked)
+		answers()
 	})
 }
 
@@ -179,6 +193,8 @@ func (m *Model) stuck() {
 func (m *Model) fix(c desk.Chat, k look) {
 	if c.Reason == desk.ReasonOffline {
 		button(m.T.Reopen, icons.RotateCcw, k, func() { m.Do(desk.Action{Do: desk.Reopen, ID: c.ID, App: c.App, Name: c.Name}) }).Disabled(m.locked)
+	} else if onPhone { // the Mac cannot show the chat here
+		button(m.T.Resume, nil, k, m.about(c, desk.Cover)).Disabled(m.locked)
 	} else {
 		button(m.T.OpenChat[c.App], icons.ExternalLink, k, func() { m.Do(desk.Action{Do: desk.OpenChat, ID: c.ID, App: c.App}) })
 	}

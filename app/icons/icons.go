@@ -26,6 +26,7 @@ func lucide(name string) *ui.SVG {
 
 var (
 	House             = lucide("house")
+	Smartphone        = lucide("smartphone")
 	Pin               = lucide("pin")
 	Copy              = lucide("copy")
 	MessagesSquare    = lucide("messages-square")
