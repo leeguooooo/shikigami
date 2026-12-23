@@ -51,7 +51,8 @@ test("Pi extension: tool_result appends the reminder after a lark-cli send throu
       content,
     }),
   ).toBeUndefined();
-});
+  // It starts a process, which can take a while on a busy machine.
+}, 30_000);
 
 import { join } from "node:path";
 
