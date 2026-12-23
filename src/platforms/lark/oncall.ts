@@ -158,8 +158,10 @@ export class Desk {
       )
       .get(Math.floor(now() / 60000) - 1440);
     const held = rooms.filter((r) => ["handoff", "review"].includes(r.status));
+    // A session can follow a direct chat too; its registration does not say which kind it is.
+    const separate = routes(this.wake()).map((x) => (this.get("direct:" + x.chat) ? { ...x, scope: "person" } : x));
     return {
-      coverage: coverage(p, rooms, routes(this.wake())),
+      coverage: coverage(p, rooms, separate),
       online:
         now() - beat < 60000 &&
         now() - (this.get<number>("lastPoll") || 0) < 90000,
@@ -206,6 +208,8 @@ export class Desk {
             if (typeof info.name === "string" && info.name)
               item.name = info.name;
             else if (info.chat_mode === "p2p") {
+              item.scope = "person";
+              if (!this.get("direct:" + item.chat)) this.set("direct:" + item.chat, true);
               // Lark names no direct chat: take the other person's name from what they wrote.
               const { messages } = await this.api.read({ ...item, scope: "person", since: now() - 30 * 86400000 });
               item.name = messages.find((m) => m.sender?.id !== this.plan().owner && m.sender?.name)?.sender?.name ?? "";

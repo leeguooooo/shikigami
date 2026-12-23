@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { fresh, pausedChats, perform, type Act, type Panel, type Paused } from "../src/platforms/lark/oncall-controls.ts";
 import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
+import { bar } from "../src/platforms/lark/oncall-bar.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
 import { control, held } from "../src/platforms/lark/routing.ts";
@@ -145,4 +146,19 @@ test("choosing a person pages through recent chats, asks, then covers only that 
   await press("确认");
   expect(desk.plan().targets.oc_9).toMatchObject({ peer: "ou_9", scope: "person" });
   expect(panel).toBeUndefined();
+});
+
+test("a direct chat that a session follows is listed and counted with the direct chats", async () => {
+  panel = undefined;
+  updateState(process.env, (s) => { (s as unknown as { party: { members: object[] } }).party.members.push({ chat: "oc_d", owner: "claude-d" }); });
+  desk.api.get = async () => ({ chat_mode: "p2p", name: "" });
+  desk.api.read = async () => ({ has_more: false, messages: [{ message_id: "om_1", chat_id: "oc_d", sender: { id: "ou_kim", name: "Kim" } }] });
+  expect((await desk.details()).coverage.separate.find((x) => x.chat === "oc_d")).toMatchObject({ name: "Kim", scope: "person" });
+  const lines = show().text.split("\n"), at = (part: string) => lines.findIndex((l) => l.includes(part));
+  expect(at("oc_d")).toBeGreaterThan(at("私聊"));
+  expect(at("oc_d")).toBeLessThan(at("已有会话接管的群"));
+  expect(at("联调群")).toBeGreaterThan(at("已有会话接管的群"));
+  expect(bar(desk, false)).toMatchObject({ people: 2, groups: 1 });
+  await press("关闭", 1);
+  expect(show().text).toContain("的私聊？会话不会关");
 });
