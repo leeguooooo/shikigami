@@ -33,7 +33,7 @@ The menu uses the signed-in user's reactions in the private self-chat. It needs 
 
 ## The on-call tab in Rex
 
-The on-call service runs in a Rex tab named in your language. The tab shows whether it runs, what it covers, which groups a session follows and its recent replies. If you close it, the service opens it again.
+The on-call service runs in a Rex tab named in your language. The tab shows the running version, whether it works, what it covers, which groups a session follows and its recent replies. If you close it, the service opens it again.
 
 The buttons at the top cover all chats, pause everything, resume, or let you pick a recent person or group. Anything that starts replies in a new place asks you to confirm first.
 

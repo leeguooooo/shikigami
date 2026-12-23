@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { expect, test } from "bun:test";
 import { Desk } from "../src/platforms/lark/oncall.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
@@ -95,7 +96,8 @@ test("the on-call tab says that it runs, what it covers, who follows each group 
   expect(hit(text, buttons, { column: 16, row }, 80, 50)).toEqual({ kind: "pane", block: B(1) });
   expect(hit(text, buttons, { column: 15, row }, 80, 50)).toBeUndefined();
   expect(hit(text, buttons, { column: 24, row }, 80, 50)).toEqual({ kind: "chat", chat: "oc_1" });
-  for (const part of ["式神值班", "🟢 运行正常", "待命 · 未开启自动代答", "🟢 登录联调", "🔴 支付", "已回复  小林"]) expect(text).toContain(part);
+  expect(text.split("\n")[0]).toBe("式神值班  v" + version);
+  for (const part of ["🟢 运行正常", "待命 · 未开启自动代答", "🟢 登录联调", "🔴 支付", "已回复  小林"]) expect(text).toContain(part);
   expect(text).not.toContain("\u001b");
   expect(text).not.toContain("online");
   const closed = screen(s, "zh", { ...links, again: (owner) => owner === "claude-b" });
