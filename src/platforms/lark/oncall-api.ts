@@ -68,7 +68,10 @@ export class OncallApi {
     if (!Array.isArray(r.messages)) throw Error("Cannot read self chat");
     return r.messages as LarkMessage[];
   }
-  async read(t: Target) {
+  /** Reading a chat takes seconds: read as seldom as possible. */
+  slow = false;
+  /** Messages since `t.since`, newest first. `_seen`: the last page read will do, where the app keeps one. */
+  async read(t: Target, _seen = false) {
     const r = await this.get(
       "im",
       "+chat-messages-list",

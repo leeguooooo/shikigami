@@ -607,6 +607,9 @@ export class Desk {
         own: [],
       } as State);
     if (["handoff", "review"].includes(r.status)) return;
+    // Where reading is slow, wait for the draft first. The chat is then read once, after the draft: whatever was
+    // written meanwhile is in there, so that reading is also the last check before sending.
+    if (this.api.slow && r.run && r.status === "drafting" && now() <= (r.until || 0) && this.pending(r.run)) return;
     const { messages, has_more } = await this.api.read(r.target);
     const assignment = t.assignment;
     if (
@@ -680,7 +683,7 @@ export class Desk {
       if (r.fingerprint === fingerprint && action === "draft") {
         if (now() - r.ready.since > AGAIN_FOR_MS) { r.ready = undefined; return this.save(p, r, "review", "front"); }
         if (now() - r.at < AGAIN_MS) return;
-        return this.reply(p, r, t, m, r.ready.text, randomUUID(), fresh.length);
+        return this.reply(p, r, t, m, r.ready.text, randomUUID(), fresh.length, messages);
       }
       r.ready = undefined; // the chat went on: write a new one
     }
@@ -716,7 +719,7 @@ export class Desk {
       }
       if (!this.available(p, t)) return;
       const id = randomUUID();
-      const resumed = !!r.previous && r.turns % 8 !== 0;
+      const resumed = !!r.previous && r.turns % 8 !== 0 && this.ended(r.previous);
       const earlier = resumed || d ? "" : await this.earlier(p, t, fresh);
       if (!this.available(p, t)) return;
       const prompt = this.prompt(t, text, earlier);
@@ -788,7 +791,23 @@ export class Desk {
       return this.save(p, r, "review", "draft");
     // Standing in for a session in a group where the user wants agent-written messages marked.
     const labelled = assignment && (binding(readState(), t.chat) as { label?: boolean } | undefined)?.label === true;
-    return this.reply(p, r, t, m, labelled ? mark(reply) : reply, runId, fresh.length);
+    return this.reply(p, r, t, m, labelled ? mark(reply) : reply, runId, fresh.length, messages);
+  }
+  /** Still being written? An unreadable result is left to the round itself. */
+  private pending(run: string): boolean {
+    try {
+      return draftState(this.agent("result", run), run) === "wait";
+    } catch {
+      return false;
+    }
+  }
+  /** An answer can be read before its process has ended, but only an ended one can be continued. */
+  private ended(run: string): boolean {
+    try {
+      return this.agent("status", run).state === "ended";
+    } catch {
+      return false;
+    }
   }
   private prompt(t: Target, text: string, earlier: string): string {
     const wish = this.get<string>("note:" + t.chat);
@@ -914,7 +933,7 @@ export class Desk {
   /** What was said before the new messages, by whom. Without it the draft only sees what came after the hand-over. */
   private async earlier(p: Plan, t: Target, fresh: LarkMessage[]): Promise<string> {
     try {
-      const { messages } = await this.api.read({ ...t, since: now() - EARLIER_MS });
+      const { messages } = await this.api.read({ ...t, since: now() - EARLIER_MS }, true);
       const skip = new Set(fresh.map((x) => x.message_id)), at = messages.findIndex((x) => x.message_id === fresh.at(-1)?.message_id);
       const old = messages.slice(at + 1).filter((x) => readable(x) && !skip.has(x.message_id)).slice(0, EARLIER).reverse();
       return old.length ? JSON.stringify(old.map((x) => ({ from: x.sender?.id === p.owner ? "owner" : "other", text: x.content!.slice(0, 300) }))) : "";
@@ -922,12 +941,12 @@ export class Desk {
       return ""; // only context: the new messages are what counts
     }
   }
-  private async reply(p: Plan, r: State, t: Target, m: LarkMessage, reply: string, runId: string, count: number) {
+  private async reply(p: Plan, r: State, t: Target, m: LarkMessage, reply: string, runId: string, count: number, seen: LarkMessage[]) {
     if (this.trial()) throw Error("Trial: nothing is sent");
     const d = this.get<Drill>("drill"), assignment = t.assignment, fingerprint = r.fingerprint;
     const guard = async () => {
       await this.api.membership(t, d);
-      const latest = await this.api.read(t);
+      const latest = this.api.slow ? { messages: seen } : await this.api.read(t);
       if (
         !this.available(p, t) ||
         this.api.identity() !== p.owner ||
