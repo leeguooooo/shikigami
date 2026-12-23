@@ -4,10 +4,13 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
-import { forget, judge, setReview, setRule, setTag, start, stop, sure, type Fact, type Rule } from "./know.ts";
+import { amend, facts, forget, judge, noted, projectNames, projects, sameProject, setReview, setRule, setTag, start, stop, type Fact, type Rule } from "./know.ts";
+import { areaName, key, projectKey, type Part } from "./duty.ts";
 
 const PANEL_MS = 2 * 60_000;
 export const ROWS = 8;
+/** Lines of the list of who does what. */
+export const LINES = 14;
 
 export type Act =
   | { do: "all" | "unall" | "pause" | "resume" | "close" | "more" | "trial" | "live" }
@@ -20,7 +23,14 @@ export type Act =
   /** The user's answer to a session's request. */
   | { do: "answer"; id: string; yes: boolean }
   /** Learning who does what from the chats, and the user's word on what was learned. */
-  | { do: "know"; what: "start" | "stop" | "list" | "forget" }
+  | { do: "know"; what: "start" | "stop" | "forget" }
+  | { do: "know"; what: "list"; by?: By }
+  /** One duty, with what each part can be changed to. */
+  | { do: "edit"; id: string }
+  | { do: "part"; id: string; part: Part | "text"; value: string }
+  /** Two names for one project: choose the other one, and the user's word on it. */
+  | { do: "merge"; project: string }
+  | { do: "same"; keep: string; drop: string; yes: boolean }
   | { do: "fact"; id: string; ok: boolean }
   /** Messages of the chat's session wait for the user's yes. */
   | { do: "review"; chat: string; on: boolean }
@@ -34,16 +44,20 @@ export type Act =
   | { do: "pick"; scope: "person" | "group"; trust?: boolean; tag?: boolean }
   /** `name` empty: everything. */
   | { do: "ask"; name: string; then: Act };
+/** Who does what, listed by person or by project. */
+export type By = "person" | "project";
+type Place = { by: By; from: number };
 export type Panel =
   | { kind: "ask"; name: string; then: Act; epoch: string; at: number }
-  | { kind: "know"; items: Fact[]; at: number }
+  | ({ kind: "know"; items: Fact[]; at: number } & Place)
+  | ({ kind: "duty"; fact: Fact; projects: string[]; areas: string[]; modules: string[]; at: number } & Place)
+  | ({ kind: "merge"; project: string; others: string[]; at: number } & Place)
   | { kind: "tags"; from: number; at: number }
   | { kind: "person"; who: string; name: string; at: number }
   | { kind: "pick"; scope: "person" | "group"; trust?: boolean; tag?: boolean; items: Target[]; token?: string; at: number };
 /** What "pause everything" stopped. */
 export type Paused = { all: boolean; targets: Record<string, Target>; groups: { chat: string; name: string }[] };
 
-export const shownFacts = (p: Extract<Panel, { kind: "know" }>): Fact[] => p.items.slice(0, ROWS);
 export const shownItems = (p: Extract<Panel, { kind: "pick" }>): Target[] => p.items.slice(0, ROWS);
 export const fresh = (p: Panel | undefined, now = Date.now()): Panel | undefined => (p !== undefined && now - p.at < PANEL_MS ? p : undefined);
 
@@ -56,12 +70,21 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     const others = pausedChats(desk).filter((c) => c !== chat);
     desk.set("held-chats", on ? [...others, chat] : others);
   };
+  const place: Place = panel?.kind === "know" || panel?.kind === "duty" || panel?.kind === "merge" ? { by: panel.by, from: panel.from } : { by: "person", from: 0 };
+  const list = (at: Place = place): Panel => ({ kind: "know", ...at, items: noted(desk), at: now });
+  const edit = (id: string): Panel => {
+    const fact = desk.get<Fact | null>("fact:" + id), all = facts(desk).filter((f) => f.kind === "role" && (f.state === "yes" || f.state === "guess"));
+    if (!fact || fact.kind !== "role" || (fact.state !== "yes" && fact.state !== "guess")) throw Error("Changed");
+    const words = (part: "area" | "module", of: Fact[]) => [...new Map(of.flatMap((f) => (f[part] ? [[key(f[part]), f[part]!] as const] : []))).values()];
+    return { kind: "duty", ...place, fact, projects: projectNames(desk).slice(0, 9), areas: words("area", all).filter((a) => areaName(a, "en") === a).slice(0, 4),
+      modules: fact.project ? words("module", all.filter((f) => projectKey(f.project) === projectKey(fact.project))).slice(0, 9) : [], at: now };
+  };
   switch (act.do) {
     case "ask": return { kind: "ask", name: act.name, then: act.then, epoch: p.epoch, at: now };
     case "close": return undefined;
     case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(act.tag ? { tag: true } : {}), ...(await page(desk, act.scope, undefined, act.trust, act.tag)), at: now };
     case "more": {
-      if (panel?.kind === "know") return { ...panel, items: panel.items.slice(ROWS), at: now };
+      if (panel?.kind === "know") return list({ by: panel.by, from: panel.from + LINES });
       if (panel?.kind === "tags") return { ...panel, from: panel.from + ROWS, at: now };
       if (panel?.kind !== "pick") return undefined;
       const rest = panel.items.slice(ROWS);
@@ -78,11 +101,20 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       else desk.setTrusted(act.id, null, act.name);
       return undefined;
     case "know":
-      if (act.what === "list") return { kind: "know", items: sure(desk), at: now };
+      if (act.what === "list") return list(act.by === undefined || act.by === place.by ? place : { by: act.by, from: 0 });
       if (act.what === "stop") { stop(desk); return undefined; }
       if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined) throw Error("Expired");
       if (act.what === "start") start(desk); else forget(desk);
       return undefined;
+    case "edit": return edit(act.id);
+    case "part": return edit(amend(desk, act.id, { [act.part]: act.value }, now).id);
+    case "merge": return { kind: "merge", ...place, project: act.project, others: projectNames(desk).filter((p) => p !== act.project).slice(0, 12), at: now };
+    case "same": {
+      // A question of the AI is on the screen already; what the user picks from the list is asked once more.
+      if (act.yes && !projects(desk).asks.some((x) => x.keep === act.keep && x.drop === act.drop) && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
+      sameProject(desk, act.keep, act.drop, act.yes);
+      return panel === undefined ? undefined : list({ by: "project", from: 0 });
+    }
     case "tags": return { kind: "tags", from: 0, at: now };
     case "person": return { kind: "person", who: act.who, name: act.name, at: now };
     case "tag": setTag(desk, act.who, act.name, act.tag, true, now); return { kind: "person", who: act.who, name: act.name, at: now };
@@ -90,7 +122,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "review": setReview(desk, act.chat, act.on); return undefined;
     case "fact":
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
-      return panel?.kind === "know" ? { ...panel, items: panel.items.filter((f) => f.id !== act.id), at: now } : panel;
+      return panel?.kind === "duty" && act.ok ? edit(act.id) : panel?.kind === "know" || panel?.kind === "duty" ? list() : panel;
     case "answer":
       // A yes needs the whole request on the screen first.
       if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
