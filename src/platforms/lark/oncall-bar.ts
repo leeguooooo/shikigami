@@ -3,7 +3,7 @@
 // for the state it was made in.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { selfCommand } from "../../idle.ts";
@@ -14,7 +14,10 @@ import { exec, jump, type Exec } from "./oncall-jump.ts";
 export const serviceLabel = "com.leeguooooo.shikigami.oncall";
 export const servicePlist = (home = homedir()) => join(home, "Library", "LaunchAgents", serviceLabel + ".plist");
 const barDir = (home: string) => join(home, ".cache", "claude-statusbar");
-const appPath = (home: string) => join(home, "Applications", "Shikigami.app");
+const linkApp = "Shikigami Links.app";
+const appPath = (home: string) => join(home, "Applications", linkApp);
+/** Where it was up to 0.31. The Mac app has this name now. */
+const oldPath = (home: string) => join(home, "Applications", "Shikigami.app");
 const appId = "com.leeguooooo.shikigami.links";
 
 export interface Bar {
@@ -59,7 +62,19 @@ export function bar(desk: Desk, links: boolean): Bar | null {
   };
 }
 
-export const linksWork = (home = homedir()): boolean => existsSync(appPath(home));
+/** The service loop asks often, so an app is read again only when it changed. */
+const known = new Map<string, { file: string; ours: boolean }>();
+/** Whether it is the app that takes the links. The Mac app, or anything else of that name, is left alone. */
+function ours(app: string): boolean {
+  const plist = join(app, "Contents", "Info.plist"), at = statSync(plist, { throwIfNoEntry: false });
+  if (!at) return false;
+  const file = at.ino + " " + at.mtimeMs + " " + at.size, seen = known.get(app);
+  if (seen?.file === file) return seen.ours;
+  const is = spawnSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], { encoding: "utf8" }).stdout?.trim() === appId;
+  known.set(app, { file, ours: is });
+  return is;
+}
+export const linksWork = (home = homedir()): boolean => ours(appPath(home)) || ours(oldPath(home));
 
 /** Tell the status bar to look again. Nothing happens where it is not installed. */
 export function touchBar(home = homedir()): void {
@@ -109,37 +124,44 @@ export function linkScript(command: string[], env: NodeJS.ProcessEnv): string {
   return "on open location u\n\ttry\n\t\tdo shell script " + '"' + line.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"' + " & quoted form of u\n\tend try\nend open location\n";
 }
 
-const ours = (app: string) => spawnSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents", "Info.plist")], { encoding: "utf8" }).stdout?.trim() === appId;
-const register = (flag: string, app: string) => spawnSync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", [flag, app], { stdio: "ignore", timeout: 15_000 });
+type Register = (flag: "-f" | "-u", app: string) => unknown;
+const register: Register = (flag, app) => spawnSync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", [flag, app], { stdio: "ignore", timeout: 15_000 });
 
-/** macOS opens a custom link only through an app: a small one that passes it to this program. */
-export function installLinks(desk: Desk, home = homedir(), env: NodeJS.ProcessEnv = process.env): void {
-  if (process.platform !== "darwin" || !existsSync(servicePlist(home))) return;
-  const app = appPath(home), script = linkScript(selfCommand(), env);
-  if (existsSync(app)) {
-    if (!ours(app) || desk.get("link-script") === script) return;
-  }
-  mkdirSync(join(home, "Applications"), { recursive: true });
-  // Built beside its final place, so a failure leaves nothing half-made there.
-  const dir = mkdtempSync(join(home, "Applications", ".shikigami-")), made = join(dir, "Shikigami.app"), plist = join(made, "Contents", "Info.plist");
-  try {
-    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { stdio: "ignore", timeout: 30_000 });
-    writeFileSync(join(dir, "links.applescript"), script);
-    run("/usr/bin/osacompile", "-o", made, join(dir, "links.applescript"));
-    run("/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", appId, plist);
-    run("/usr/bin/plutil", "-replace", "LSUIElement", "-bool", "true", plist);
-    run("/usr/bin/plutil", "-replace", "CFBundleURLTypes", "-json", '[{"CFBundleURLName":"Shikigami","CFBundleURLSchemes":["shikigami"]}]', plist);
-    run("/usr/bin/codesign", "--force", "--deep", "-s", "-", made);
-    rmSync(app, { recursive: true, force: true });
-    renameSync(made, app);
-    register("-f", app);
-    desk.set("link-script", script);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+function remove(app: string, tell: Register): void {
+  if (!ours(app)) return;
+  tell("-u", app);
+  rmSync(app, { recursive: true, force: true });
 }
 
-export function removeLinks(home = homedir()): void {
-  const app = appPath(home);
-  if (process.platform !== "darwin" || !existsSync(app) || !ours(app)) return;
-  register("-u", app);
-  rmSync(app, { recursive: true, force: true });
+/** macOS opens a custom link only through an app: a small one that passes it to this program. */
+export function installLinks(desk: Desk, home = homedir(), env: NodeJS.ProcessEnv = process.env, tell: Register = register): void {
+  if (process.platform !== "darwin" || !existsSync(servicePlist(home))) return;
+  const app = appPath(home), script = linkScript(selfCommand(), env);
+  if (existsSync(app) && !ours(app)) return;
+  if (!existsSync(app) || desk.get("link-script") !== script) {
+    mkdirSync(join(home, "Applications"), { recursive: true });
+    // Built beside its final place, so a failure leaves nothing half-made there.
+    const dir = mkdtempSync(join(home, "Applications", ".shikigami-")), made = join(dir, linkApp), plist = join(made, "Contents", "Info.plist");
+    try {
+      const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { stdio: "ignore", timeout: 30_000 });
+      writeFileSync(join(dir, "links.applescript"), script);
+      run("/usr/bin/osacompile", "-o", made, join(dir, "links.applescript"));
+      run("/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", appId, plist);
+      run("/usr/bin/plutil", "-replace", "LSUIElement", "-bool", "true", plist);
+      run("/usr/bin/plutil", "-replace", "CFBundleURLTypes", "-json", '[{"CFBundleURLName":"Shikigami","CFBundleURLSchemes":["shikigami"]}]', plist);
+      run("/usr/bin/codesign", "--force", "--deep", "-s", "-", made);
+      // Read again: building took a while. A rename does not replace an app that is there.
+      if (ours(app)) rmSync(app, { recursive: true, force: true });
+      renameSync(made, app);
+      tell("-f", app);
+      desk.set("link-script", script);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  // Only now, so that links work all the while.
+  remove(oldPath(home), tell);
+}
+
+export function removeLinks(home = homedir(), tell: Register = register): void {
+  if (process.platform !== "darwin") return;
+  for (const app of [appPath(home), oldPath(home)]) remove(app, tell);
 }
