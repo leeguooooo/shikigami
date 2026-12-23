@@ -6,7 +6,7 @@ import { slopHits } from "../../src/chat-check.ts";
 import { pace } from "../../src/wake-cli.ts";
 import { readState } from "../../src/wake.ts";
 import { reserveReply, settleReply } from "../../src/platforms/lark/routing.ts";
-import { LOOP_LIMIT, beginSend, joinParty, party, sendLimit, setLimit } from "../../src/platforms/lark/party/party.ts";
+import { LOOP_LIMIT, beginSend, joinParty, party, sendLimit } from "../../src/platforms/lark/party/party.ts";
 import { memberLine, partyCommand, type PartyCore } from "../../src/platforms/lark/party/cli.ts";
 import { partyMessages } from "../../src/platforms/lark/party/i18n.ts";
 import { autoCleanupTempDirs, tempDir } from "../tmp";
@@ -56,7 +56,10 @@ test("#37: a group's own hourly limit survives a rejoin and a takeover, and only
   expect(memberLine(member(env), 12, partyMessages("en"))).toContain("PAUSED");
   joinParty({ chat: CHAT, owner: "claude-bbbb0002", cursor: 0, tenant: null }, env);
   expect(sendLimit(member(env))).toBe(LOOP_LIMIT);
-  setLimit(CHAT, null, env);
+  joinParty({ chat: CHAT, owner: "claude-bbbb0002", cursor: 0, tenant: null, keep: true }, env);
+  await run("off");
+  expect(sendLimit(member(env))).toBe(Infinity);
+  expect(memberLine(member(env), 500, partyMessages("en"))).not.toMatch(/sent|PAUSED/);
   expect(member(env).limit).toBeUndefined();
 });
 

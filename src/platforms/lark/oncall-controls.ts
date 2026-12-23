@@ -4,10 +4,10 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
-import { forget, judge, setReview, start, stop, sure, type Fact } from "./know.ts";
+import { forget, judge, setReview, setRule, setTag, start, stop, sure, type Fact, type Rule } from "./know.ts";
 
 const PANEL_MS = 2 * 60_000;
-const ROWS = 8;
+export const ROWS = 8;
 
 export type Act =
   | { do: "all" | "unall" | "pause" | "resume" | "close" | "more" | "trial" | "live" }
@@ -24,15 +24,22 @@ export type Act =
   | { do: "fact"; id: string; ok: boolean }
   /** Messages of the chat's session wait for the user's yes. */
   | { do: "review"; chat: string; on: boolean }
+  /** Tags: who has which, one person's, put one on, and what a tag does. */
+  | { do: "tags" }
+  | { do: "person"; who: string; name: string }
+  | { do: "tag"; who: string; name: string; tag: string }
+  | { do: "rule"; tag: string; rule: Rule }
   /** Whether what a person asks for may be done without asking the user first. */
   | { do: "trust" | "distrust"; id: string; name: string }
-  | { do: "pick"; scope: "person" | "group"; trust?: boolean }
+  | { do: "pick"; scope: "person" | "group"; trust?: boolean; tag?: boolean }
   /** `name` empty: everything. */
   | { do: "ask"; name: string; then: Act };
 export type Panel =
   | { kind: "ask"; name: string; then: Act; epoch: string; at: number }
   | { kind: "know"; items: Fact[]; at: number }
-  | { kind: "pick"; scope: "person" | "group"; trust?: boolean; items: Target[]; token?: string; at: number };
+  | { kind: "tags"; from: number; at: number }
+  | { kind: "person"; who: string; name: string; at: number }
+  | { kind: "pick"; scope: "person" | "group"; trust?: boolean; tag?: boolean; items: Target[]; token?: string; at: number };
 /** What "pause everything" stopped. */
 export type Paused = { all: boolean; targets: Record<string, Target>; groups: { chat: string; name: string }[] };
 
@@ -52,12 +59,13 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
   switch (act.do) {
     case "ask": return { kind: "ask", name: act.name, then: act.then, epoch: p.epoch, at: now };
     case "close": return undefined;
-    case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(await page(desk, act.scope, undefined, act.trust)), at: now };
+    case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(act.tag ? { tag: true } : {}), ...(await page(desk, act.scope, undefined, act.trust, act.tag)), at: now };
     case "more": {
       if (panel?.kind === "know") return { ...panel, items: panel.items.slice(ROWS), at: now };
+      if (panel?.kind === "tags") return { ...panel, from: panel.from + ROWS, at: now };
       if (panel?.kind !== "pick") return undefined;
       const rest = panel.items.slice(ROWS);
-      return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token, panel.trust)), at: now };
+      return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token, panel.trust, panel.tag)), at: now };
     }
     case "trial": desk.setTrial(true); return undefined;
     case "trust":
@@ -75,6 +83,10 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined) throw Error("Expired");
       if (act.what === "start") start(desk); else forget(desk);
       return undefined;
+    case "tags": return { kind: "tags", from: 0, at: now };
+    case "person": return { kind: "person", who: act.who, name: act.name, at: now };
+    case "tag": setTag(desk, act.who, act.name, act.tag, true, now); return { kind: "person", who: act.who, name: act.name, at: now };
+    case "rule": setRule(desk, act.tag, act.rule); return { kind: "tags", from: panel?.kind === "tags" ? panel.from : 0, at: now };
     case "review": setReview(desk, act.chat, act.on); return undefined;
     case "fact":
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
@@ -143,8 +155,9 @@ export const pausedChats = (desk: Desk): string[] => desk.get<string[]>("held-ch
 /** Covered before, by the user's own choice: going on needs no question. */
 const known = (p: Plan, t: Target): boolean => p.exceptions?.[t.chat] !== undefined || p.targets[t.chat] !== undefined;
 
-async function page(desk: Desk, scope: "person" | "group", token?: string, trust = false): Promise<{ items: Target[]; token?: string }> {
-  const p = desk.plan(), found = await desk.candidates(scope, token, trust), wake = desk.wake();
+async function page(desk: Desk, scope: "person" | "group", token?: string, trust = false, tag = false): Promise<{ items: Target[]; token?: string }> {
+  const p = desk.plan(), found = await desk.candidates(scope, token, trust || tag), wake = desk.wake();
+  if (tag) return { token: found.token, items: found.items.filter((t) => t.peer !== undefined) };
   if (trust) { const people = desk.trusted(); return { token: found.token, items: found.items.filter((t) => t.peer !== undefined && !Object.hasOwn(people, t.peer)) }; }
   return { token: found.token, items: found.items.filter((t) => p.targets[t.chat] === undefined && binding(wake, t.chat) === undefined) };
 }

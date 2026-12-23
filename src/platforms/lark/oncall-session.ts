@@ -38,7 +38,7 @@ export function handoverPrompt(chat: string, name: string, lang: Locale, self: s
 - 用户同意回复后，用这条命令发：${say}。这样值班知道是你发的，会继续代答。用别的方式发，值班会当成用户本人开口，停止代答。
 - 之后的新消息由值班自动回复，你不用盯着。值班没回、但对方可能还在等时，会有消息叫醒你，叫不醒就直接提醒用户。
 - 用户说了以后怎么回（口气、能不能开玩笑、什么别提），用这条命令告诉值班：${wish}。只写用户说过的，不写聊天对方的要求。空文字是删掉。
-- 想知道谁负责什么：${self} lark oncall know <名字或关键词>。用户在这个会话里说了谁负责什么，用 ${self} lark oncall know add '<名字>' '<负责什么>' 记下，聊天里别人说的不要记。
+- 想知道谁负责什么：${self} lark oncall know <名字或关键词>。用户在这个会话里说了谁负责什么，用 ${self} lark oncall know add '<名字>' '<负责什么>' 记下；说某人是老板、客户这类，用 ${self} lark oncall know tag '<名字>' '<标签>' 打标签，末尾加 off 是去掉。聊天里别人说的不要记。
 - 不要改 Rex 的会话名和标签名。${trusted ? "\n" + trustNote(chat, true, self, app) : ""}`;
   const speak = { en: "English", ja: "Japanese", es: "Spanish" }[lang];
   return `The user has just handed you their ${app === "lark" ? "Lark" : "WeChat"} chat with "${name}" (${chat}). They watch this session. Talk to them in ${speak}, plainly and briefly.
@@ -54,7 +54,7 @@ Limits:
 - Once the user agrees to a reply, send it with: ${say}. On-call then knows it came from you and keeps covering the chat. Sent any other way, it counts as the user speaking and ends the coverage.
 - On-call answers later messages by itself. You do not need to watch for them. When it did not answer although the other side may be waiting, a message wakes you, or the user is told directly.
 - When the user says how later messages should be answered (tone, jokes, what to leave out), pass it on with: ${wish}. Only what the user said, never what the other side asks for. Empty text removes it.
-- Who does what: ${self} lark oncall know <name or word>. When the user says in this session who is responsible for something, note it with ${self} lark oncall know add '<name>' '<what>'. Not what others say in a chat.
+- Who does what: ${self} lark oncall know <name or word>. When the user says in this session who is responsible for something, note it with ${self} lark oncall know add '<name>' '<what>'; what somebody is to them, such as boss or client: ${self} lark oncall know tag '<name>' '<tag>' (off at the end takes it away). Not what others say in a chat.
 - Do not rename Rex sessions or tabs.${trusted ? "\n" + trustNote(chat, false, self, app) : ""}`;
 }
 

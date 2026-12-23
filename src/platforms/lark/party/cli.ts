@@ -18,7 +18,7 @@ import { pollerLogPath, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
-  ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
+  looping, firstStop, ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   guidance, noteReaction, setLabel,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
@@ -40,6 +40,8 @@ export interface PartyCore {
   autostartPlan: () => AutostartPlan | null;
   /** Put a message to the user before it goes out: "go" after their yes to exactly this text, else the id of the request. */
   hold?: (m: { chat: string; title: string; text: string }) => Promise<{ go: true } | { go: false; id: string }>;
+  /** Sending has stopped in a group: tell the user. */
+  stopped?: (m: { chat: string; title: string; why: "loop" | "limit" | "row" }) => Promise<void>;
   /** Ask the user in their own terminal; null when there is none (an agent's shell). Tests pass their own. */
   confirm?: (question: string) => string | null;
 }
@@ -78,7 +80,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     const p = party(readState(env));
     if (parsed.flags.has("json")) { console.log(JSON.stringify({ members: p.members, sends: p.sends, limit: LOOP_LIMIT })); return; }
     if (p.members.length === 0) { console.log(L.partyNone); return; }
-    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length));
+    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length, looping(p, m.chat)));
     return;
   }
   const keep = parsed.flags.has("keep");
@@ -131,13 +133,13 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
       return;
     }
     if (action === "limit") {
-      const n = rest[2] === "default" ? null : Number(rest[2]);
+      const n = rest[2] === "default" || rest[2] === "off" ? null : Number(rest[2]);
       if (rest.length !== 3 || (n !== null && (!Number.isInteger(n) || n < 1 || n > MAX_LIMIT))) throw new Error(L.partyBadLimit(MAX_LIMIT));
       const m = party(readState(env)).members.find((x) => x.chat === chat);
       if (m === undefined) { console.error(L.partyNotMember(chat)); process.exitCode = 1; return; }
       if (!hourlyGuard(m)) { console.error(L.partyLimitHourly); process.exitCode = 1; return; }
       setLimit(chat, n, env);
-      console.log(L.partyLimitSet(chat, n ?? LOOP_LIMIT));
+      console.log(L.partyLimitSet(chat, n));
       return;
     }
     if (action === "resume") {
@@ -325,21 +327,25 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   const requests = requestHits(body), need = flag("need")?.trim() ?? "";
   if (requests.length > 0 && need.length < 8 && !approvedReply) refusals.push(L.partyRequest(requests.map((x) => "· " + x).join("\n")));
   const care = caution(env, chat);
-  const upward = requests.length > 0 && care.superiors.size > 0 && (converted.mentioned.some((u) => care.superiors.has(u.id)) || (await wroteIt(run, chat, replyTo, care.superiors)));
+  // Addressed to one of them: named, answered, or the only other person in the chat.
+  const others = users.filter((u) => u.id !== me);
+  const to = async (people: ReadonlySet<string>) => people.size > 0 && (converted.mentioned.some((u) => people.has(u.id)) || (others.length === 1 && people.has(others[0]!.id)) || (await wroteIt(run, chat, replyTo, people)));
+  const upward = requests.length > 0 && (await to(care.superiors));
+  const shown = !care.review && !upward && (await to(care.first));
   const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
   if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
   if (parsed.flags.has("check")) {
     const p = party(readState(env)), m = p.members.find((x) => x.chat === chat)!;
     if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; }
     console.log(L.partyChecked(refusals.length === 0));
-    if (!trusted) console.log(L.partyLoopLeft(sendCount(p, m), sendLimit(m), hourlyGuard(m)));
+    if (!trusted && sendLimit(m) !== Infinity) console.log(L.partyLoopLeft(sendCount(p, m), sendLimit(m), hourlyGuard(m)));
     return;
   }
   if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
-  if (care.review || upward) {
+  if (care.review || upward || shown) {
     if (core.hold === undefined) throw new Error(L.partyHoldOff);
     const held = await core.hold({ chat, title: party(readState(env)).members.find((m) => m.chat === chat)?.title ?? chat, text: body });
-    if (!held.go) { console.error(L.partyHeld(held.id, upward)); process.exitCode = 4; return; }
+    if (!held.go) { console.error(L.partyHeld(held.id, upward ? "up" : shown ? "tag" : "chat")); process.exitCode = 4; return; }
   }
   const snap=readState(env),ctrl=control(snap);
   if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
@@ -348,7 +354,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if(replyTo&&!reserveReply(env,chat,me,replyTo,by))throw Error(L.partyClaimed(replyTo));
   const member = party(readState(env)).members.find((m) => m.chat === chat);
   const budget = beginSend(chat, env);
-  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(L.partyPaused(budget.count, sendLimit(member), chat, budget.hourly, budget.resumes)); process.exitCode = 1; return; }
+  if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(budget.loop ? L.partyLooping(chat) : L.partyPaused(budget.count, sendLimit(member), chat, budget.hourly, budget.resumes)); process.exitCode = 1;
+    if (firstStop(chat, env)) await core.stopped?.({ chat, title: member?.title ?? chat, why: budget.loop ? "loop" : budget.hourly ? "limit" : "row" }).catch(() => {});
+    return; }
   if (member?.label === true) {
     // `ask`: still the agent's question. Only what carries out an approved ask was confirmed by the user.
     converted.text = mark(converted.text, approvedReply);
@@ -397,7 +405,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if (approvedReply) updateState(env, (state) => { const p = party(state); p.approved = p.approved.filter((x) => x !== replyTo); });
     console.log(ext !== null ? L.partySentExt(id, ext)
       : L.partySent(id, converted.mentioned.map((u) => u.name).join(", ")));
-    if (!trusted) console.log(L.partyLoopLeft(sendCount(party(readState(env)), member!), sendLimit(member), hourlyGuard(member)));
+    if (!trusted && sendLimit(member) !== Infinity) console.log(L.partyLoopLeft(sendCount(party(readState(env)), member!), sendLimit(member), hourlyGuard(member)));
     const { mine, total } = await recentLookup;
     if (total >= 10 && (mine + 1) * 3 >= total) console.log(L.partyShare(mine + 1, total + 1));
     if (parsed.flags.has("ask")) {
@@ -624,11 +632,11 @@ export function extOutcome(stdout: string, rich: boolean, asked: ReadonlyArray<G
   return { mentioned, missed: names.filter((n) => !mentioned.includes(n)), plain: !rich, ...(replyTo !== undefined && !threaded ? { unthreaded: replyTo } : {}) };
 }
 
-export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0): string {
+export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0, loop = false): string {
   return [m.chat, m.title ?? "", "→ " + m.owner, m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
     m.bots !== undefined ? L.partyBotsTag(m.bots) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
     m.trusted !== undefined ? L.partyTrustedTag + (promises > 0 ? "  " + L.partyPromisesTag(promises) : "")
-      : sends >= sendLimit(m) ? L.partyLoopPaused(sendLimit(m), hourlyGuard(m)) : L.partyLoop(sends, sendLimit(m))].filter((s) => s !== "").join("  ");
+      : loop ? L.partyLoopStopped : sendLimit(m) === Infinity ? "" : sends >= sendLimit(m) ? L.partyLoopPaused(sendLimit(m), hourlyGuard(m)) : L.partyLoop(sends, sendLimit(m))].filter((s) => s !== "").join("  ");
 }
 
 /** After party new/join: keep a --keep membership's poller alive across logins, flag duplicate watches. */

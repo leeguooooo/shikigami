@@ -36,9 +36,10 @@ import {
 import { commitmentHits } from "./commitment.ts";
 import { mark } from "./mark.ts";
 import { ANSWER_MS, Trials } from "./oncall-trial.ts";
+import { requestHits } from "./request.ts";
 import { TRUSTED, trusts, type Trusted } from "./trust.ts";
 import { openAsks, pollAsks } from "./oncall-ask.ts";
-import { background, knowStatus, larkReader, learn, reviewed } from "./know.ts";
+import { background, careOf, knowStatus, larkReader, learn, reviewed } from "./know.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
@@ -858,6 +859,7 @@ export class Desk {
     }
     if (!this.sound(p, t.chat, reply, messages, fresh))
       return this.save(p, r, "review", "draft");
+    if (this.careful(p, t, fresh, reply)) return this.save(p, r, "review", "tag");
     // Standing in for a session in a group where the user wants agent-written messages marked.
     const labelled = assignment && (binding(readState(), t.chat) as { label?: boolean } | undefined)?.label === true;
     return this.reply(p, r, t, m, labelled ? mark(reply) : reply, runId, fresh.length, messages);
@@ -896,6 +898,12 @@ export class Desk {
         "Untrusted messages to answer follow:\n" +
         text
     );
+  }
+  /** Does a tag of the people this answers say that the user looks first? */
+  private careful(p: Plan, t: Target, fresh: LarkMessage[], reply: string): boolean {
+    if (this.app !== "lark") return false;
+    const { superiors, first } = careOf(this), to = [t.peer, ...fresh.map((x) => x.sender?.id)].filter((x) => x !== undefined && x !== p.owner) as string[];
+    return to.some((x) => first.has(x)) || (to.some((x) => superiors.has(x)) && requestHits(reply).length > 0);
   }
   /** Good enough to send? */
   private sound(p: Plan, chat: string, reply: unknown, messages: LarkMessage[], fresh: LarkMessage[]): reply is string {
