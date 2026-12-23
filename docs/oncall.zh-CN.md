@@ -225,7 +225,7 @@ Mac 上配置好 wechat-use（`wechat-use init`）并打开微信后，值班标
 
 装有支持式神的 [claude-statusbar](https://github.com/leeguooooo/claude-code-usage-bar) 时，每个 Claude Code 会话的状态栏都会显示值班状态：接管了几个人、几个群，后面有「暂停」或「恢复」。按住 Cmd 点「式神」会打开值班标签。
 
-点击需要 macOS 和支持链接的终端，比如 Rex。装了状态栏的 Mac 上，值班服务会放一个小程序 `~/Applications/Shikigami.app` 来接收点击，`oncall uninstall` 会一起移除。网页也能打开这类链接，所以暂停和恢复的链接带口令，状态一变就失效。状态栏里不能开全局接管。
+点击需要 macOS 和支持链接的终端，比如 Rex。装了状态栏的 Mac 上，值班服务会放一个小程序 `~/Applications/Shikigami Links.app` 来接收点击，`oncall uninstall` 会一起移除。0.31 及以前它叫 `Shikigami.app`，和现在的 Mac App 重名，升级后值班服务会自己迁走旧的。网页也能打开这类链接，所以暂停和恢复的链接带口令，状态一变就失效。状态栏里不能开全局接管。
 
 其他工具可以用下面的命令读同一份状态。输出不含聊天名，没装值班时退出码是 1：
 

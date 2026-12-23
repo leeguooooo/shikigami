@@ -208,7 +208,7 @@ Replies go out through your personal WeChat account. WeChat does not offer this 
 
 [claude-statusbar](https://github.com/leeguooooo/claude-code-usage-bar), in a version that supports Shikigami, shows on-call in every Claude Code session: how many people and groups are covered, and a link that pauses everything or resumes it. Cmd-click the name to open the on-call tab.
 
-The links need macOS and a terminal that opens links, such as Rex. For them the service puts a small app, `~/Applications/Shikigami.app`, on Macs where the status bar is installed. `oncall uninstall` removes it. Any web page can open such a link, so the one that pauses or resumes carries a code that stops working as soon as the state changes. Covering all chats is not offered there.
+The links need macOS and a terminal that opens links, such as Rex. For them the service puts a small app, `~/Applications/Shikigami Links.app`, on Macs where the status bar is installed. Up to 0.31 it was called `Shikigami.app`, which is now the name of the Mac app; the service moves it. `oncall uninstall` removes it. Any web page can open such a link, so the one that pauses or resumes carries a code that stops working as soon as the state changes. Covering all chats is not offered there.
 
 Other tools can read the same summary. It has no chat names, and exits with 1 when on-call is not installed:
 
