@@ -68,6 +68,24 @@ Two more buttons beside a chat take you there:
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
+## Who does what
+
+Shikigami can work out from your Lark chats what you and your colleagues are responsible for, so that sessions and on-call know whom something belongs to. Nothing is read until you press **Get to know** on the on-call tab and confirm.
+
+- **First reading.** The chats you wrote in during the last 30 days, at most the 40 busiest and the newest 300 messages of each. One chat at a time, which can take half an hour. Replies to people go on meanwhile.
+- **After that** it looks every four hours and reads on where it stopped, once a chat has at least six new messages. When someone took something over, the old entry is dropped, or you are asked if you had confirmed it.
+- **You confirm.** What is read out of a chat is a guess, listed on the tab with **Right** and **Wrong**. Drafts only use what you confirmed. A wrong one is not brought up again. Entries without support for 60 days count as possibly outdated.
+- **Say it once.** Tell any session "Karl is responsible for this now" and it notes it with `shikigami lark oncall know add`. Such an entry counts as confirmed.
+- **Your own style** is learned from lines you typed yourself. Messages that agents sent under your name are left out.
+
+```sh
+shikigami lark oncall know [<name or word>]                         # confirmed entries and guesses
+shikigami lark oncall know add <name|me> '<responsible for>' [<id it replaces>]
+shikigami lark oncall know wrong <id>
+```
+
+The text of the chats goes to the model that writes the drafts. The notes stay on this Mac. The model is told to leave out private life, judgements of people and secrets. Entries have no effect on whom you trust. **Stop learning** keeps the notes, **Forget everything** (under the list) deletes them. WeChat is not read.
+
 ## Decisions that sessions need from you
 
 A session that needs your decision, for example before a production release, can put it to you instead of waiting in its own tab:
