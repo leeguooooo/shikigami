@@ -1,5 +1,5 @@
 // Package icons holds the app's icons: Lucide's (see lucide/LICENSE), and the
-// paper figure that stands for the app.
+// fox that stands for the app.
 package icons
 
 import (
@@ -11,6 +11,9 @@ import (
 
 //go:embed lucide/*.svg
 var files embed.FS
+
+//go:embed fox.png
+var fox []byte
 
 func lucide(name string) *ui.SVG {
 	b, err := files.ReadFile("lucide/" + name + ".svg")
@@ -72,9 +75,15 @@ var (
 	Mail              = lucide("mail")
 )
 
-// FigureShape is the outline of a hitogata, the paper figure a shikigami is
-// called with, in a box of 24 by 24.
-const FigureShape = `<path d="M12 1.6a3.4 3.4 0 0 1 1.9 6.2h6.9a1 1 0 0 1 1 1v5.1a.8.8 0 0 1-1 .8l-4.5-1.2 1.6 7.6a1 1 0 0 1-1 1.2H7.1a1 1 0 0 1-1-1.2l1.6-7.6-4.5 1.2a.8.8 0 0 1-1-.8V8.8a1 1 0 0 1 1-1h6.9A3.4 3.4 0 0 1 12 1.6z"/>`
+// Fox is the project's artwork (docs/assets/shikigami.png), made smaller by
+// internal/appicon.
+var Fox = func() *ui.Bitmap {
+	b, err := ui.DecodeBitmap(fox)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
 
-// Figure is the app's mark.
-var Figure = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">` + FigureShape + `</svg>`))
+// Head is the outline of the same fox in one color, for the menu bar.
+var Head = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="129 28 915 915" fill="currentColor"><path fill-rule="evenodd" d="M218 45 555 322 604 312 650 324 930 72 1003 440 943 578 1035 726 603 928 138 730 230 578 155 440ZM375 541 530 642 588 735 510 768 368 750 282 650ZM823 541 672 642 615 735 692 768 835 747 918 650ZM258 130 445 415 285 452 262 560 213 435ZM902 150 755 418 890 455 910 560 952 435Z"/></svg>`))

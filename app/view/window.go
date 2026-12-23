@@ -127,7 +127,18 @@ func (m *Model) status() {
 type mood struct {
 	title, sub string
 	tone       tone
-	icon       *ui.SVG
+	icon       *ui.SVG // nil for the app's fox: nothing is out of the ordinary
+}
+
+// face is the mood as a picture.
+func (m *Model) face(size float32) {
+	ui.DynamicOn(func() *ui.SVG { return m.mood().icon }, func(icon *ui.SVG) {
+		if icon == nil {
+			ui.Image(icons.Fox).Style(s.Width(size), s.Height(size), s.NoShrink(true))
+			return
+		}
+		glyph(icon, ui.Untrack(m.mood).tone, size)
+	})
 }
 
 // mood is the state of everything in one line, the worst first.
@@ -141,11 +152,11 @@ func (m *Model) mood() mood {
 	case x.Trial:
 		return mood{t.Trying, t.TryingSub, toneAccent, icons.PencilLine}
 	case !x.All && !x.WeChatAll && m.covered() == 0:
-		return mood{t.Standby, t.StandbySub, toneQuiet, icons.Figure}
+		return mood{t.Standby, t.StandbySub, toneQuiet, nil}
 	case x.All:
-		return mood{t.OnDuty, t.LookingAfterAll, toneGood, icons.Figure}
+		return mood{t.OnDuty, t.LookingAfterAll, toneGood, nil}
 	}
-	return mood{t.OnDuty, t.LookingAfter(m.covered()), toneGood, icons.Figure}
+	return mood{t.OnDuty, t.LookingAfter(m.covered()), toneGood, nil}
 }
 
 // column is the top of a page, in the place of a title bar, in line with the

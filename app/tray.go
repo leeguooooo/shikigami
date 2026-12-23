@@ -13,7 +13,7 @@ import (
 	"github.com/leeguooooo/shikigami/app/view"
 )
 
-// mark draws the figure for the menu bar, which tints it: faint while
+// mark draws the fox's head for the menu bar, which tints it: faint while
 // nothing is answered.
 func mark(faint bool) []byte {
 	ink := s.RGB(0, 0, 0)
@@ -22,7 +22,7 @@ func mark(faint bool) []byte {
 	}
 	img := ui.Render(func() {
 		ui.Current().Root().Style(s.Background(s.Transparent), s.Align(s.Center), s.Justify(s.Center))
-		ui.Icon(icons.Figure).Style(s.Width(17), s.Height(17), s.TextColor(ink))
+		ui.Icon(icons.Head).Style(s.Width(17), s.Height(17), s.TextColor(ink))
 	}, 18, 18, 2)
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)

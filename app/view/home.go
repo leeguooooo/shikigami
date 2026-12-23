@@ -55,10 +55,7 @@ func (m *Model) switches() {
 func (m *Model) hero() {
 	t := m.T
 	ui.Row().Style(s.Gap(16), s.Padding(8, 4), s.NoShrink(true)).Children(func() {
-		ui.DynamicOn(func() *ui.SVG { return m.mood().icon }, func(icon *ui.SVG) {
-			look := ui.Untrack(m.mood).tone
-			glyph(icon, look, 52)
-		})
+		m.face(52)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(func() string { return m.mood().title }).Style(display)
 			ui.Text(func() string {

@@ -35,8 +35,8 @@ Cmd+Shift+P pauses everything.
 | `desk/demo` | the made-up service |
 | `view` | the pages, the menu bar's panel and their state |
 | `words` | every text; a language is one value of `Text` |
-| `icons` | [Lucide](https://lucide.dev) 0.460.0 (ISC), and the app's figure |
-| `internal/appicon` | draws `resources/icon.png` |
+| `icons` | [Lucide](https://lucide.dev) 0.460.0 (ISC), and the app's fox |
+| `internal/appicon` | makes `resources/icon.png` and `icons/fox.png` from `docs/assets/shikigami.png` |
 
 The rules of what must be confirmed belong to the service. `Do` answers with a question instead of acting,
 and `Confirm` takes only that question's ID.
