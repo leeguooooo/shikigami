@@ -11,6 +11,7 @@ import { running, Sessions, systemDeps, Trouble, typed } from "../../sessions/in
 import { ocsHome } from "../../store.ts";
 import { meets, OUR_APP } from "../../signed-parent.ts";
 import { home, receiverRunning, type Desk } from "./oncall.ts";
+import { localeOf } from "../../i18n.ts";
 import { marks, openAsks, toChat, type Ask } from "./oncall-ask.ts";
 import { clockText, words as followWords } from "./followup.ts";
 import { roster } from "./oncall-absent.ts";
@@ -216,7 +217,7 @@ export class AppSession {
     return this.wonder(name, why, work, chat && this.chatName(chat));
   }
   /** A request with what else the user should know before they agree, such as that the session's own check stopped it. */
-  private request(a: Ask, text: string): string { const l = this.locale ?? this.desk.get<Locale>("locale") ?? "en"; return [this.follow(a, text, l), ...marks(a, l)].join("\n\n"); }
+  private request(a: Ask, text: string): string { const l = this.locale ?? localeOf(this.desk.get("locale")); return [this.follow(a, text, l), ...marks(a, l)].join("\n\n"); }
   /** On-call wrote what is around a follow-up's text in its own language. The text itself is shown as it goes out. */
   private follow(a: Ask, text: string, l: Locale): string {
     if (!a.follow) return text;
@@ -275,7 +276,7 @@ export class AppSession {
       case "agree": case "refuse": {
         const a = openAsks(lark).find((x) => x.id === w.id);
         if (!a) throw new Refused("gone", "Already answered");
-        return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: this.request(a, a.message_for ? toChat(this.nameOf(lark, a.message_for.chat), this.locale ?? lark.get<Locale>("locale") ?? "en") + "\n\n" + this.message(a) : a.text) };
+        return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: this.request(a, a.message_for ? toChat(this.nameOf(lark, a.message_for.chat), this.locale ?? localeOf(lark.get("locale"))) + "\n\n" + this.message(a) : a.text) };
       }
       case "right": case "wrong": return { parts: [{ desk: lark, act: { do: "fact", id: w.id, ok: w.do === "right" } }] };
       case "rule":

@@ -85,14 +85,14 @@ test("in English no command shows a Chinese character", async () => {
     const out = await run(c, { SHIKIGAMI_LANG: "en" });
     expect([c.join(" "), HAN.test(out) ? out : ""]).toEqual([c.join(" "), ""]);
   });
-}, 120_000);
+}, 300_000); // 3 s on a quiet computer, minutes on a busy one
 test("a language that is not written falls back to English, and help comes in all four", async () => {
   expect(await run(["lark", "--help"], { LC_ALL: "fr_FR.UTF-8" })).toStartWith("usage: ");
   const pages = [...PLATFORMS.map((x) => [x, "--help"]), ["lark", "party", "--help"], ["skill", "--help"]];
   await each(([["zh", "用法"], ["ja", "使い方"], ["es", "uso"]] as const).flatMap(([l, start]) => pages.map((p) => ({ l, start, p }))), async ({ l, start, p }) => {
     expect([l, p, (await run(p, { SHIKIGAMI_LANG: l })).startsWith(start)]).toEqual([l, p, true]);
   });
-}, 60_000);
+}, 300_000);
 
 test("the commands that help and follow-ups teach are understood, in every language", () => {
   const now = new Date(2026, 11, 23, 14, 0).getTime();

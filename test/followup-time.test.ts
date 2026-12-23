@@ -87,6 +87,20 @@ test("Japanese and Spanish messages to oneself", () => {
 });
 
 test("a release asked about or ordered, in Japanese and Spanish", () => {
-  for (const x of ["リリースが終わったか", "本番に出ましたか", "デプロイの状況", "si ya está en producción", "cómo va el despliegue"]) expect([x, graveHits(x)]).toEqual([x, []]);
-  for (const x of ["旧テーブルを削除して", "本番にデプロイしてください", "パスワードを教えて", "que borre la tabla", "si puede desplegarlo", "que me dé permisos"]) expect([x, graveHits(x).length]).toEqual([x, 1]);
+  const asked = ["リリースが終わったか", "本番に出ましたか", "デプロイの状況", "デプロイの進捗はどうですか", "もう公開されていますか", "権限は付与済みか", "いつリリースするか", "削除が完了したかどうか", "予約の取り消しが済んだか",
+    "si ya está en producción", "cómo va el despliegue", "¿ya está desplegado?", "¿Está publicado?", "¿se ha publicado ya?", "«¿cuándo sale a producción?»", "¿Cómo va el despliegue?", "si el pago ha llegado", "si han dado acceso", "si ha comprobado el borrador", "\"Is it deployed?\""];
+  for (const x of asked) expect([x, graveHits(x)]).toEqual([x, []]);
+  const ordered = [
+    // Access and secrets.
+    "dame acceso al servidor", "¿me das acceso?", "si me das acceso", "si nos puede dar los accesos", "que me dé permisos", "pásame la llave", "envíame las credenciales", "cuál es la contraseña", "la clave de la API", "autorízame",
+    "アクセス権をください", "サーバーのアクセス権を付与して", "アクセス権をもらえますか", "鍵を貸して", "ログイン情報を送って", "パスワードを教えて", "権限をつけてくれるか", "APIキーを共有して", "トークンを発行していただけますか",
+    // Money.
+    "comprar dos licencias", "cómprame una licencia", "gasta lo que haga falta", "que pague la factura", "págalo hoy", "transfiérele el dinero", "si puede hacer el reembolso", "ライセンスを購入して", "課金してください", "代金を払って", "振り込んで", "買っておいて", "返金できるか",
+    // Deleting.
+    "que borre la tabla", "bórrala", "elimínalo", "si borras la tabla", "ya borra la tabla", "vacía la base", "旧テーブルを削除して", "ログを消して", "データを消してもいいか", "DBを初期化して", "状況を見て削除して", "削除するか",
+    // Releasing.
+    "publicar la versión nueva", "publícalo", "lanzar la versión 1.2", "subir a producción", "súbelo a producción", "si puede desplegarlo", "¿puedes desplegarlo?", "despliégalo ya", "si ya está listo publícalo", "¿Ya está? Publícalo.", "本番にデプロイしてください", "リリースして", "公開して", "ロールバックして",
+  ];
+  for (const x of ordered) expect([x, graveHits(x).length]).toEqual([x, 1]);
+  for (const x of ["si ya ha comprobado el informe", "si ha leído el borrador", "si comprende el plan", "会議は終わったか", "資料を確認したか"]) expect([x, graveHits(x)]).toEqual([x, []]);
 });
