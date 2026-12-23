@@ -192,10 +192,14 @@ export class WechatDesk extends Desk {
       if (busy || p.allSince > 0 || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
       this.set("lastPoll", Date.now());
       this.set("error", null);
+      this.set("failing", null);
     } catch (e) {
       const text = e instanceof Error ? e.message.slice(0, 100) : "check WeChat";
-      // A short gap in reading is not an outage: only say so when it lasts.
-      if (!BUSY.test(text) || Date.now() - (this.get<number>("lastPoll") ?? 0) > BUSY_MS) this.set("error", text);
+      // A short gap in reading is not an outage: only say so when it lasts. Counted from the first failed round, as
+      // lastPoll also moves on when only some chats could be read.
+      const since = this.get<number>("failing") ?? Date.now();
+      this.set("failing", since);
+      if (!BUSY.test(text) || Date.now() - since > BUSY_MS) this.set("error", text);
     }
     this.observe(!this.get("error"));
     for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {

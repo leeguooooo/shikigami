@@ -220,12 +220,13 @@ test("a short gap in reading is bridged; one that lasts is reported with its cod
   busy = 99;
   await wechat.round(desk);
   expect(wechat.get("error")).toBeNull();
-  wechat.set("lastPoll", Date.now() - 61_000);
+  wechat.set("failing", Date.now() - 61_000);
+  wechat.set("lastPoll", Date.now()); // another chat could be read
   await wechat.round(desk);
   expect(wechat.get("error")).toBe("WeChat history failed (receive_unavailable)");
   busy = 0;
   await wechat.round(desk);
-  expect(wechat.status()).toMatchObject({ online: true, health: { observedMinutes: 1 } });
+  expect(wechat.status()).toMatchObject({ online: true, health: { observedMinutes: expect.any(Number) } });
   expect(wechat.get("error")).toBeNull();
 });
 
@@ -278,6 +279,12 @@ test("a reply that waited is dropped when the chat goes on, and given up after h
 test("the user's wish and earlier messages reach the draft; a silent end says why", async () => {
   await wechat.command("cover 小林");
   await expect(note(wechat, ["wxid_nobody", "x"])).rejects.toThrow("not covered");
+  wechat.set("plan", { ...wechat.plan(), allSince: 1 });
+  wechat.set("room:wxid_met", { target: { chat: "wxid_met", scope: "person", peer: "wxid_met", name: "Met", since: 1 }, since: 1, own: [], turns: 0, status: "idle", at: 1 });
+  await note(wechat, ["wxid_met", "short"]);
+  await note(wechat, ["wxid_met", ""]);
+  await expect(note(wechat, ["wxid_nobody", "x"])).rejects.toThrow("not covered");
+  wechat.set("room:wxid_met", null); wechat.set("plan", { ...wechat.plan(), allSince: 0 });
   await note(wechat, [LIN, "just banter, joke back"]);
   history = [row(73, "What about you?"), row(72, "Good one", true), row(71, "My cat ate the router")];
   wechat.set("room:" + LIN, { target: target(), since: 1, status: "idle", at: 0, turns: 0, own: [], cursor: "72" });

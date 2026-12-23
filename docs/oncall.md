@@ -48,7 +48,7 @@ Each chat has its own state:
 
 Messages that arrive while a chat is paused, off or back with you are not answered later. **Pause everything** also pauses the groups that sessions follow. Resuming brings back the same chats. Stopping "cover all" goes back to the chats you had chosen before it. Turning off a group stops following it: you stay in the group and the session stays open.
 
-You can say how a chat should be answered, for example "only banter, joke back". Tell the chat's session, which passes it on with `shikigami lark oncall note <chat> '<text>'` (`wechat` for WeChat). The tab shows it as 📝 beside the name. It stays through a pause and goes when the chat is handed back. When on-call decides that a message needs no reply, the tab says why.
+You can say how a chat should be answered, for example "only banter, joke back". Tell the chat's session, which passes it on with `shikigami lark oncall note <chat> '<text>'` (`wechat` for WeChat). The tab shows it as 📝 beside the name. It stays through a pause and when you write in the chat yourself. It goes when you turn coverage of the chat off. When on-call decides that a message needs no reply, the tab says why.
 
 Two more buttons beside a chat take you there:
 

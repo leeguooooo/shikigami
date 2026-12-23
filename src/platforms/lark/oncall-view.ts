@@ -209,7 +209,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "10 replies within an hour",
     long: "Messages too long",
     draft: "The draft failed the checks, not sent",
-    front: "WeChat stayed in front, so the reply was not sent",
+    front: "WeChat refused the reply while its window was in front, and then it was too late",
   },
   zh: {
     unread: "图片或文件，等你看",
@@ -220,7 +220,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "一小时已回 10 条",
     long: "消息太长",
     draft: "草稿没通过检查，没有发",
-    front: "微信窗口一直在最前面，没发出去",
+    front: "微信窗口在最前面时发不出去，等久了没再发",
   },
   ja: {
     unread: "画像かファイルです。ご確認ください",
@@ -231,7 +231,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "1時間に10件返信済み",
     long: "メッセージが長すぎます",
     draft: "下書きが確認を通らず、未送信",
-    front: "WeChatが前面のままで、送信できませんでした",
+    front: "WeChatが前面にあり送信できず、時間切れになりました",
   },
   es: {
     unread: "Imagen o archivo, míralo tú",
@@ -242,7 +242,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "10 respuestas en una hora",
     long: "Mensajes demasiado largos",
     draft: "El borrador no pasó la revisión, no se envió",
-    front: "WeChat siguió en primer plano; no se envió",
+    front: "WeChat estaba en primer plano y rechazó el envío; ya era tarde para reintentar",
   },
 };
 export function language(line: string): Locale {

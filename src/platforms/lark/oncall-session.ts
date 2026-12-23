@@ -8,6 +8,7 @@ import type { Desk } from "./oncall.ts";
 import type { Exec } from "./oncall-jump.ts";
 import type { Locale } from "./oncall-view.ts";
 import { safe } from "./oncall-menu.ts";
+import { permitted } from "./oncall-policy.ts";
 import { selfCommand } from "../../idle.ts";
 import { textHash } from "./sent-log.ts";
 import { sessionOf, transcript } from "./reopen.ts";
@@ -135,7 +136,10 @@ export async function say(desk: Desk, chat: string, text: string): Promise<void>
 export async function note(desk: Desk, args: string[]): Promise<void> {
   const [chat, text] = args;
   if (args.length !== 2 || !chat || text!.length > 500) throw Error("note <chat> <text of at most 500 characters>");
-  if (!desk.get("session:" + chat) && !desk.plan()?.targets[chat]) throw Error("This chat is not covered");
+  const plan = desk.plan();
+  // Covering everything, a chat is known by its room only.
+  const covered = plan && desk.rooms().some((r) => r.target.chat === chat && permitted(plan, r.target));
+  if (!desk.get("session:" + chat) && !plan?.targets[chat] && !covered) throw Error("This chat is not covered");
   if (text!.trim() === "") desk.db.run("delete from local where k=?", ["note:" + chat]);
   else desk.set("note:" + chat, text!.trim());
   console.log(text!.trim() === "" ? "Note removed" : "Noted for the next replies");
