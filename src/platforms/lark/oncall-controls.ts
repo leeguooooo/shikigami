@@ -14,12 +14,14 @@ export type Act =
   | { do: "mute" | "unmute"; chat: string; name: string }
   /** Stop following it for good. The user stays in the group and the session stays open. */
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
-  | { do: "pick"; scope: "person" | "group" }
+  /** Whether what a person asks for may be done without asking the user first. */
+  | { do: "trust" | "distrust"; id: string; name: string }
+  | { do: "pick"; scope: "person" | "group"; trust?: boolean }
   /** `name` empty: everything. */
   | { do: "ask"; name: string; then: Act };
 export type Panel =
   | { kind: "ask"; name: string; then: Act; epoch: string; at: number }
-  | { kind: "pick"; scope: "person" | "group"; items: Target[]; token?: string; at: number };
+  | { kind: "pick"; scope: "person" | "group"; trust?: boolean; items: Target[]; token?: string; at: number };
 /** What "pause everything" stopped. */
 export type Paused = { all: boolean; targets: Record<string, Target>; groups: { chat: string; name: string }[] };
 
@@ -38,13 +40,18 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
   switch (act.do) {
     case "ask": return { kind: "ask", name: act.name, then: act.then, epoch: p.epoch, at: now };
     case "close": return undefined;
-    case "pick": return { kind: "pick", scope: act.scope, ...(await page(desk, act.scope)), at: now };
+    case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(await page(desk, act.scope, undefined, act.trust)), at: now };
     case "more": {
       if (panel?.kind !== "pick") return undefined;
       const rest = panel.items.slice(ROWS);
-      return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token)), at: now };
+      return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token, panel.trust)), at: now };
     }
     case "trial": desk.setTrial(true); return undefined;
+    case "trust":
+      if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
+      desk.setTrusted(act.id, act.name);
+      return undefined;
+    case "distrust": desk.setTrusted(act.id, null); return undefined;
     case "all":
     case "live":
     case "start":
@@ -104,7 +111,8 @@ export const pausedChats = (desk: Desk): string[] => desk.get<string[]>("held-ch
 /** Covered before, by the user's own choice: going on needs no question. */
 const known = (p: Plan, t: Target): boolean => p.exceptions?.[t.chat] !== undefined || p.targets[t.chat] !== undefined;
 
-async function page(desk: Desk, scope: "person" | "group", token?: string): Promise<{ items: Target[]; token?: string }> {
-  const p = desk.plan(), found = await desk.candidates(scope, token), wake = desk.wake();
+async function page(desk: Desk, scope: "person" | "group", token?: string, trust = false): Promise<{ items: Target[]; token?: string }> {
+  const p = desk.plan(), found = await desk.candidates(scope, token, trust), wake = desk.wake();
+  if (trust) { const people = desk.trusted(); return { token: found.token, items: found.items.filter((t) => t.peer !== undefined && !Object.hasOwn(people, t.peer)) }; }
   return { token: found.token, items: found.items.filter((t) => p.targets[t.chat] === undefined && binding(wake, t.chat) === undefined) };
 }
