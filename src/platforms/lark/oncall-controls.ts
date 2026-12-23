@@ -4,6 +4,7 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide } from "./oncall-ask.ts";
 import { EVERYBODY } from "./trust.ts";
+import { forget, judge, start, stop, sure, type Fact } from "./know.ts";
 
 const PANEL_MS = 2 * 60_000;
 const ROWS = 8;
@@ -18,6 +19,9 @@ export type Act =
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
   /** The user's answer to a session's request. */
   | { do: "answer"; id: string; yes: boolean }
+  /** Learning who does what from the chats, and the user's word on what was learned. */
+  | { do: "know"; what: "start" | "stop" | "list" | "forget" }
+  | { do: "fact"; id: string; ok: boolean }
   /** Whether what a person asks for may be done without asking the user first. */
   | { do: "trust" | "distrust"; id: string; name: string }
   | { do: "pick"; scope: "person" | "group"; trust?: boolean }
@@ -25,10 +29,12 @@ export type Act =
   | { do: "ask"; name: string; then: Act };
 export type Panel =
   | { kind: "ask"; name: string; then: Act; epoch: string; at: number }
+  | { kind: "know"; items: Fact[]; at: number }
   | { kind: "pick"; scope: "person" | "group"; trust?: boolean; items: Target[]; token?: string; at: number };
 /** What "pause everything" stopped. */
 export type Paused = { all: boolean; targets: Record<string, Target>; groups: { chat: string; name: string }[] };
 
+export const shownFacts = (p: Extract<Panel, { kind: "know" }>): Fact[] => p.items.slice(0, ROWS);
 export const shownItems = (p: Extract<Panel, { kind: "pick" }>): Target[] => p.items.slice(0, ROWS);
 export const fresh = (p: Panel | undefined, now = Date.now()): Panel | undefined => (p !== undefined && now - p.at < PANEL_MS ? p : undefined);
 
@@ -46,6 +52,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "close": return undefined;
     case "pick": return { kind: "pick", scope: act.scope, ...(act.trust ? { trust: true } : {}), ...(await page(desk, act.scope, undefined, act.trust)), at: now };
     case "more": {
+      if (panel?.kind === "know") return { ...panel, items: panel.items.slice(ROWS), at: now };
       if (panel?.kind !== "pick") return undefined;
       const rest = panel.items.slice(ROWS);
       return { ...panel, ...(rest.length > 0 || panel.token === undefined ? { items: rest } : await page(desk, panel.scope, panel.token, panel.trust)), at: now };
@@ -60,6 +67,15 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       if (act.id === EVERYBODY) await desk.setTrustAll(false);
       else desk.setTrusted(act.id, null, act.name);
       return undefined;
+    case "know":
+      if (act.what === "list") return { kind: "know", items: sure(desk), at: now };
+      if (act.what === "stop") { stop(desk); return undefined; }
+      if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined) throw Error("Expired");
+      if (act.what === "start") start(desk); else forget(desk);
+      return undefined;
+    case "fact":
+      if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
+      return panel?.kind === "know" ? { ...panel, items: panel.items.filter((f) => f.id !== act.id), at: now } : panel;
     case "answer":
       // A yes needs the whole request on the screen first.
       if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");

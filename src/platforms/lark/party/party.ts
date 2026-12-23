@@ -1,6 +1,7 @@
 import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
+import { knows } from "../know.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
 //
 // Each person takes part as themselves: their agent speaks with their own lark-cli user login, and
@@ -221,6 +222,8 @@ export interface PartyNoteText {
   brief?: (chat: string, id: string, trusted: boolean) => string;
   /** Added when people the user trusts wrote: no "--ask" for what they ask. */
   person?: (names: string) => string;
+  /** Where to look up who does what, once the user has confirmed something. */
+  know?: string;
   /** `only` for a trusted group: no "--ask and wait". */
   onlyTrusted?: string;
   quoted: string;
@@ -552,7 +555,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
   const context = deps.context?.(member.owner) ?? null;
   const brief = deps.text.brief !== undefined && knowsRules(member, context, deps.now());
-  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text, brief, readTrusted(deps.env, deps.selfUser)));
+  const code = await deps.deliver(member.owner, partyBatchNote(items, member, deps.text.know !== undefined && !brief && knows(deps.env) ? { ...deps.text, silent: deps.text.silent + "\n" + deps.text.know } : deps.text, brief, readTrusted(deps.env, deps.selfUser)));
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {
     state.inflight = state.inflight.filter((x) => !keys.includes(x));
