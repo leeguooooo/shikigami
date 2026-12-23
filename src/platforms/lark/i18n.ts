@@ -1,5 +1,6 @@
 import { firstWord, replyStyle } from "../../reply-style.ts";
-import type { Lang } from "../../i18n.ts";
+import type { Locale } from "../../i18n.ts";
+import { wakeMessages, type WakeNames } from "../../i18n-wake.ts";
 const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
     "       shikigami lark oncall install | status | uninstall | followup add <name> '<time>' '<what to ask>' | <command>\n" +
@@ -70,6 +71,7 @@ const en = {
 const zh: typeof en = {
   usage: "用法: shikigami lark send|reply [--to <地址>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply 的参数>\n" +
     "      shikigami lark oncall install | status | uninstall | followup add <名字> '<时间>' '<问什么>' | <交接指令>\n" +
+    "      shikigami lark cover <open_id> [--for 15m] [--external <名字>] [--reply-to <om_id>]\n" +
     "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
     "      shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "      shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <条数>]\n" +
@@ -133,4 +135,77 @@ const zh: typeof en = {
   onlyLark: "只有 shikigami lark reply 能回到飞书；下面那行 ocs Reply 回不到飞书。",
   authFailed: (detail) => "[飞书] lark-cli 读不了飞书（" + detail + "），回复暂时收不到。运行 lark-cli auth login（个人身份）登录即可，轮询会自己恢复。",
 };
-export function larkMessages(lang: Lang): typeof en { return lang === "zh" ? zh : en; }
+/** Where Lark says the same as the other chat apps, the shared text is used. */
+const names: WakeNames = {
+  id: "lark", name: { en: "Lark", zh: "飞书", ja: "Lark", es: "Lark" }, cli: "lark-cli",
+  install: {
+    en: "set OCS_LARK_CLI or install it: npm i -g @larksuite/cli", zh: "设置 OCS_LARK_CLI，或安装：npm i -g @larksuite/cli",
+    ja: "OCS_LARK_CLI を設定するか、インストールしてください: npm i -g @larksuite/cli", es: "define OCS_LARK_CLI o instálalo: npm i -g @larksuite/cli",
+  },
+  login: { en: "lark-cli auth login (user identity)", zh: "lark-cli auth login（个人身份）", ja: "lark-cli auth login（ユーザー本人の権限）", es: "lark-cli auth login (con tu identidad de usuario)" },
+  idHint: { en: "a Lark message id (om_…)", zh: "飞书消息号（om_…）", ja: "Lark のメッセージ ID（om_…）", es: "un identificador de mensaje de Lark (om_…)" },
+  passThrough: "lark-cli im +messages-send|+messages-reply",
+};
+const LIST = "https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-reaction/emojis-introduce";
+const ja: typeof en = {
+  ...wakeMessages("ja", names),
+  replyStyle: en.replyStyle,
+  usage: "使い方: shikigami lark send|reply [--to <アドレス>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply のオプション>\n" +
+    "        shikigami lark oncall install | status | uninstall | followup add <名前> '<日時>' '<聞く内容>' | <コマンド>\n" +
+    "        shikigami lark cover <open_id> [--for 15m] [--external <名前>] [--reply-to <om_id>]\n" +
+    "        shikigami lark watch <om_id> [--to <アドレス>] [--for <期間>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "        shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
+    "        shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <件数>]\n" +
+    "        shikigami lark party new <グループ名> [--with <名前|メール|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <アドレス>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <名前> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <本文>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <件数>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
+  windows: "shikigami lark は Windows にはまだ対応していません（Windows の lark-cli は .cmd ラッパーで、本文を解釈し直してしまうため）",
+  badReaction: (v, like) => "Lark のリアクション emoji_type ではありません（大文字と小文字を区別します）: " + v + (like !== null ? "（" + like + " のことですか？）" : "") + "。一覧: " + LIST,
+  reminder: en.reminder,
+  statusAutostart: (state, needed) => "shikigami lark: ログイン時の自動起動: " + (state === "on" ? "オン" : state === "stale" ? "無効（別の場所の ocs を指しています。shikigami lark autostart on を実行してください）" : "オフ") +
+    (state !== "on" && needed ? "。--keep のグループに必要です: shikigami lark autostart on" : ""),
+  statusContext: (owner, tokens, big, start) => "shikigami lark: " + owner + " のコンテキストは約 " + Math.round(tokens / 1000) + "k トークン" +
+    (typeof start === "number" ? "、起動時は約 " + Math.round(start / 1000) + "k" : "") + "（起こされるたびに読み直します" +
+    (big ? "。大半は後から増えた分なので、このグループ用に新しいセッションを使うと毎回の費用がかなり下がります: 同じオプションで shikigami lark party join <oc_chat> --to <新しいセッション>）" : "）"),
+  statusOwnerGone: (owner, gone, held) => "shikigami lark: 通知先 " + owner + (gone ? " は動いていません" : "") +
+    (held !== null ? (gone ? "。" : ": ") + held.since + " 以降の " + held.count + " 件が未読のまま残っています" : "") +
+    "。通知先を変えるには shikigami lark party join <oc_chat> --to <アドレス>（または --to を付けて watch し直す）",
+  hookInstalled: (where) => "shikigami lark: " + where + " にリマインダーのフックを設定しました",
+  hookPresent: (where) => "shikigami lark: " + where + " にはリマインダーのフックが設定済みです",
+  hookRemoved: (where) => "shikigami lark: " + where + " からリマインダーのフックを削除しました",
+  hookAbsent: (where) => "shikigami lark: " + where + " にリマインダーのフックはありません",
+  hookFailed: (where, detail) => "shikigami lark: " + where + " を変更できませんでした: " + detail,
+  hookBackup: (path) => "  バックアップ: " + path,
+  codexTrust: "  Codex は承認済みのフックだけを実行します。Codex で一度 /hooks を開いて承認してください。",
+  hookNoHost: "shikigami lark: ~/.claude も $CODEX_HOME（~/.codex）もないため、設定する場所がありません",
+};
+const es: typeof en = {
+  ...wakeMessages("es", names),
+  replyStyle: en.replyStyle,
+  usage: "uso: shikigami lark send|reply [--to <dirección>] [--for <30m|8h|7d>] [--wide] [--once] -- <opciones de lark-cli im +messages-send|+messages-reply>\n" +
+    "     shikigami lark oncall install | status | uninstall | followup add <nombre> '<cuándo>' '<qué preguntar>' | <comando>\n" +
+    "     shikigami lark cover <open_id> [--for 15m] [--external <nombre>] [--reply-to <om_id>]\n" +
+    "     shikigami lark watch <om_id> [--to <dirección>] [--for <duración>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "     shikigami lark migrate [--dry-run] | start|serve [--interval <segundos>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
+    "     shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]\n" +
+    "     shikigami lark party new <título> [--with <nombre|correo|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <dirección>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <nombres> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <texto>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <n>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
+  windows: "shikigami lark todavía no funciona en Windows (allí lark-cli es un envoltorio .cmd que volvería a interpretar el texto)",
+  badReaction: (v, like) => "no es un emoji_type de reacción de Lark (distingue mayúsculas): " + v + (like !== null ? " (¿querías decir " + like + "?)" : "") + ". La lista: " + LIST,
+  reminder: en.reminder,
+  statusAutostart: (state, needed) => "shikigami lark: arranque al iniciar sesión: " + (state === "on" ? "sí" : state === "stale" ? "obsoleto (apunta a otra instalación de ocs; ejecuta shikigami lark autostart on)" : "no") +
+    (state !== "on" && needed ? ". Un grupo con --keep lo necesita: shikigami lark autostart on" : ""),
+  statusContext: (owner, tokens, big, start) => "shikigami lark: contexto de " + owner + " ≈ " + Math.round(tokens / 1000) + "k tokens" +
+    (typeof start === "number" ? ", " + Math.round(start / 1000) + "k al arrancar" : "") + " (se relee entero cada vez que despierta" +
+    (big ? "; casi todo se añadió después, así que una sesión nueva para el grupo saldría mucho más barata: shikigami lark party join <oc_chat> --to <sesión nueva> con las mismas opciones)" : ")"),
+  statusOwnerGone: (owner, gone, held) => "shikigami lark: la sesión " + owner + (gone ? " no está en marcha" : "") +
+    (held !== null ? (gone ? "; " : ": ") + held.count + " mensaje(s) sin ver desde " + held.since : "") +
+    ". Asigna otra con shikigami lark party join <oc_chat> --to <dirección> (o vuelve a vigilar con --to)",
+  hookInstalled: (where) => "shikigami lark: hook de recordatorio instalado en " + where,
+  hookPresent: (where) => "shikigami lark: el hook de recordatorio ya estaba en " + where,
+  hookRemoved: (where) => "shikigami lark: hook de recordatorio eliminado de " + where,
+  hookAbsent: (where) => "shikigami lark: no hay hook de recordatorio en " + where,
+  hookFailed: (where, detail) => "shikigami lark: no se pudo cambiar " + where + ": " + detail,
+  hookBackup: (path) => "  copia de seguridad: " + path,
+  codexTrust: "  Codex solo ejecuta los hooks que apruebas: abre /hooks una vez en Codex y acéptalo.",
+  hookNoHost: "shikigami lark: no existen ni ~/.claude ni $CODEX_HOME (~/.codex); no hay dónde instalarlo",
+};
+const texts: Record<Locale, typeof en> = { en, zh, ja, es };
+export const larkMessages = (lang: Locale): typeof en => texts[lang];

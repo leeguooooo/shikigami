@@ -7,6 +7,34 @@ import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { skillPlaces } from "./skill.ts";
+import { detectLang, type Locale } from "./i18n.ts";
+
+interface Words {
+  unchecked(why: string): string; current(v: string): string; source: string; serve: string; failed(exit: string): string; other(bin: string, got: string): string; done(v: string): string;
+  available(latest: string, have: string): string;
+}
+const words: Record<Locale, Words> = {
+  en: {
+    unchecked: (why) => "could not check the latest release (" + why + ")", current: (v) => v + " is up to date", source: "running from source; update it with git pull",
+    serve: "a running shikigami serve switches to the new version once no task is running", failed: (exit) => "upgrade failed (installer exit " + exit + "); the installed binary is unchanged",
+    other: (bin, got) => "installer finished but " + bin + " reports " + (got || "nothing"), done: (v) => "upgraded to " + v, available: (latest, have) => latest + " is available (you have " + have + "). Upgrade: shikigami upgrade",
+  },
+  zh: {
+    unchecked: (why) => "查不到最新版本（" + why + "）", current: (v) => v + " 已是最新", source: "现在是从源码运行，用 git pull 更新",
+    serve: "正在运行的 shikigami serve 会在没有任务时换到新版本", failed: (exit) => "升级失败（安装脚本退出码 " + exit + "），原来的程序没动",
+    other: (bin, got) => "安装脚本跑完了，但 " + bin + " 报的版本是 " + (got || "空的"), done: (v) => "已升级到 " + v, available: (latest, have) => "有新版本 " + latest + "（现在是 " + have + "）。升级：shikigami upgrade",
+  },
+  ja: {
+    unchecked: (why) => "最新リリースを確認できませんでした（" + why + "）", current: (v) => v + " は最新です", source: "ソースから実行中です。git pull で更新してください",
+    serve: "動作中の shikigami serve は、実行中のタスクがなくなった時点で新しい版に切り替わります", failed: (exit) => "アップグレードに失敗しました（インストーラーの終了コード " + exit + "）。元のバイナリはそのままです",
+    other: (bin, got) => "インストーラーは完了しましたが、" + bin + " のバージョンは " + (got || "不明") + " です", done: (v) => v + " にアップグレードしました", available: (latest, have) => latest + " が公開されています（現在 " + have + "）。更新: shikigami upgrade",
+  },
+  es: {
+    unchecked: (why) => "no se pudo consultar la última versión (" + why + ")", current: (v) => v + " está al día", source: "se ejecuta desde el código fuente; actualízalo con git pull",
+    serve: "un shikigami serve en marcha pasa a la versión nueva cuando no haya tareas en curso", failed: (exit) => "falló la actualización (salida del instalador: " + exit + "); el programa instalado no cambió",
+    other: (bin, got) => "el instalador terminó, pero " + bin + " indica " + (got || "nada"), done: (v) => "actualizado a " + v, available: (latest, have) => "hay una versión nueva, " + latest + " (tienes " + have + "). Actualiza: shikigami upgrade",
+  },
+};
 
 export const NAME = "shikigami";
 export const REPO = "leeguooooo/shikigami";
@@ -67,11 +95,11 @@ export function installedBinary(execPath = process.execPath): string | null {
   return /^bun(\.exe)?$/i.test(basename(p)) ? null : p;
 }
 
-export interface UpgradeDeps { env?: Env; execPath?: string; log?: (s: string) => void; err?: (s: string) => void }
+export interface UpgradeDeps { env?: Env; execPath?: string; log?: (s: string) => void; err?: (s: string) => void; lang?: Locale }
 
 /** Returns the exit code. */
 export async function cmdUpgrade(current: string, flags: { check: boolean; json: boolean }, deps: UpgradeDeps = {}): Promise<number> {
-  const env = deps.env ?? process.env;
+  const env = deps.env ?? process.env, w = words[deps.lang ?? detectLang()];
   const log = deps.log ?? ((s) => process.stdout.write(s + "\n"));
   const err = deps.err ?? ((s) => process.stderr.write(s + "\n"));
   const latest = await fetchLatest(env);
@@ -82,12 +110,12 @@ export async function cmdUpgrade(current: string, flags: { check: boolean; json:
     log(JSON.stringify({ name: NAME, current, latest: latestV, update_available: behind, skills: skillPlaces(env).filter((p) => p.state !== "missing").map((p) => ({ channel: p.state === "yours" ? "own" : "installer", path: p.path, update: p.state === "yours" ? "" : "shikigami skill install" })), ...("error" in latest ? { error: latest.error } : {}) }, null, 2));
     return "error" in latest ? 2 : 0;
   }
-  if ("error" in latest) { err(NAME + ": could not check the latest release (" + latest.error + ")"); return 2; }
-  if (flags.check) { log(behind ? `${NAME} ${current} -> ${latestV}` : `${NAME} ${current} is up to date`); return 0; }
-  if (!behind) { log(`${NAME} ${current} is up to date`); return 0; }
+  if ("error" in latest) { err(NAME + ": " + w.unchecked(latest.error)); return 2; }
+  if (flags.check) { log(behind ? `${NAME} ${current} -> ${latestV}` : NAME + " " + w.current(current)); return 0; }
+  if (!behind) { log(NAME + " " + w.current(current)); return 0; }
   const bin = installedBinary(deps.execPath);
-  if (!bin) { err(NAME + ": running from source; update it with git pull"); return 2; }
-  log(NAME + ": a running shikigami serve switches to the new version once no task is running");
+  if (!bin) { err(NAME + ": " + w.source); return 2; }
+  log(NAME + ": " + w.serve);
   log(`${NAME} ${current} -> ${latestV}`);
   const local = env[INSTALLER_ENV];
   const windows = process.platform === "win32" && !local;
@@ -96,12 +124,12 @@ export async function cmdUpgrade(current: string, flags: { check: boolean; json:
     stdio: ["ignore", "inherit", "inherit"],
     env: { ...env, SHIKIGAMI_VERSION: latest.tag, SHIKIGAMI_INSTALL_DIR: dirname(bin) },
   });
-  if (run.status !== 0) { err(NAME + ": upgrade failed (installer exit " + (run.status ?? "spawn-failed") + "); the installed binary is unchanged"); return 2; }
+  if (run.status !== 0) { err(NAME + ": " + w.failed(String(run.status ?? "spawn-failed"))); return 2; }
   // Read the version back from what was installed: a zero exit that left the old binary is a failure.
   const after = spawnSync(bin, ["--version"], { encoding: "utf8", env: { ...env, SHIKIGAMI_NO_UPDATE_CHECK: "1" } });
   const got = /^shikigami (\S+)/.exec(String(after.stdout ?? "").trim())?.[1] ?? "";
-  if (got !== latestV) { err(NAME + ": installer finished but " + bin + " reports " + (got || "nothing")); return 2; }
-  log(NAME + " upgraded to " + latestV);
+  if (got !== latestV) { err(NAME + ": " + w.other(bin, got)); return 2; }
+  log(NAME + " " + w.done(latestV!));
   return 0;
 }
 
@@ -134,7 +162,7 @@ export function maybeNotice(current: string, cmd: string | undefined, selfComman
   const cache = readCache(env);
   const cur = parseVersion(current), lat = cache?.latest ? parseVersion(cache.latest) : null;
   if (cur && lat && compareVersions(cur, lat) < 0)
-    process.stderr.write(`${NAME} ${cache!.latest} is available (you have ${current}). Upgrade: ${NAME} upgrade\n`);
+    process.stderr.write(NAME + " " + words[detectLang()].available(cache!.latest!, current) + "\n");
   if (cache && now - cache.checked_at * 1000 < DAY_MS) return;
   try {
     writeCache(env, now, cache?.latest ?? null); // claim the slot first: concurrent calls start one check

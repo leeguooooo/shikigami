@@ -1,4 +1,6 @@
 import { copy, language } from "./oncall-view.ts";
+import { detectLang } from "../../i18n.ts";
+import { setup } from "./oncall-setup.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   unlinkSync,
@@ -35,6 +37,7 @@ const xml = (x: string) =>
 /** `session`: the address of the session that runs the command. */
 export async function oncall(args: string[], party?: PartyActions, session?: (explicit?: string) => string) {
   process.umask(0o077);
+  const t = setup[detectLang()];
   if (args[0] === "bar") {
     // Exit 1 hides it: on-call is not set up here.
     const shown = existsSync(servicePlist()) ? bar(withWechat(new Desk(undefined, undefined, party)), linksWork()) : null;
@@ -53,7 +56,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   }
   if (op === "supervise") {
     const rex = rest[0];
-    if (!rex || !existsSync(rex)) throw Error("Rex unavailable");
+    if (!rex || !existsSync(rex)) throw Error(t.rex);
     const session = "shikigami-oncall";
     const argv = [
       "--cwd",
@@ -88,7 +91,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
           timeout: 20000,
           stdio: "ignore",
         });
-        if (result.status !== 0) throw Error("Could not open Rex session");
+        if (result.status !== 0) throw Error(t.rexTab);
         await Bun.sleep(12000);
       } else if (!state.online) desk.set("error", "Heartbeat overdue");
       await Bun.sleep(5000);
@@ -97,7 +100,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (!op || op === "status")
     return console.log(JSON.stringify(await desk.details()));
   if (op === "install" || op === "uninstall") {
-    if (process.platform !== "darwin") throw Error("Use a macOS user session");
+    if (process.platform !== "darwin") throw Error(t.mac);
     if (rest.length !== 0 && (rest[0] !== "drill" || rest.length !== 4))
       throw Error("install [drill ou_peer oc_direct oc_group]");
     if (
@@ -106,14 +109,14 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
         encoding: "utf8",
       }).trim() !== "true"
     )
-      throw Error("Start in a trusted project");
+      throw Error(t.project);
     const dir = join(homedir(), "Library", "LaunchAgents"),
       plist = join(dir, label + ".plist");
     if (
       existsSync(plist) &&
       !readFileSync(plist, "utf8").includes("Shikigami oncall")
     )
-      throw Error("Unmanaged login item");
+      throw Error(t.foreign);
     const domain = "gui/" + process.getuid!();
     const launch = (...a: string[]) =>
       execFileSync("/bin/launchctl", a, { stdio: "pipe" });
@@ -129,7 +132,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
           ["print", domain + "/" + label],
           { stdio: "ignore" },
         );
-        if (state.status === 0) throw Error("Could not stop service");
+        if (state.status === 0) throw Error(t.stuck);
       }
       unlinkSync(plist);
       removeLinks();
@@ -173,9 +176,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
       launch("bootout", domain + "/" + label);
     } catch {}
     launch("bootstrap", domain, plist);
-    return console.log(
-      "Installed on standby. Send yourself “Shikigami status”.",
-    );
+    return console.log(t.installed);
   }
   if (op === "note") return note(desk, rest);
   if (op === "trusted") return trusted(desk, rest);
@@ -185,7 +186,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "ask") {
     const plain = rest.filter((x) => x !== "--read-only" && x !== "--blocked");
     if (plain.length < 1 || plain.length > 2 || plain.some((x) => /^--[a-z-]+$/.test(x)) || !session) throw Error("ask [--read-only] [--blocked] <text> [<session>]");
-    if (!receiverRunning()) throw Error("On-call is not running: ask the user in this session");
+    if (!receiverRunning()) throw Error(t.asking);
     const a = await ask(desk, session(plain[1]), plain[0]!, undefined, undefined, { readOnly: rest.includes("--read-only"), blocked: rest.includes("--blocked"), relayed: plain[1] !== undefined });
     if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
     return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes.");
@@ -215,7 +216,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     return console.log(copy[language(line)].help);
   if (request.action === "follow") {
     if (!desk.plan()) return followup(desk, [], receiverRunning); // says that on-call is not set up
-    if (!receiverRunning()) throw Error("On-call is not running: nothing was changed. See shikigami lark oncall status");
+    if (!receiverRunning()) throw Error(t.off);
     let owner: string | undefined;
     try { owner = session?.(); } catch { /* the user's own terminal: they hear the answer in Lark */ }
     return console.log(await byMessage(desk, request, language(line), Date.now(), owner));

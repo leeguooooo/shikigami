@@ -1,6 +1,6 @@
 // Platform registry: the only place core code learns which platforms exist (docs/platforms.md).
 import type { Config } from "../policy.ts";
-import type { Lang } from "../i18n.ts";
+import type { Locale } from "../i18n.ts";
 import type { ChatPlatform, TaskPlatform } from "./types.ts";
 import { LARK_CHAT } from "./lark/chat.ts";
 import { User as LarkTasks, LARK_CHAT_RE } from "./lark/tasks.ts";
@@ -56,11 +56,17 @@ export function chatPlatformIds(): string[] {
 /** A platform's `shikigami <id> …` command: its flags and entry point. Loaded on demand. */
 export interface PlatformCommand {
   spec: { value: readonly string[]; bool: readonly string[] };
-  run(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang): Promise<void>;
+  run(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Locale): Promise<void>;
   /** What `--help` prints; `words` are the subcommands before it. */
-  help(words: string[], lang: Lang): string;
+  help(words: string[], lang: Locale): string;
 }
 
+const WECHAT_ONCALL: Record<Locale, string> = {
+  en: "status | cover <name> | cover group <name> | cover all | take back [<name>] | note <chat> <text> | followup …",
+  zh: "status | cover <名字> | cover group <群名> | cover all | take back [<名字>] | note <会话> <内容> | followup …",
+  ja: "status | cover <名前> | cover group <グループ名> | cover all | take back [<名前>] | note <チャット> <内容> | followup …",
+  es: "status | cover <nombre> | cover group <nombre> | cover all | take back [<nombre>] | note <chat> <texto> | followup …",
+};
 const commands: Record<string, () => Promise<PlatformCommand>> = {
   lark: async () => {
     const m = await import("./lark/cli.ts");
@@ -72,7 +78,7 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
   },
   wechat: async () => {
     const m = await import("./wechat/cli.ts");
-    return { spec: m.WECHAT_SPEC, run: m.cmdWechat, help: (_, lang) => m.wechatWake(lang).L.usage + "\n       shikigami wechat oncall status | cover <name> | cover group <name> | cover all | take back [<name>] | note <chat> <text> | followup …" };
+    return { spec: m.WECHAT_SPEC, run: m.cmdWechat, help: (_, lang) => m.wechatWake(lang).L.usage + "\n       shikigami wechat oncall " + WECHAT_ONCALL[lang] };
   },
   slack: async () => {
     const m = await import("./slack/cli.ts");

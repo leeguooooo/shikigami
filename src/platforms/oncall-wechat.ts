@@ -1,6 +1,9 @@
 // On-call for WeChat: the same receiver as Lark (lark/oncall.ts) with its own coverage and database. "Cover all"
 // means direct chats in which the user has written before: not official accounts, not strangers. Groups are chosen one
 // by one, because a WeChat account is in many groups that expect nothing from its owner.
+import { APPS, detectLang, localeOf } from "../i18n.ts";
+import { sendMessages } from "../i18n-send.ts";
+import { setup } from "./lark/oncall-setup.ts";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { invoke } from "../invoke.ts";
@@ -38,7 +41,7 @@ export class WechatApi implements DeskApi {
   /** The account messages would go out from. `accounts` cannot tell: it also lists those signed in here before. */
   identity(): string {
     const { expected_account: me } = this.rehearse("filehelper");
-    if (typeof me !== "string" || me === "") throw Error("WeChat is not open");
+    if (typeof me !== "string" || me === "") throw Error(setup[detectLang()].wechat);
     return me;
   }
   private async rows(...args: string[]): Promise<Record<string, unknown>[]> {
@@ -87,7 +90,7 @@ export class WechatApi implements DeskApi {
     const known = rows.filter((x) => [x.remark, x.nick_name, x.display_name].includes(name)).flatMap((x) => this.target(scope, x.username, name));
     const named = (await this.sessions(scope)).filter((t) => t.name === name).map(({ at: _at, type: _type, ...t }) => t);
     const hits = new Map([...known, ...named].map((t) => [t.chat, t]));
-    if (hits.size !== 1 || rows.length >= 200) throw new (hits.size > 0 ? Several : Error)("Need one exact contact or group name");
+    if (hits.size !== 1 || rows.length >= 200) throw new (hits.size > 0 ? Several : Error)(setup[detectLang()].exact);
     return { ...[...hits.values()][0]!, since: Date.now() };
   }
   /** wechat-use copies the database before it reads, which takes 1 to 20 seconds. */
@@ -195,7 +198,7 @@ export class WechatDesk extends Desk {
     this.set("heartbeat", Date.now());
     try {
       this.ready();
-      this.set("locale", main.get("locale") ?? "en");
+      this.set("locale", localeOf(main.get("locale")));
       const p = this.plan();
       const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();
       if (busy || p.allSince > 0 || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
@@ -214,7 +217,7 @@ export class WechatDesk extends Desk {
     for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {
       const a = JSON.parse(v) as { name: string; why?: string }, owner = main.plan()?.owner;
       const woken = (a.why === "open" || a.why === "look") && (await wakeSession(this, k.slice(6), a.name, a.why));
-      if (owner && !woken) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
+      if (owner && !woken) main.set("alert:wechat:" + k.slice(6), { ...a, name: APPS.wechat[localeOf(main.get("locale"))] + " " + a.name, owner });
       this.db.run("delete from local where k=? and v=?", [k, v]);
     }
     this.db.run("delete from events where at<?", [Date.now() - 7 * 86400000]);
@@ -238,7 +241,7 @@ export function wechatDesk(env: NodeJS.ProcessEnv = process.env): WechatDesk | n
 export async function wechatOncall(args: string[], session?: (explicit?: string) => string): Promise<void> {
   process.umask(0o077);
   const desk = wechatDesk();
-  if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
+  if (desk === null) throw Error(sendMessages(detectLang()).wechatOncall);
   const [op, ...rest] = args;
   if (op === "note") return note(desk, rest);
   if (op === "followup") { if (receiverRunning()) desk.ready(); return followup(desk, rest, receiverRunning, session); }

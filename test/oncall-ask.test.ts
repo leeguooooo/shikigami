@@ -62,7 +62,7 @@ test("a written answer is passed on as words, not as a yes; no answer lapses", a
   const b = await ask(desk, S, "删掉测试表", 1_000);
   await pollAsks(desk, 1_000 + 4 * 86_400_000);
   expect(stored(b.id).state).toBe("expired");
-  expect(answerNote(stored(b.id), false)).toContain("do not do it");
+  expect(answerNote(stored(b.id), "en")).toContain("do not do it");
 });
 
 test("the tab shows the whole request; a yes needs a second click, and the first answer stands", async () => {

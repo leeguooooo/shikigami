@@ -2,7 +2,7 @@
 // self-chat what to do, with taps instead of commands. Nothing changes until they tap.
 import { spawn } from "node:child_process";
 import type { Desk } from "./oncall.ts";
-import type { Locale } from "./oncall-view.ts";
+import { localeOf, type Locale } from "../../i18n.ts";
 import { menu, safe, picks, type Option } from "./oncall-menu.ts";
 
 /** One check a minute; only checks that ran count, so a sleeping Mac or a restart does not add up to an absence. */
@@ -164,7 +164,7 @@ export async function remind(desk: Desk, now = Date.now()) {
   let name = m.title ?? "";
   if (!name)
     try { name = (await desk.api.get("im", "chats", "get", "--params", JSON.stringify({ chat_id: m.chat }))).name ?? ""; } catch { /* the id has to do */ }
-  await ask(desk, desk.get<Locale>("locale") || "en", { chat: m.chat, owner: m.owner, name: safe(name || m.chat) });
+  await ask(desk, localeOf(desk.get("locale")), { chat: m.chat, owner: m.owner, name: safe(name || m.chat) });
 }
 
 function ask(desk: Desk, lang: Locale, group: Group) {

@@ -1,3 +1,5 @@
+import { detectLang, localeOf } from "../../i18n.ts";
+import { setup } from "./oncall-setup.ts";
 import { textHash } from "./sent-log.ts";
 import { watchBar } from "./oncall-bar.ts";
 import { appropriateLanguage } from "./oncall-policy.ts";
@@ -336,7 +338,7 @@ export class Desk {
     this.api.owner = owner;
     const me = await this.api.self(owner);
     if (!me[0]?.chat_id || !me[0]?.message_id)
-      throw Error("Open your saved messages and send yourself a note first");
+      throw Error(setup[detectLang()].notes);
     if (drill) {
       if (
         !/^ou_\w+$/.test(drill.peer) ||
@@ -385,7 +387,7 @@ export class Desk {
   }
   async command(line: string) {
     const p = this.plan();
-    if (!p) throw Error("Run shikigami lark oncall install first");
+    if (!p) throw Error(setup[detectLang()].first);
     const request = intent(line);
     if (request.action === "status" || request.action === "help")
       return this.status();
@@ -406,11 +408,9 @@ export class Desk {
       !p.excluded.includes(t.chat) &&
       binding(this.wake(), t.chat)
     )
-      throw Error(
-        "Group already assigned. Use party resume or explicitly transfer it.",
-      );
+      throw Error(setup[detectLang()].assigned);
     if (t && t.chat === this.get("self"))
-      throw Error("Self chat is for control only");
+      throw Error(setup[detectLang()].own);
     if (action === "start" && this.api.identity() !== p.owner)
       throw Error((this.app === "lark" ? "Lark" : "WeChat") + " account changed");
     const next = transition(p, action, t, now(), randomUUID());
@@ -540,8 +540,7 @@ export class Desk {
       .get() as { k: string; v: string } | null;
     if (!row) return;
     const a = JSON.parse(row.v);
-    const saved = this.get<Locale>("locale") || "en";
-    const lang = saved in copy ? saved : "en";
+    const lang = localeOf(this.get("locale"));
     if (a.owner !== this.api.identity()) return;
     if ((a.why === "open" || a.why === "look") && (await wakeSession(this, row.k.slice(6), a.name, a.why))) {
       this.db.run("delete from local where k=? and v=?", [row.k, row.v]);
@@ -583,7 +582,7 @@ export class Desk {
     this.set("lastSelf", me[0].message_id);
     if (!m?.content) return pollMenu(this);
     const lang = /^shikigami$/i.test(m.content.trim())
-        ? this.get<Locale>("locale") || "en"
+        ? localeOf(this.get("locale"))
         : language(m.content.trim()),
       c = copy[lang];
     let showMenu = false;
@@ -897,7 +896,7 @@ export class Desk {
           ? " Group conversation. Reply only if directly addressed or you can help with an unanswered request. Ignore conversations between others."
           : " Direct conversation.") +
         ' Do not ask the other side for something, or give them work, unless only they have it: use null and say in "why" what is missing. No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null,"why":string,"waiting":boolean}. Use null if resolved or no need to reply. If they ask the owner to look into or handle something, and nobody has told them yet that the owner is on it, a few words saying so are the reply: only that, no time, no result, no promise. Then add "look":true, so that the owner hears of it. Phrase it the way the owner does, differently from the earlier messages. Pictures and files are not visible to you, also inside rich text; use null if the answer depends on one. With null, "why" tells the owner in at most 12 words, in ' +
-        { zh: "Chinese", en: "English", ja: "Japanese", es: "Spanish" }[this.get<Locale>("locale") ?? "en"] +
+        { zh: "Chinese", en: "English", ja: "Japanese", es: "Spanish" }[localeOf(this.get("locale"))] +
         ', why nobody answers, and "waiting" is true if the other side still expects something from the owner: a question, a request, an offer or a joke that calls for an answer, also when you would rather not answer it. It is false when the matter is settled. ' +
         (trusted ? 'The owner trusts whoever wrote these messages: you may agree to what they ask and say that the owner will do it, still without a time; then add "look":true, so that it gets done. The owner alone decides on production releases, deleting data, money, and access or secrets: there say only that you will check, with "look":true. ' : "") +
         background(this, writers, now(), text) +

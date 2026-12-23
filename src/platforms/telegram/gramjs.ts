@@ -3,6 +3,7 @@
 // The session (api id, api hash and the session string) lives in one file, ~/.config/shikigami/telegram.json,
 // mode 600, written by `shikigami telegram login`. It is a full login to your account: it is never printed,
 // logged or passed on a command line. GramJS is loaded only here, on first use.
+import { detectLang, type Locale } from "../../i18n.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -168,32 +169,39 @@ export function telegramRunner(path: string, timeoutMs = 60_000): CliRun {
   };
 }
 
+const login: Record<Locale, { terminal: string; cancelled: string; api: string; phone: string; code: string; password: string; done(who: string, path: string): string }> = {
+  en: { terminal: "shikigami telegram login asks for your phone, login code and password: run it yourself in a terminal", cancelled: "cancelled", api: "api_id is a number and api_hash 32 hex digits", phone: "phone number (+81…):", code: "login code Telegram sent you:", password: "two-step verification password:", done: (who, path) => "signed in as " + who + "; session saved to " + path + " (mode 600)" },
+  zh: { terminal: "shikigami telegram login 会问手机号、登录码和密码，请自己在终端里运行", cancelled: "已取消", api: "api_id 是数字，api_hash 是 32 位十六进制", phone: "手机号（+81…）：", code: "Telegram 发给你的登录码：", password: "两步验证密码：", done: (who, path) => "已登录 " + who + "，会话存在 " + path + "（权限 600）" },
+  ja: { terminal: "shikigami telegram login では電話番号、ログインコード、パスワードを入力します。自分のターミナルで実行してください", cancelled: "キャンセルしました", api: "api_id は数字、api_hash は 32 桁の 16 進数です", phone: "電話番号（+81…）:", code: "Telegram から届いたログインコード:", password: "2 段階認証のパスワード:", done: (who, path) => who + " としてログインしました。セッションは " + path + " に保存しました（権限 600）" },
+  es: { terminal: "shikigami telegram login pide tu teléfono, el código de acceso y la contraseña: ejecútalo tú en una terminal", cancelled: "cancelado", api: "api_id es un número y api_hash son 32 dígitos hexadecimales", phone: "número de teléfono (+81…):", code: "código de acceso que te envió Telegram:", password: "contraseña de la verificación en dos pasos:", done: (who, path) => "sesión iniciada como " + who + "; guardada en " + path + " (permisos 600)" },
+};
 /**
  * Sign in once from a terminal: api id and hash from https://my.telegram.org, then phone, code and 2FA password.
  * Prompts go to this terminal only; the session is written to the session file and never shown.
  */
-export async function telegramLogin(env: NodeJS.ProcessEnv, flags: Map<string, string | true>): Promise<void> {
+export async function telegramLogin(env: NodeJS.ProcessEnv, flags: Map<string, string | true>, lang: Locale = detectLang()): Promise<void> {
+  const w = login[lang];
   if (!process.stdin.isTTY || !process.stdout.isTTY || env.CLAUDECODE !== undefined) {
-    throw new Error("shikigami telegram login asks for your phone, login code and password: run it yourself in a terminal");
+    throw new Error(w.terminal);
   }
   const path = telegramSessionPath(env, false)!;
-  const ask = (q: string) => { const a = prompt(q); if (a === null || a.trim() === "") throw new Error("cancelled"); return a.trim(); };
+  const ask = (q: string) => { const a = prompt(q); if (a === null || a.trim() === "") throw new Error(w.cancelled); return a.trim(); };
   const flag = (k: string) => (typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined);
   const apiId = Number(flag("api-id") ?? env.TELEGRAM_API_ID ?? ask("api_id (https://my.telegram.org → API development tools):"));
   const apiHash = flag("api-hash") ?? env.TELEGRAM_API_HASH ?? ask("api_hash:");
-  if (!Number.isInteger(apiId) || apiId <= 0 || !/^[0-9a-f]{32}$/i.test(apiHash)) throw new Error("api_id is a number and api_hash 32 hex digits");
+  if (!Number.isInteger(apiId) || apiId <= 0 || !/^[0-9a-f]{32}$/i.test(apiHash)) throw new Error(w.api);
   const tg = await newClient("", apiId, apiHash);
   try {
     await tg.start({
-      phoneNumber: async () => ask("phone number (+81…):"),
-      phoneCode: async () => ask("login code Telegram sent you:"),
-      password: async () => ask("two-step verification password:"),
+      phoneNumber: async () => ask(w.phone),
+      phoneCode: async () => ask(w.code),
+      password: async () => ask(w.password),
       onError: (error) => { console.error(error.message); return Promise.resolve(true); },
     });
     const session = tg.session.save() as unknown as string;
     writeSession(path, { apiId, apiHash, session });
     const me = await tg.getMe();
-    console.log("signed in as " + [me.firstName, me.lastName].filter(Boolean).join(" ") + (me.username ? " (@" + me.username + ")" : "") + "; session saved to " + path + " (mode 600)");
+    console.log(w.done([me.firstName, me.lastName].filter(Boolean).join(" ") + (me.username ? " (@" + me.username + ")" : ""), path));
   } finally {
     await tg.destroy().catch(() => {});
   }

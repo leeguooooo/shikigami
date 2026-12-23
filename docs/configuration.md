@@ -56,6 +56,16 @@ Lark is the default. To take tasks from DingTalk todos instead, set `platform` a
 
 The database remembers its platform. Starting the same `SHIKIGAMI_HOME` with a different `platform` stops with an error, because task ids from one platform mean nothing on another. Use one `SHIKIGAMI_HOME` per platform, as you already do per account and mode. What differs on DingTalk is listed in [Platforms](platforms.md#dingtalk).
 
+## Language
+
+Command output, installation messages, reminders and the on-call tab come in English, Chinese, Japanese and Spanish. The language is the first of these that is set:
+
+1. `SHIKIGAMI_LANG`, for example `SHIKIGAMI_LANG=ja`. `OCS_LANG` works too.
+2. `LC_ALL`, `LC_MESSAGES`, then `LANG`. An English `LANG` alone decides nothing, because macOS terminals often set it whatever language the Mac runs in.
+3. The system language on macOS.
+
+Any other language gets English. The language chosen on the on-call tab applies to on-call and stays as you set it. The Windows installer speaks English only.
+
 ## Tasks and group messages
 
 In live mode, Shikigami follows open tasks assigned to you whose titles start with `[Shikigami]`. It skips subtasks, recurring tasks, tasks with reminders and completed tasks. The first matching rule selects the project from the title and description. Changing the task content invalidates previous approval.

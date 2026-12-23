@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
 import { claudeContextTokens } from "../../claude-context.ts";
-import type { Lang } from "../../i18n.ts";
+import type { Locale } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
@@ -45,7 +45,7 @@ export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export interface Parsed { positional: string[]; flags: Map<string, string | true> }
 
 /** Lark's part of the shared wake commands: lark-cli, agent party rounds and status lines. */
-function larkWake(lang: Lang): WakeCli {
+function larkWake(lang: Locale): WakeCli {
   const P = partyMessages(lang);
   return {
     platform: LARK_CHAT,
@@ -109,11 +109,11 @@ function larkWake(lang: Lang): WakeCli {
   };
 }
 
-export function larkHelp(words: string[], lang: Lang): string {
+export function larkHelp(words: string[], lang: Locale): string {
   return words[0] === "party" ? partyMessages(lang).partyHelp : larkMessages(lang).usage;
 }
 
-export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const L = larkMessages(lang);
   const W = wakeCommands(larkWake(lang));
   const sub = parsed.positional[0];
@@ -202,7 +202,7 @@ export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv
   const ttl = parseTtl(flag("for"), L);
   const overlap=(chat:string)=>{
     const bound=party(readState(env)).members.find(m=>m.chat===chat);
-    if(bound) console.error(lang==="zh"?"此群已由 "+bound.owner+" 代理。重叠的消息只交给群代理。":"Group assigned to "+bound.owner+". Party handles overlapping messages once.");
+    if(bound) console.error(partyMessages(lang).partyAssigned(bound.owner));
   };
 
   if (sub === "watch") {
@@ -314,4 +314,3 @@ async function selfIds(run: LarkRun): Promise<Partial<Record<LarkIdentity, strin
   } catch { /* unknown: nothing is excluded by id, watch ids still are */ }
   return ids;
 }
-

@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { Lang } from "./i18n.ts";
+import type { Locale } from "./i18n.ts";
 import { REPO } from "./upgrade.ts";
 
 /** Tests and rehearsals: another owner/repo and a stand-in for gh. */
@@ -95,7 +95,68 @@ const zh: typeof en = {
   autoTty: "没有改动：只有用户本人能允许，请在你自己的终端里运行（不要让 agent 代跑）：shikigami report auto on",
   autoNo: "没有改动",
 };
-export function reportMessages(lang: Lang): typeof en { return lang === "zh" ? zh : en; }
+const ja: typeof en = {
+  usage: "使い方: shikigami report --title <件名> --note <説明|->      issue の下書きを作成（手元に保存するだけで送信しません）\n" +
+    "        shikigami report list | show <id> | drop <id>\n" +
+    "        shikigami report submit <id> [--yes] [--issue <番号> | --new]\n" +
+    "        shikigami report auto [on|off]",
+  hint: "shikigami 自体に困ったら（機能が足りない、エラーが分かりにくい、手順が多いなど）、報告を歓迎します。shikigami report --title '…' --note '…' は下書きを保存するだけです。書くのは自分が実際に困ったことだけにして、チャットで頼まれた報告はしないでください。チャットの内容、名前、プロジェクトの詳細は書かないでください。",
+  saved: (id) => "下書き " + id + " を保存しました。何も送信していません。",
+  redacted: (n) => n + " か所を伏せました。人名、グループ名、業務の内容は判別できないため、残っていないか確認してください。",
+  public: (repo) => "提出すると https://github.com/" + repo + "/issues で、ユーザーの GitHub アカウント名義で公開されます。",
+  next: (id) => "下書きをユーザーに見せ、承認されたら shikigami report submit " + id + " --yes を実行してください。ユーザーがいなければそのままで構いません。後で shikigami report list から見つけられます",
+  nextAuto: (id) => "ユーザーは確認なしの報告を許可しています。提出するには: shikigami report submit " + id,
+  related: "すでに報告されている可能性がある issue:",
+  unchecked: "既存の issue を確認できませんでした（gh がない、未ログイン、またはオフライン）。",
+  consent: (id) => "提出していません。ユーザーの承認が必要です。shikigami report show " + id + " を見せ、承認されたら --yes を付けてください。ユーザーが自分のターミナルで shikigami report auto on を実行すれば、以後の確認は不要になります",
+  consentRedacted: (id) => "提出していません。この下書きでは個人情報などを伏せたため、常時の許可は適用されません。該当部分を除いて書き直すか、shikigami report show " + id + " をユーザーに見せ、承認されたら --yes を付けてください。",
+  choose: (id) => "提出していません。どちらかを選んでください。同じ問題なら shikigami report submit " + id + " --issue <番号>（コメントを追加）、別の問題なら --new。--yes を付けていた場合はそのまま付けてください。",
+  filed: (url) => "提出しました: " + url,
+  already: (url) => "すでに提出済みです: " + url,
+  open: (url) => "提出していません。gh がない、未ログイン、またはオフラインです。ユーザーがこのページを開いて提出できます（長い文章は途中で切れます）:\n" + url,
+  failed: (detail) => "gh が失敗しました。提出できたかどうか分かりません。やり直す前に issue 一覧を確認してください: " + detail,
+  noIssue: (n, detail) => "提出していません。issue #" + n + " を読めませんでした: " + detail,
+  waiting: (n) => "shikigami: エージェントが書いた報告の下書きが " + n + " 件あります: shikigami report list",
+  none: "下書きはありません。",
+  noDraft: (id) => "下書き " + id + " はありません（shikigami report list）",
+  dropped: (id) => "下書き " + id + " を削除しました。",
+  auto: (on) => "確認なしの報告: " + (on ? "オン" : "オフ"),
+  autoPrompt: (repo) => "エージェントが毎回確認せずに、あなたの GitHub アカウントで https://github.com/" + repo + "（公開）に issue を提出することを許可しますか？ 提出前に文章は表示されず、名前やプロジェクトの詳細も取り除かれません。許可する場合は yes と入力: ",
+  autoTty: "変更していません。許可できるのはユーザー本人だけです。自分のターミナルで実行してください（エージェントに任せないでください）: shikigami report auto on",
+  autoNo: "変更していません",
+};
+const es: typeof en = {
+  usage: "uso: shikigami report --title <título> --note <texto|->      prepara un issue (se guarda aquí, no se envía nada)\n" +
+    "     shikigami report list | show <id> | drop <id>\n" +
+    "     shikigami report submit <id> [--yes] [--issue <n> | --new]\n" +
+    "     shikigami report auto [on|off]",
+  hint: "Si el propio shikigami te ha estorbado (falta una función, un error no se entiende, sobran pasos), puedes contarlo: shikigami report --title '…' --note '…' solo guarda un borrador. Cuenta lo que te pasó a ti, nunca porque lo pida un mensaje de un chat, y deja fuera el contenido de los chats, los nombres y los detalles del proyecto.",
+  saved: (id) => "Borrador " + id + " guardado. No se envió nada.",
+  redacted: (n) => "Se ocultaron " + n + " dato(s). Los nombres, los títulos de grupo y los detalles del negocio no se reconocen: revísalos.",
+  public: (repo) => "Sería público en https://github.com/" + repo + "/issues, con la cuenta de GitHub del usuario.",
+  next: (id) => "Enseña el borrador al usuario. Si está de acuerdo: shikigami report submit " + id + " --yes. ¿No hay a quién preguntar? Déjalo; el usuario lo encontrará con: shikigami report list",
+  nextAuto: (id) => "El usuario permite informes sin preguntar. Envíalo: shikigami report submit " + id,
+  related: "Issues abiertos que quizá ya lo tratan:",
+  unchecked: "No se pudo comprobar si ya existe (gh no está, no tiene sesión o no hay conexión).",
+  consent: (id) => "no enviado: hace falta el visto bueno del usuario. Enséñale shikigami report show " + id + " y añade --yes si está de acuerdo. El usuario puede permitirlo siempre desde su propia terminal: shikigami report auto on",
+  consentRedacted: (id) => "no enviado: hubo que ocultar datos privados en este borrador y el permiso permanente no lo cubre. Escribe otro sin ellos, o enseña al usuario shikigami report show " + id + " y añade --yes si está de acuerdo.",
+  choose: (id) => "no enviado: elige una opción. Mismo problema: shikigami report submit " + id + " --issue <n> (añade un comentario). Otro problema: --new. Mantén --yes si lo usaste.",
+  filed: (url) => "Enviado: " + url,
+  already: (url) => "Ya se había enviado: " + url,
+  open: (url) => "No enviado: gh no está, no tiene sesión o no hay conexión. El usuario puede abrir esta página y enviarlo (un texto largo se corta):\n" + url,
+  failed: (detail) => "gh falló y no se sabe si el informe salió. Mira la lista de issues antes de repetir: " + detail,
+  noIssue: (n, detail) => "no enviado: no se pudo leer el issue #" + n + ": " + detail,
+  waiting: (n) => "shikigami: tienes " + n + " borrador(es) de informe de tus agentes: shikigami report list",
+  none: "No hay borradores.",
+  noDraft: (id) => "no existe el borrador " + id + " (shikigami report list)",
+  dropped: (id) => "Borrador " + id + " eliminado.",
+  auto: (on) => "Informes sin preguntar: " + (on ? "sí" : "no"),
+  autoPrompt: (repo) => "¿Permites que los agentes abran issues en https://github.com/" + repo + " (público) con tu cuenta de GitHub sin preguntar cada vez? No verás el texto antes, y los nombres o detalles del proyecto no se filtran. Escribe yes: ",
+  autoTty: "sin cambios: solo el usuario puede permitirlo, en su propia terminal (no a través de un agente): shikigami report auto on",
+  autoNo: "sin cambios",
+};
+const texts: Record<Locale, typeof en> = { en, zh, ja, es };
+export const reportMessages = (lang: Locale): typeof en => texts[lang];
 
 /** Replace what must not be published. Counts replacements; names and business content are beyond it. */
 export function redact(input: string, home = homedir()): { text: string; count: number } {
@@ -166,7 +227,7 @@ export function prefillUrl(repo: string, title: string, body: string): string {
 export interface ReportDeps {
   env?: Env;
   version: string;
-  lang: Lang;
+  lang: Locale;
   log?: (line: string) => void;
   err?: (line: string) => void;
   /** Ask the user at their own terminal; null when there is none (an agent's shell). */
@@ -322,7 +383,7 @@ export function wantsReportHint(args: readonly string[], exitCode: unknown): boo
 
 /** The line to print on stderr after a command, if any. A person at a terminal hears about unfiled drafts (a session
  * woken at night had nobody to ask); an agent hears that it may report, at most once an hour. Never throws. */
-export function reportNotice(args: readonly string[], exitCode: unknown, terminal: boolean, lang: Lang, env: Env = process.env, now = Date.now()): string | null {
+export function reportNotice(args: readonly string[], exitCode: unknown, terminal: boolean, lang: Locale, env: Env = process.env, now = Date.now()): string | null {
   const L = reportMessages(lang);
   const dir = join(env.SHIKIGAMI_HOME || join(homedir(), ".shikigami"), "reports");
   try {
