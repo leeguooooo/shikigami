@@ -1,4 +1,4 @@
-# 式神 for Mac
+# Shikigami for Mac
 
 A window and a menu bar icon for Shikigami: find any Claude Code or Codex session on this Mac and
 [go back to it](../docs/sessions.md), and the switches of [on-call](../docs/oncall.md#the-mac-app) with the
@@ -11,7 +11,7 @@ go run .                                    # this Mac's sessions and on-call se
 go run . -demo                              # made-up data: reads nothing of yours and sends nothing
 go run . -demo -scene offline -theme dark   # normal, paused, trial, offline, failed, loading, empty
 go test ./...
-go tool mygo build                          # build/darwin-arm64/式神.app and a .dmg
+go tool mygo build                          # build/darwin-arm64/Shikigami.app and a .dmg
 ```
 
 The app needs `shikigami` with the command `lark oncall app`. It takes the one that the on-call service
@@ -25,7 +25,13 @@ home of its own, away from the real one:
 SHIKIGAMI_HOME=/tmp/try/shikigami OCS_HOME=/tmp/try/ocs go run .
 ```
 
-With `-demo`, the 演示 menu changes the scene. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
+The app speaks English, 简体中文, 日本語 and Español: the system's language, or the one chosen in its
+settings, and English for everybody else. `MYGO_LOCALE=ja go run . -demo` shows a language for one run.
+What the service says to the app, such as the text of a request, follows the app's language too. On-call
+keeps its own for its tab and for Lark. The bundle is `Shikigami.app`; Finder calls it 式神 in Chinese and
+Japanese (`locales/`).
+
+With `-demo`, the Demo menu changes the scene. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
 Cmd+Shift+P pauses everything.
 
 | | |
@@ -34,7 +40,7 @@ Cmd+Shift+P pauses everything.
 | `desk/link` | the real service: the child process `shikigami lark oncall app` |
 | `desk/demo` | the made-up service |
 | `view` | the pages, the menu bar's panel and their state |
-| `words` | every text; a language is one value of `Text` |
+| `words` | every text; a language is one value of `Text`. A test finds what one does not say, or says in Chinese |
 | `icons` | [Lucide](https://lucide.dev) 0.460.0 (ISC), and the app's fox |
 | `internal/appicon` | makes `resources/icon.png` and `icons/fox.png` from `docs/assets/shikigami.png` |
 

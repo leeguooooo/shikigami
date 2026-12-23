@@ -11,7 +11,7 @@ import (
 
 func service(t *testing.T) (*Service, *time.Time) {
 	now := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
-	d := New(Normal)
+	d := New(Normal, "zh-Hans")
 	d.Delay, d.Now = 0, func() time.Time { return now }
 	if _, err := d.Load(context.Background()); err != nil {
 		t.Fatal(err)

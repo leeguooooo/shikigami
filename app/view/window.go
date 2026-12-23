@@ -26,6 +26,10 @@ func (m *Model) Main() {
 		}
 		return s.Attr{}
 	}))
+	ui.DynamicOn(m.spoken.Get, func(string) { m.window(vibrant) })
+}
+
+func (m *Model) window(vibrant ui.Reader[bool]) {
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		m.sidebar(vibrant)
 		rule()
@@ -227,7 +231,7 @@ func (m *Model) asking() {
 		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.LineHeight(1.45))
 		about := w.Body(q.Action.App)
 		if q.Action.Do == desk.Close {
-			about = m.T.CloseWhy(q.Why, q.Detail) + about
+			about = m.T.CloseWhy(q.Why, q.Detail) + m.T.Space + about
 		}
 		ui.Text(about).Style(normal, s.TextColor(s.Palette.TextMuted))
 		if q.Detail != "" && q.Action.Do != desk.Close {

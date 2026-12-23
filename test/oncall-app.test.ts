@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { AppSession, PROTOCOL, testHome, type Deps } from "../src/platforms/lark/oncall-app.ts";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
-import { openAsks } from "../src/platforms/lark/oncall-ask.ts";
+import { clockText, note, words } from "../src/platforms/lark/followup.ts";
+import { openAsks, toChat } from "../src/platforms/lark/oncall-ask.ts";
 import type { Paused } from "../src/platforms/lark/oncall-controls.ts";
 import { facts, setTag } from "../src/platforms/lark/know.ts";
 import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
@@ -318,8 +319,36 @@ test("a request says when the session's own check stopped it, before and in the 
   expect(text).toStartWith("发布\n\n🔍");
   expect(text).toContain("⛔");
   expect((await c.send({ do: "act", act: { do: "agree", id: "a1" } })).ask.detail).toBe(text);
+  // In the app's language when it says which, and on-call keeps its own.
+  await c.send({ do: "hello", protocol: PROTOCOL, locale: "en" });
+  const next = (await c.next((m) => m.event === "state")).state.asks;
+  expect(next[0].text).toContain("only reads");
+  const after = new Desk(new OncallApi(), join(home, "oncall"));
+  expect(after.get<string>("locale")).toBe("zh");
+  after.db.close();
   c.p.kill();
 }, 20_000);
+
+test("what on-call wrote around a request is in the app's language; the message itself stays as it is", async () => {
+  desk.set("locale", "zh");
+  updateState(process.env, (x) => { (x as unknown as { party: object }).party = { members: [{ chat: "oc_g", owner: "claude-a", title: "联调群" }] }; });
+  const f = note(desk, { target: lin, time: "in 30 minutes", wish: "接口好了没", owner: "claude-a" });
+  const put = (id: string, more: object) => desk.set("ask:" + id, { id, owner: "claude-a", at: now, state: "open", ...more });
+  put("m1", { text: toChat("联调群", "zh") + "\n\n你好\n\n先给你看：图", message_for: { chat: "oc_g", hash: "h" } });
+  put("f1", { text: words.zh.show("小林") + "\n\n好了没\n\n" + words.zh.because + "有图", follow: "lark:" + f.id });
+  put("f2", { text: words.zh.late("小林", clockText(f.due, "zh"), f.wish), follow: "lark:" + f.id });
+  const detail = async (id: string) => (await act("agree", { id })).ask!.detail;
+  expect(await detail("f1")).toStartWith(words.zh.show("小林")); // no language said: on-call's
+  await send({ id: 9, do: "hello", protocol: PROTOCOL, locale: "nonsense" });
+  expect(await detail("f1")).toStartWith(words.zh.show("小林"));
+  for (const l of ["en", "ja", "es"] as const) {
+    await send({ id: 9, do: "hello", protocol: PROTOCOL, locale: l });
+    expect(await detail("m1")).toBe(toChat("联调群", l) + "\n\n你好\n\n先给你看：图");
+    expect(await detail("f1")).toBe(words[l].show("小林") + "\n\n好了没\n\n" + words[l].because + "有图");
+    expect(await detail("f2")).toBe(words[l].late("小林", clockText(f.due, l), f.wish));
+  }
+  expect(desk.get<string>("locale")).toBe("zh");
+});
 
 test("the command: greets, pushes the state, asks, acts on the ID and ends with the pipe", async () => {
   const root = tempDir("oncall-app-run-"), home = join(root, "s");
