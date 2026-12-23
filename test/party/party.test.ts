@@ -290,7 +290,7 @@ test("group names carry the Agent Party mark once; titles drop it", () => {
 });
 
 test("chat checker receives ordered history on stdin and requires IM3 support", async () => {
-  const { slopHits, recentOwn } = await import("../../src/platforms/lark/party/check.ts");
+  const { slopHits, recentTexts } = await import("../../src/platforms/lark/party/check.ts");
   const dir = tempDir("ocs-slop-");
   const bin = dir + "/stop-slop";
   const report = { meta: {mode:"chat"}, items: [
@@ -303,7 +303,7 @@ test("chat checker receives ordered history on stdin and requires IM3 support", 
   const mine = {sender:{id:"me"},chat_id:CHAT};
   const messages = [{...mine,deleted:true,content:"deleted"}, {...mine,chat_id:"oc_else",content:"other"},
     {sender:{id:"peer"},content:"peer"}, ...Array.from({length:12},(_,i)=>({...mine,content:String(11-i)}))];
-  const recent = await recentOwn(async () => ({code:0,stderr:"",stdout:JSON.stringify({ok:true,data:{messages}})}), CHAT, "me");
+  const { own: recent } = await recentTexts(async () => ({code:0,stderr:"",stdout:JSON.stringify({ok:true,data:{messages}})}), CHAT, "me");
   expect(await slopHits("新进展", env, recent.map(m => m.content!))).toEqual(["· IM3 重复预告：只说变化"]);
   expect(JSON.parse(await Bun.file(dir+"/prior").text())).toEqual(["2","3","4","5","6","7","8","9","10","11"]);
   expect(await slopHits("this is very important", env)).toBeNull();
