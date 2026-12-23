@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { skillPlaces } from "./skill.ts";
 
 export const NAME = "shikigami";
 export const REPO = "leeguooooo/shikigami";
@@ -78,7 +79,7 @@ export async function cmdUpgrade(current: string, flags: { check: boolean; json:
   const cur = parseVersion(current), lat = latestV ? parseVersion(latestV) : null;
   const behind = !!(cur && lat && compareVersions(cur, lat) < 0);
   if (flags.json) {
-    log(JSON.stringify({ name: NAME, current, latest: latestV, update_available: behind, skills: [], ...("error" in latest ? { error: latest.error } : {}) }, null, 2));
+    log(JSON.stringify({ name: NAME, current, latest: latestV, update_available: behind, skills: skillPlaces(env).filter((p) => p.state !== "missing").map((p) => ({ channel: p.state === "yours" ? "own" : "installer", path: p.path, update: p.state === "yours" ? "" : "shikigami skill install" })), ...("error" in latest ? { error: latest.error } : {}) }, null, 2));
     return "error" in latest ? 2 : 0;
   }
   if ("error" in latest) { err(NAME + ": could not check the latest release (" + latest.error + ")"); return 2; }

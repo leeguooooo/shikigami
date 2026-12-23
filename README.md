@@ -93,6 +93,8 @@ shikigami --version
 shikigami help
 ```
 
+The installer also puts a [skill](skills/shikigami/SKILL.md) into Claude Code, Codex and Pi if they are on this computer, and `shikigami upgrade` keeps it current. Open a new session and say what you need, for example “follow this Lark group” or “who is covered right now?”. You do not have to learn the commands. `shikigami skill uninstall` removes it, and `SHIKIGAMI_INSTALL_SKILL=0` leaves it out.
+
 Windows x64 (PowerShell). Reopen the terminal after installation.
 
 ```powershell

@@ -19,7 +19,7 @@ writeFileSync(installer, [
   "chmod 755 \"$SHIKIGAMI_INSTALL_DIR/.new\"",
   "mv -f \"$SHIKIGAMI_INSTALL_DIR/.new\" \"$SHIKIGAMI_INSTALL_DIR/shikigami\"",
 ].join("\n") + "\n");
-const env = () => ({ SHIKIGAMI_UPGRADE_LATEST_URL: server.url.href, SHIKIGAMI_UPGRADE_INSTALLER: installer, PATH: process.env.PATH });
+const env = () => ({ SHIKIGAMI_UPGRADE_LATEST_URL: server.url.href, SHIKIGAMI_UPGRADE_INSTALLER: installer, HOME: dir, PATH: process.env.PATH });
 const run = async (current: string, flags = { check: false, json: false }, execPath = bin) => {
   const out: string[] = [], err: string[] = [];
   const code = await cmdUpgrade(current, flags, { env: env(), execPath, log: (s) => out.push(s), err: (s) => err.push(s) });
