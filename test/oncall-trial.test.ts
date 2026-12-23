@@ -11,7 +11,7 @@ autoCleanupTempDirs();
 
 const ME = "wxid_me0001", LIN = "wxid_lin001", before = process.env.OCS_HOME;
 let history: object[], calls: string[][], main: Desk, desk: WechatDesk, prompts: string[], answer: object | null, stopped: string[];
-const row = (id: number, text: string, own = false) => ({ server_id: id, server_id_str: String(id), create_time: Math.floor(Date.now() / 1000), display_text: text, message_kind: "text", sender_wxid: own ? ME : LIN, sender_is_self: own });
+const row = (id: number, text: string, own = false) => ({ server_id: id, server_id_str: String(id), create_time: Math.ceil(Date.now() / 1000), display_text: text, message_kind: "text", sender_wxid: own ? ME : LIN, sender_is_self: own });
 const write = (...rows: object[]) => { history = [...rows.reverse(), ...history]; };
 const round = async (n = 1) => { for (let i = 0; i < n; i++) await desk.scan(desk.plan(), desk.plan().targets[LIN]!); };
 const rows = () => desk.trials.list().map(({ asked, draft, own, refused, why }) => ({ asked, draft, own, refused, why }));
@@ -88,8 +88,12 @@ test("more messages before the user answers make one draft for all of them", asy
   write(row(3, "Hello?"));
   await round();
   write(row(4, "Anyone?"));
+  answer = { reply: "Looking into it", why: "" };
   await round();
-  expect(stopped).toHaveLength(1);
+  expect(stopped).toHaveLength(1); // the draft for "Hello?" alone is not shown
+  await round();
+  expect(rows()[0]).toMatchObject({ asked: expect.stringContaining("Hello?\nAnyone?"), draft: "Looking into it" });
+  expect(rows().some((r) => r.asked.endsWith("Hello?"))).toBeFalse();
 });
 
 test("saying nothing and failing the checks are shown as such; nothing stops the chat", async () => {

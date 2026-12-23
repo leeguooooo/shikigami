@@ -196,6 +196,8 @@ export function draftState(
   id: string,
 ): "wait" | "ready" | "drained" | "review" {
   if (r.id !== id || r.cancel) return "review";
+  // Newer OCS shows the answer while Codex is still busy exiting.
+  if (r.state === "running" && r.reply) return "ready";
   if (r.state === "queued" || r.state === "running") return "wait";
   if (r.code !== 0 || !r.reply) return "review";
   if (r.residual === true) return "wait";
