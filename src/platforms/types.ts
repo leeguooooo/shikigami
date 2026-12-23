@@ -177,6 +177,9 @@ export interface ChatPlatform {
   /** Positions come from send times and two messages can share one: the poller then re-reads the last position
    * and relies on its handled list, instead of skipping everything at the cursor. */
   positionsMayTie?: boolean;
+  /** Whether a message fits a watch's conditions (Watch.match), for platforms that can watch for new messages and not
+   * only for replies. The keys are the platform's own. */
+  matches?(match: Readonly<Record<string, string>>, message: Message): boolean;
   /** How an agent answers a message, shown in the wake note. */
   replyCommand(message: Message, inThread: boolean): string;
   /** Reads chats through the platform's CLI. */

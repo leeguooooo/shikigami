@@ -6,7 +6,7 @@
   <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
 </h1>
 
-<p align="center"><strong>Your digital self, on demand.</strong><br><strong>一句话交给你的数字分身，随时回来接手。</strong></p>
+<p align="center"><strong>随时有事，帮你顶一下。</strong><br>用你自己的账号，接着你手上的事做。你一开口，就还给你。</p>
 <p align="center">
   <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
@@ -16,12 +16,21 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; | &nbsp;
-  <a href="#24-小时值班">24 小时值班</a> · <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
+  <a href="#和你无缝切换">和你无缝切换</a> · <a href="#24-小时值班">24 小时值班</a> · <a href="#系统架构">系统架构</a> · <a href="#快速开始">快速开始</a> · <a href="docs/configuration.zh-CN.md">配置</a> · <a href="docs/operations.zh-CN.md">运维</a> · <a href="CONTRIBUTING.zh-CN.md">参与开发</a>
 </p>
 
 半夜，同事在飞书里说「登录又报 500 了」。如果还缺请求 ID，式神就问一句「把报错那次的 request ID 发我下」。同事接着说「找到了，刚才连错环境了」，那就不用回了。
 
-现在，式神在你的电脑上用已登录的账号跟进指定会话。[OCS](https://github.com/leeguooooo/open-cross-session) 负责开发会话，你可以随时打开 Rex 查看进度，再切回后台。中文回复会提示会话先看上下文，再按 [stop-slop-zh 和本机偏好](docs/configuration.zh-CN.md#聊天风格) 起草。
+## 和你无缝切换
+
+你去开会、睡觉或者忙别的，式神顶上。你回来，从它停下的地方接着做。
+
+- **用你自己的账号。** 飞书和微信都用你已登录的账号回，不用拉机器人进群，也不用让同事换个地方找你。
+- **工作方式不用变。** 聊天还在飞书里，写代码还用 Claude Code 或 Codex。同事在群里回了话，原来那个开发会话会被叫醒，带着上下文接着做。
+- **交出去和拿回来都很快。** 在飞书里给自己发「式神 接管小林」，确认后它就开始代答。你在那个聊天里说一句话，就换回你。
+- **做事看得见。** 用 [Rex](docs/oncall.zh-CN.md) 时，接管的会话就是一个标签。点进去能看到它在做什么，也能直接插话。没有 Rex 也能值班。
+- **学你怎么说话、谁负责什么。** 它按[你的聊天习惯](docs/configuration.zh-CN.md#聊天风格)起草。[分工](docs/oncall.zh-CN.md#谁负责什么)要你打开才会从聊天里学，写回复时只用你确认过的。
+- **装起来轻。** 只有一个程序，跑在你自己的电脑上。它不带模型，写回复和写代码都交给你已经装好的 AI 工具。
 
 > [!NOTE]
 > **开发预览** · 先从影子模式开始。当前版本只处理你选定的任务和会话。自动派发需要单独配置执行环境，默认不会接管全部聊天。值班代答一旦开启就会发出真实消息，建议先用[另一个账号演练](docs/oncall.zh-CN.md#用另一个账号演练)。
@@ -79,9 +88,9 @@ shikigami background "$RUN_ID"
 
 **同一账号，两条路径。** 任务控制器调度新工作并核验结果。回复轮询服务用 `ocs dm` 唤醒原会话，游标单独保存在 `$OCS_HOME/<平台>`，与任务数据库分开。
 
-- **平台负责交互。** 每个平台是一层适配，调用平台自己的命令行工具，用你的账号授权：飞书用 [lark-cli](https://github.com/larksuite/cli)，钉钉用 [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)，微信用 wechat-use，Slack 用你自己的用户 token 调 Web API，Telegram 用你的账号走 MTProto。飞书默认无需注册新应用。
+- **平台负责交互。** 每个平台是一层适配，调用平台自己的命令行工具，用你的账号授权：飞书用 [lark-cli](https://github.com/larksuite/cli)，钉钉用 [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)，微信用 wechat-use，Slack 用你自己的用户 token 调 Web API，Telegram 用你的账号走 MTProto，邮件用 mail-use。飞书默认无需注册新应用。
 - **式神负责交接。** 本地 SQLite 记录事件、授权、轮次、待发通知和审计日志。服务重启后按运行 ID 核对进度，无法确认的轮次保留现场。
-- **OCS 负责执行。** 通过命令行接入 Codex、Claude Code 或 Pi。执行端需支持托管轮次，可用 `ocs capabilities` 检查。仓库自带的隔离执行脚本面向 macOS。
+- **[OCS](https://github.com/leeguooooo/open-cross-session) 负责执行。** 通过命令行接入 Codex、Claude Code 或 Pi。执行端需支持托管轮次，可用 `ocs capabilities` 检查。仓库自带的隔离执行脚本面向 macOS。
 
 ## 快速开始
 
@@ -111,7 +120,7 @@ Mac 上的[值班服务](docs/oncall.zh-CN.md#安装)从 v0.4.0 起支持群代�
 | --- | --- |
 | 用一条自己的飞书任务验证轮询 | [配置影子模式](docs/configuration.zh-CN.md#先验证读取) |
 | 离开时让式神代答飞书 | [24 小时值班](docs/oncall.zh-CN.md) |
-| 等同事回复后唤醒原来的开发会话 | [飞书消息跟进](docs/lark.md) · [钉钉、微信、Slack 和 Telegram](docs/platforms.zh-CN.md#回复唤醒) |
+| 等同事回复后唤醒原来的开发会话 | [飞书消息跟进](docs/lark.md) · [钉钉、微信、Slack、Telegram 和邮件](docs/platforms.zh-CN.md#回复唤醒) |
 | 用钉钉待办派发任务 | [平台接入](docs/platforms.zh-CN.md#钉钉) |
 | 接入新的聊天或任务平台 | [接入新平台](docs/platforms.zh-CN.md#接入新平台) |
 | 在支持群里处理提及和回复 | [群协作](docs/party.md) |

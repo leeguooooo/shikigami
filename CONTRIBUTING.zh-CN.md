@@ -36,7 +36,7 @@ bun test test/engine.test.ts
 | --- | --- | --- |
 | 任务与授权 | [引擎](src/engine.ts), [策略](src/policy.ts) | [引擎测试](test/engine.test.ts) |
 | 用户身份与轮询 | [服务](src/service.ts), [平台注册表](src/platforms/index.ts) | [用户流程](test/user.test.ts) |
-| 平台适配 | [接口](src/platforms/types.ts), [飞书](src/platforms/lark/), [钉钉](src/platforms/dingtalk/), [微信](src/platforms/wechat/), [Slack](src/platforms/slack/), [Telegram](src/platforms/telegram/), [fake](src/platforms/fake/) | [契约测试](test/contract/), [升级兼容](test/legacy.test.ts) |
+| 平台适配 | [接口](src/platforms/types.ts), [飞书](src/platforms/lark/), [钉钉](src/platforms/dingtalk/), [微信](src/platforms/wechat/), [Slack](src/platforms/slack/), [Telegram](src/platforms/telegram/), [邮件](src/platforms/mail/), [fake](src/platforms/fake/) | [契约测试](test/contract/), [升级兼容](test/legacy.test.ts) |
 | 会话交接与停止 | [CLI](src/cli.ts), [服务锁](src/lease.ts) | [崩溃恢复](test/lease.test.ts) |
 | 消息路由与群协作 | [唤醒核心](src/wake.ts), [命令](src/wake-cli.ts), [群协作](src/platforms/lark/party/) | [路由](test/lark.test.ts), [群协作测试](test/party/) |
 | 执行隔离 | [执行器](scripts/worker.ts), [沙箱](scripts/isolated.ts) | [沙箱演练](test/sandbox.sh) |

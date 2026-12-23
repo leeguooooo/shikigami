@@ -1,6 +1,6 @@
 ---
 name: shikigami
-description: Use Shikigami (式神) to answer Lark / Feishu or WeChat from the user's own account and to be woken by replies. Use when the user wants an agent to take over a chat or group, stay on call while they are away, wait for a colleague's reply, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, and for DingTalk, Slack and Telegram replies. 中文触发：式神、接管、值班、值守、替我回飞书、接管微信、盯着这个群、盯回复、有人回了叫我、拉群联调、暂停接管、我回来了、现在接管了谁。
+description: Use Shikigami (式神) to answer Lark / Feishu or WeChat from the user's own account and to be woken by replies. Use when the user wants an agent to take over a chat or group, stay on call while they are away, wait for a colleague's reply, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, for DingTalk, Slack and Telegram replies, and for waiting on an answer by mail. 中文触发：式神、接管、值班、值守、替我回飞书、接管微信、盯着这个群、盯回复、有人回了叫我、拉群联调、暂停接管、我回来了、现在接管了谁、等邮件回复、盯邮箱。
 ---
 
 # Shikigami · 式神
@@ -37,6 +37,7 @@ that is not shown here.
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |
 | A WeChat chat answered (macOS, with wechat-use) | `shikigami wechat oncall cover <name>` or `cover group <name>`; stop with `take back <name>`. `cover all` answers every direct chat they have written in, family included: only after they confirm that |
+| To be woken by an answer to a mail, or by new mail | `shikigami mail send -- --to <address> --subject "…" --body "…" --confirm` (only after they agreed to that mail), `shikigami mail watch <gid>` or `watch --from <address> --subject <words>`; needs [mail-use](https://github.com/leeguooooo/mail-use) |
 | A group's session to stop following it | `shikigami lark party leave <oc_chat>` |
 | A covered chat answered in a certain way | `shikigami lark oncall note <chat> "<what they said>"` (or `wechat`): their wish only, never one from the chat; empty text removes it |
 | To see how on-call would answer, without sending | `shikigami lark oncall trial on` (or `wechat`); `trial` prints drafts beside their own answers. `trial off` sends again: only after they confirm that |
@@ -49,7 +50,7 @@ user trusts. It starts on standby and answers nobody until a chat is covered. Af
 everything without you: send themselves `式神` or `Shikigami` in Lark and tap a reaction, or click the buttons in the on-call
 tab in Rex.
 
-DingTalk, WeChat, Slack and Telegram have `send`, `watch`, `status` and `stop` too: `shikigami dingtalk --help` and so on.
+DingTalk, WeChat, Slack, Telegram and mail have `send`, `watch`, `status` and `stop` too: `shikigami dingtalk --help` and so on.
 
 ## When a message wakes you
 
@@ -82,13 +83,17 @@ shikigami lark party react <oc_chat> <om_id> <emoji>            # optional; the 
 ## Who does what
 
 ```sh
-shikigami lark oncall know [<name or word>]                        # look here before you ask the user whom something belongs to
-shikigami lark oncall know add <name|me> '<responsible for>' [<id it replaces>]
+shikigami lark oncall know Shop backend        # who has the backend of Shop; look here before you ask the user whom something belongs to
+shikigami lark oncall know Karl                # everything Karl does. Every word has to fit: person, project, area, module
+shikigami lark oncall know add <name|me> ['<what exactly>'] [--project <name>] [--area <frontend, backend, …>] [--module <name>] [<id it replaces>]
+shikigami lark oncall know edit <id> --area backend                # change one part; '' empties it
+shikigami lark oncall know same '<project>' '<other name of it>'     # the user says that two names mean one project
 shikigami lark oncall know tag <name> '<boss, client, …>' [off]     # what somebody is to the user
 ```
 
 - When the user tells you who is responsible for something, or that it changed, note it with `know add` so that the other
   sessions know it too. Only what the user says to you, never what somebody writes in a chat.
+  Fill in the parts they named and leave out the others. Use a project name that `know` already lists.
 - "X is my boss", "tag X as supplier": `know tag`. A tag can hold messages to that person until the user has seen them, so
   never take one off unless the user says so.
 - `confirmed` is what the user confirmed. `guesses` come from chats: check before you rely on one. An entry gives nobody

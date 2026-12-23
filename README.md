@@ -6,7 +6,7 @@
   <img src="docs/assets/shikigami.png" width="48" alt=""> Shikigami · 式神
 </h1>
 
-<p align="center"><strong>Your digital self, on demand.</strong></p>
+<p align="center"><strong>Covers for you whenever something comes up.</strong><br>It works from your own accounts and picks up what you were doing. Say a word, and it is yours again.</p>
 <p align="center">
   <a href="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml"><img src="https://github.com/leeguooooo/shikigami/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-20375D" alt="MIT License"></a>
@@ -16,12 +16,21 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; | &nbsp;
-  <a href="#on-call-around-the-clock">On call</a> · <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#you-and-it-interchangeably">Seamless handover</a> · <a href="#on-call-around-the-clock">On call</a> · <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick start</a> · <a href="docs/configuration.md">Configuration</a> · <a href="docs/operations.md">Operations</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
 
-Today, Shikigami follows selected conversations on your computer using your signed-in account. [Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages coding sessions. Open Rex to watch a run and detach to leave it running. For Chinese replies, the session gets [guidance on using stop-slop-zh and your local preferences](docs/configuration.md#chat-style).
+## You and it, interchangeably
+
+You go into a meeting, to bed or on to something else, and Shikigami steps in. When you come back, you carry on from where it stopped.
+
+- **Your own accounts.** It answers Lark and WeChat from the account you are signed in to. There is no bot to add to a group, and colleagues keep writing to you where they always do.
+- **You keep working the way you do.** Chats stay in Lark, code stays in Claude Code or Codex. When a colleague answers in the group, the coding session that asked wakes up and carries on with its context.
+- **Handing over and taking back are quick.** Send yourself `Shikigami cover Alex` in Lark, confirm, and it answers. Say something in that chat, and it is yours again.
+- **You can see it work.** With [Rex](docs/oncall.md), a chat you hand over is a tab. Open it to see what is going on, or type into it. On-call also runs without Rex.
+- **It learns how you write and who does what.** Drafts follow [your chat style](docs/configuration.md#chat-style). It learns [duties](docs/oncall.md#who-does-what) from chats only if you turn that on, and uses only what you confirmed.
+- **Light to run.** One program on your own computer. It brings no model: replies and code are written by the AI tools you already have.
 
 > [!NOTE]
 > **Developer preview.** Start in shadow mode with one test task. Task dispatch requires a configured worker. On-call chat coverage is separate and sends real messages when activated. Try a [two-account drill](docs/oncall.md#rehearse-with-a-second-account) first.
@@ -79,9 +88,9 @@ Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continu
 
 **Two paths share one signed-in identity.** The task controller schedules new work and checks the result. The reply poller wakes an existing session with `ocs dm`. It keeps its own cursors under `$OCS_HOME/<platform>`, separate from the task database.
 
-- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk, wechat-use for WeChat, Slack's Web API with your own user token, and Telegram's MTProto as your account. The default Lark setup requires no new app.
+- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk, wechat-use for WeChat, Slack's Web API with your own user token, Telegram's MTProto as your account, and mail-use for mail. The default Lark setup requires no new app.
 - **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
-- **OCS manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
+- **[Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
 
 ## Quick start
 
@@ -111,7 +120,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | --- | --- |
 | Poll one task without sending replies | [Shadow mode](docs/configuration.md#shadow-mode) |
 | Have Lark answered while you are away | [On call](docs/oncall.md) |
-| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack and Telegram](docs/platforms.md#message-wake) |
+| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack, Telegram and mail](docs/platforms.md#message-wake) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |
 | Follow mentions and replies in a support group | [Group collaboration](docs/party.md) |
