@@ -227,7 +227,10 @@ func (c *Client) read(p *proc, out io.Reader) {
 	}
 }
 
-var errClosed = errors.New("the on-call service went away")
+var (
+	errClosed = errors.New("the on-call service went away")
+	errUnsent = errors.New("the on-call service was gone already")
+)
 
 func (p *proc) call(ctx context.Context, m map[string]any) (answer, error) {
 	ch := make(chan answer, 1)
@@ -240,9 +243,17 @@ func (p *proc) call(ctx context.Context, m map[string]any) (answer, error) {
 	if err == nil {
 		_, err = p.in.Write(append(b, '\n'))
 	}
+	if err != nil {
+		delete(p.waiting, id)
+	}
 	p.mu.Unlock()
 	if err != nil {
-		return answer{}, err
+		// Its end is noticed a moment later than the closed pipe.
+		select {
+		case <-p.gone:
+		case <-ctx.Done():
+		}
+		return answer{}, errUnsent
 	}
 	select {
 	case a := <-ch:
@@ -319,11 +330,17 @@ func (c *Client) Watch(fn func()) (stop func()) {
 func (c *Client) call(ctx context.Context, m map[string]any) (answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
-	var p *proc
-	if err := c.until(ctx, func() bool { p = c.proc; return p != nil }, desk.NotSetUp); err != nil {
-		return answer{}, err
+	var p, dead *proc
+	for {
+		if err := c.until(ctx, func() bool { p = c.proc; return p != nil && p != dead }, desk.NotSetUp); err != nil {
+			return answer{}, err
+		}
+		got, err := p.call(ctx, m)
+		if err != errUnsent {
+			return got, err
+		}
+		dead = p // no whole line reached it, so the next one may get the same
 	}
-	return p.call(ctx, m)
 }
 
 func (c *Client) Do(ctx context.Context, a desk.Action) (*desk.Question, error) {

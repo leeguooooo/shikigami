@@ -268,6 +268,19 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+// What is asked of a child that has just ended goes to the next one.
+func TestUnsent(t *testing.T) {
+	c, ctx := start(t, "ok"), within(t)
+	var p *proc
+	if err := c.until(ctx, func() bool { p = c.proc; return p != nil }, desk.NoFault); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.in.Close()
+	if _, err := c.Do(ctx, desk.Action{Do: desk.Pause}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestFromItem(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "shikigami")
 	item := func(first string) []byte {
