@@ -12,6 +12,7 @@ import { draftState } from "./oncall-policy.ts";
 import { readSent } from "./sent-log.ts";
 import { readsAsAi } from "./style.ts";
 import { isSuperior } from "./request.ts";
+import { routes } from "./oncall-view.ts";
 import { redact } from "../../report.ts";
 import { messageTime } from "../../wake.ts";
 
@@ -341,8 +342,19 @@ const usage = "know [<name or word>] | know add <name|me> '<what they are respon
 async function person(desk: Desk, name: string): Promise<[who: string, name: string]> {
   const names = new Map(facts(desk).filter((f) => f.who !== ME && f.name.toLowerCase() === name.trim().toLowerCase()).map((f) => [f.who, f.name]));
   if (names.size === 1) return [...names][0]!;
-  const t = await desk.api.resolve("person", name.trim());
-  return [t.peer!, t.name];
+  try {
+    const t = await desk.api.resolve("person", name.trim());
+    return [t.peer!, t.name];
+  } catch (error) {
+    // Several people of that name: the one who is in the user's followed groups is meant.
+    const found = new Map<string, string>();
+    for (const { chat } of routes(desk.wake())) {
+      const r = await desk.api.get("im", "chat.members", "get", "--params", JSON.stringify({ chat_id: chat, member_id_type: "open_id", page_size: 100 })).catch(() => ({}));
+      for (const m of (r.items ?? []) as { member_id?: string; name?: string }[]) if (m.member_id && m.name?.trim().toLowerCase() === name.trim().toLowerCase()) found.set(m.member_id, m.name);
+    }
+    if (found.size !== 1) throw error;
+    return [...found][0]!;
+  }
 }
 /** `oncall know`: for sessions. `add` and `wrong` pass on what the user said in the session. */
 export async function know(desk: Desk, args: string[], now = Date.now()): Promise<void> {

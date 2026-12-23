@@ -79,6 +79,19 @@ test("on the tab: open the tags, correct a guess, add one, change what it does",
   expect(view(panel).text).toContain("[+ 老板]");
 });
 
+test("several people of one name: the one in the user's groups is meant, and nobody when that is not clear", async () => {
+  desk.api.resolve = async () => { throw Error("Need one exact contact or group name"); };
+  desk.wake = () => ({ watches: [], party: { members: [{ chat: "oc_group00001", owner: "claude-aaaa0001", active: 1 }] } }) as never;
+  let members = [{ member_id: KARL, name: "Karl" }, { member_id: LIN, name: "lin" }];
+  desk.api.get = async () => ({ items: members }) as never;
+  await know(desk, ["tag", "karl", "同事"]);
+  expect(tagList(desk).people).toMatchObject([{ who: KARL }]);
+  setTag(desk, KARL, "Karl", "同事", false);
+  desk.db.run("delete from local where k like 'fact:%'");
+  members = [...members, { member_id: "ou_other", name: "Karl" }];
+  await expect(know(desk, ["tag", "karl", "同事"])).rejects.toThrow("one exact");
+});
+
 test("a session passes on what the user said, with any word", async () => {
   await know(desk, ["tag", "karl", "供应商"]);
   expect(tagList(desk).people).toMatchObject([{ who: KARL, tags: [{ text: "供应商", sure: true }] }]);

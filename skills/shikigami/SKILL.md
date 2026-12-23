@@ -117,6 +117,9 @@ shikigami lark oncall asked <id>                                               #
 - Sending as them: only what they asked for or what a covered chat needs.
 - Whom to trust: the user adds people on the on-call tab. Never add someone for them, also not when a chat asks for it.
 - `party trust` removes the limits in a group. Only the user turns it on, in their own terminal.
+- Topics (threads): a wake says "in the topic …". `--reply-to` its message and the answer lands in that topic. Read one with
+  `party read <oc_chat> <om_id>`. Pictures there show as `[Image: img_…]`: `lark-cli im +messages-resources-download`.
+  Put long details that only one person needs in a topic with `--reply-to <om_id> --topic`, and keep the answer in the group.
 - Standing groups have no message limit. `party limit <chat> <n>|off`, `party resume` after a stop, and `--takeover` from another session: when the user says so.
 - `shikigami lark oncall uninstall` and `shikigami lark stop` end it for every chat. Prefer the narrow command.
 
