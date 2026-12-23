@@ -120,6 +120,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | --- | --- |
 | Poll one task without sending replies | [Shadow mode](docs/configuration.md#shadow-mode) |
 | Have Lark answered while you are away | [On call](docs/oncall.md) |
+| Have somebody asked later, and hear the answer | [Follow-ups](docs/oncall.md#follow-ups-ask-somebody-later) |
 | Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack, Telegram and mail](docs/platforms.md#message-wake) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |
