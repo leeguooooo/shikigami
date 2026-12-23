@@ -91,7 +91,7 @@ test("only what was added is read, a half-written line waits, and a deleted tran
   expect(row()).toEqual({ at: statSync(file).size, typed: 2, replies: 1 });
   expect(h.pending()).toBe(0);
   for (const q of ["苹果", "香蕉 橘子", "橘子 app", "2222222".slice(0, 0) + U(1).slice(0, 8)]) expect(h.list(q), q).toHaveLength(1);
-  for (const q of ["葡萄", "橘子 葡萄", "100%", "_"]) expect(h.list(q), q).toHaveLength(0);
+  for (const q of ["葡萄", "橘子 葡萄", "100%", "苹_"]) expect(h.list(q), q).toHaveLength(0);
   writeFileSync(file, said("user", "重写过")); // shorter than before
   h.read();
   expect([row().typed, h.list("苹果").length]).toEqual([1, 0]);
