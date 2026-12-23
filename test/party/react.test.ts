@@ -64,3 +64,11 @@ test("the wake offers the reaction for notices and stays inline-sized with long 
     for (const n of [one, many]) expect(Buffer.byteLength(n)).toBeLessThan(4000);
   }
 });
+
+test("three times the same emoji in a row is pointed out", async () => {
+  const s = setup(from(KARL)), log = console.log, out: string[] = [];
+  console.log = (x: string) => { out.push(x); };
+  try { for (const e of ["Get", "OK", "OK", "OK", "DONE"]) await s.react(e); } finally { console.log = log; }
+  expect(out.filter((l) => l.includes("were all OK"))).toHaveLength(1);
+  expect(out.some((l) => l.includes("were all DONE"))).toBeFalse();
+});

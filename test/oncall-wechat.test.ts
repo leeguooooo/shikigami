@@ -392,3 +392,34 @@ test("the user's own answer during a draft stops the WeChat reply", async () => 
   expect(wechat.rooms()[0]!.status).toBe("handoff");
   expect(calls.some((c) => c[0] === "send")).toBeFalse();
 });
+
+test("“I'll have a look” goes out and the chat's session is asked to look, or the user is told", async () => {
+  await wechat.command("cover 小林");
+  const said: string[][] = [];
+  wechat.exec = async (...c) => { said.push(c); return JSON.stringify({ v: 1, stored: true, wake: "sent" }); };
+  let answer: object = { reply: "Let me have a look", look: true };
+  const prompts = drafts(() => answer);
+  const lark = () => desk.get<{ why: string }>("alert:wechat:" + LIN);
+  const ask = async (id: number, reply: string) => {
+    history = [row(id, "The export fails, can you check?"), ...history];
+    await wechat.round(desk); await wechat.round(desk);
+    expect(calls.some((c) => c[0] === "send" && c.includes("--text=" + reply))).toBeTrue();
+    expect(said).toEqual([]); expect(lark() ?? null).toBeNull(); // not before it is out
+    history = [row(id + 1, reply, true), ...history];
+    await wechat.round(desk);
+    expect(wechat.rooms()[0]!.status).toBe("delivered");
+  };
+  wechat.set("session:" + LIN, { block: "b", id: "7a4bf056-0000-4000-8000-000000000000", cwd: "/" });
+  await ask(101, "Let me have a look");
+  expect(prompts[0]).toContain('"look":true');
+  expect(said).toHaveLength(1);
+  expect(said[0]!.at(-1)).toContain("应了一声");
+  said.length = 0;
+  answer = { reply: "The export works again" };
+  await ask(103, "The export works again");
+  expect(said).toEqual([]); // an ordinary answer asks nobody
+  wechat.set("session:" + LIN, null);
+  answer = { reply: "One sec, checking", look: true };
+  await ask(105, "One sec, checking");
+  expect(lark()).toMatchObject({ why: "look" });
+});

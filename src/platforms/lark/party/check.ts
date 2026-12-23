@@ -17,6 +17,14 @@ export async function recentTexts(run: LarkRun, chat: string, me: string): Promi
     mine: last.filter((m) => m.sender!.id === me).length, total: last.length };
 }
 
+const ON_IT = /看下|看看|看一下|查下|查查|查一下|我看|我查|我去|问下|问问|稍等|收到|look|check|on it|one sec|moment/i;
+const bare = (text: string) => text.replace(/@\S+/g, "").replace(/[\s\p{P}]/gu, "").toLowerCase();
+/** A short "on it" in the very words of one of our last five messages: people do not do that. */
+export function sameWords(body: string, own: readonly string[]): boolean {
+  const said = bare(body);
+  return said.length > 1 && [...said].length <= 16 && ON_IT.test(body) && own.slice(-5).some((x) => bare(x) === said);
+}
+
 const size = (text: string) => [...text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()].length;
 /** Several times longer than what people write in this group (#47)? Needs a few messages to compare with. */
 export function outOfScale(body: string, others: readonly string[]): { chars: number; usual: number } | null {

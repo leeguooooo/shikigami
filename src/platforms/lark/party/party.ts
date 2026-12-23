@@ -27,7 +27,7 @@ const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
 /** lark-cli gives message times to the minute. */
 const LATE_MS = 90_000;
-const NOTE_CONTENT_BYTES = 2100;
+const NOTE_CONTENT_BYTES = 1600;
 
 export interface PartyMember {
   chat: string;
@@ -108,6 +108,8 @@ export interface PartyState {
   asks: PartyAsk[];
   /** chat → when our agent reacted in the last hour. */
   reacts: Record<string, number[]>;
+  /** chat → the last three emoji our agent used there. */
+  emojis?: Record<string, string[]>;
   /** chat → an unfinished run of messages in an --all group: its newest id, when that one and the first were seen. */
   settle: Record<string, { id: string; at: number; first: number }>;
   /** chat → when our agent started each send in the last hour (--all groups: at most LOOP_LIMIT per rolling hour). */
@@ -237,7 +239,7 @@ export interface PartyNoteText {
 }
 
 /** Room for quoted text in one batched note: the whole note has to stay under the 4096-byte inline limit. */
-const BATCH_BYTES = 1900;
+const BATCH_BYTES = 1600;
 const BATCH_ITEM_BYTES = 1200;
 
 function clip(text: string, bytes: number): string {
@@ -573,7 +575,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.settle[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
@@ -680,13 +682,16 @@ export function endSend(chat: string, outcome: { id: string } | "failed" | "unkn
   });
 }
 
-/** Note a reaction: its message needs no wake any more. Returns how many there were in the last hour. */
-export function noteReaction(chat: string, id: string, env: NodeJS.ProcessEnv, now = Date.now()): number {
+/** Note a reaction: its message needs no wake any more. Returns how many there were in the last hour, and whether the
+ * last three were all the same emoji. */
+export function noteReaction(chat: string, id: string, emoji: string, env: NodeJS.ProcessEnv, now = Date.now()): { count: number; same: boolean } {
   return updateState(env, (state) => {
     const p = party(state);
     if (!state.handled.includes("reacted:" + id)) state.handled.push("reacted:" + id);
     p.reacts[chat] = [...(p.reacts[chat] ?? []).filter((t) => now - t < ALL_WINDOW_MS), now];
-    return p.reacts[chat].length;
+    const last = [...(p.emojis?.[chat] ?? []), emoji].slice(-3);
+    p.emojis = { ...p.emojis, [chat]: last };
+    return { count: p.reacts[chat].length, same: last.length === 3 && last.every((x) => x === emoji) };
   });
 }
 
