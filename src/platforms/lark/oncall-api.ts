@@ -13,6 +13,9 @@ import type { Target, Drill } from "./oncall-policy.ts";
 /** What on-call needs from an account. Lark fills it here, WeChat in ../oncall-wechat.ts. */
 export type DeskApi = Omit<OncallApi, "bin" | "run">;
 
+/** The app refused the message before it went anywhere: trying again is safe. */
+export class NotSent extends Error {}
+
 export class OncallApi {
   bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
   run = larkCliRunner(this.bin, process.env, 18000);

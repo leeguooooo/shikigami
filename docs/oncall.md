@@ -48,6 +48,8 @@ Each chat has its own state:
 
 Messages that arrive while a chat is paused, off or back with you are not answered later. **Pause everything** also pauses the groups that sessions follow. Resuming brings back the same chats. Stopping "cover all" goes back to the chats you had chosen before it. Turning off a group stops following it: you stay in the group and the session stays open.
 
+You can say how a chat should be answered, for example "only banter, joke back". Tell the chat's session, which passes it on with `shikigami lark oncall note <chat> '<text>'` (`wechat` for WeChat). The tab shows it as 📝 beside the name. It stays through a pause and goes when the chat is handed back. When on-call decides that a message needs no reply, the tab says why.
+
 Two more buttons beside a chat take you there:
 
 - **Session** opens the agent: the tab of the session that follows a group, or the [session for a covered chat](#a-session-for-each-chat-you-hand-over). If that one is closed, it opens again with its conversation.
@@ -62,6 +64,7 @@ On a Mac with wechat-use set up (`wechat-use init`) and WeChat open, the on-call
 - **Cover a person** and **Cover a group** list recent chats. Every new chat asks you to confirm. Or run `shikigami wechat oncall cover <name>`, `cover group <name>` and `take back <name>`.
 - **Cover all** answers direct chats, and only where you have written before (going by the last 50 messages). Official accounts and strangers get no reply. Family and friends are included: turn off the ones that you want to answer yourself. Groups are always chosen one by one. The command is `shikigami wechat oncall cover all`.
 - Before each reply Shikigami checks that the account and the recipient are still the same. With another account signed in, WeChat starts over on standby.
+- WeChat refuses to send while its window is in front. The reply waits, goes out once you switch to another window, and is given up after 30 minutes.
 - Pictures, voice messages, transfers and other messages that are not text wait for you. You are told in Lark, like about every chat that needs you.
 - Writing in the chat yourself hands it back to you. `Shikigami take back` in Lark and the pause link in the status bar stop WeChat too. The Lark menu itself covers Lark chats only.
 

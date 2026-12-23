@@ -71,7 +71,7 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
   },
   wechat: async () => {
     const m = await import("./wechat/cli.ts");
-    return { spec: m.WECHAT_SPEC, run: m.cmdWechat, help: (_, lang) => m.wechatWake(lang).L.usage + "\n       shikigami wechat oncall status | cover <name> | cover group <name> | cover all | take back [<name>]" };
+    return { spec: m.WECHAT_SPEC, run: m.cmdWechat, help: (_, lang) => m.wechatWake(lang).L.usage + "\n       shikigami wechat oncall status | cover <name> | cover group <name> | cover all | take back [<name>] | note <chat> <text>" };
   },
   slack: async () => {
     const m = await import("./slack/cli.ts");

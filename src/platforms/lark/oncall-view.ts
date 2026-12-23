@@ -198,7 +198,7 @@ export const copy: Record<"en" | "zh" | "ja" | "es", typeof en> = {
 };
 export type Locale = keyof typeof copy;
 /** Why a chat waits for the user. */
-export type Reason = "unread" | "sent" | "gap" | "run" | "sender" | "limit" | "long" | "draft";
+export type Reason = "unread" | "sent" | "gap" | "run" | "sender" | "limit" | "long" | "draft" | "front";
 export const reasons: Record<Locale, Record<Reason, string>> = {
   en: {
     unread: "Picture or file, look yourself",
@@ -209,6 +209,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "10 replies within an hour",
     long: "Messages too long",
     draft: "The draft failed the checks, not sent",
+    front: "WeChat stayed in front, so the reply was not sent",
   },
   zh: {
     unread: "图片或文件，等你看",
@@ -219,6 +220,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "一小时已回 10 条",
     long: "消息太长",
     draft: "草稿没通过检查，没有发",
+    front: "微信窗口一直在最前面，没发出去",
   },
   ja: {
     unread: "画像かファイルです。ご確認ください",
@@ -229,6 +231,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "1時間に10件返信済み",
     long: "メッセージが長すぎます",
     draft: "下書きが確認を通らず、未送信",
+    front: "WeChatが前面のままで、送信できませんでした",
   },
   es: {
     unread: "Imagen o archivo, míralo tú",
@@ -239,6 +242,7 @@ export const reasons: Record<Locale, Record<Reason, string>> = {
     limit: "10 respuestas en una hora",
     long: "Mensajes demasiado largos",
     draft: "El borrador no pasó la revisión, no se envió",
+    front: "WeChat siguió en primer plano; no se envió",
   },
 };
 export function language(line: string): Locale {

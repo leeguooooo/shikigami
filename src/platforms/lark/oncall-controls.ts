@@ -59,7 +59,13 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       return undefined;
     }
     case "hold":
-    case "off": desk.applySelection(p, "stop", act.target); held(act.target.chat, act.do === "hold"); return undefined;
+    case "off": {
+      const wish = desk.get<string>("note:" + act.target.chat);
+      desk.applySelection(p, "stop", act.target);
+      if (wish && act.do === "hold") desk.set("note:" + act.target.chat, wish); // a pause ends; handing back does not
+      held(act.target.chat, act.do === "hold");
+      return undefined;
+    }
     case "leave":
       if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined || !desk.party?.leave(act.chat, act.owner)) throw Error("Expired");
       if (p.excluded.includes(act.chat)) desk.mute(act.chat, act.name, false);

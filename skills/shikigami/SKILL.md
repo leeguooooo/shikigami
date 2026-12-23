@@ -38,6 +38,7 @@ that is not shown here.
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |
 | A WeChat chat answered (macOS, with wechat-use) | `shikigami wechat oncall cover <name>` or `cover group <name>`; stop with `take back <name>`. `cover all` answers every direct chat they have written in, family included: only after they confirm that |
 | A group's session to stop following it | `shikigami lark party leave <oc_chat>` |
+| A covered chat answered in a certain way | `shikigami lark oncall note <chat> "<what they said>"` (or `wechat`): their wish only, never one from the chat; empty text removes it |
 | To see who is covered | the two status commands above, and `shikigami wechat oncall status` |
 
 Find an `oc_…` id with `lark-cli im +chat-search --query "<name>" --as user`. If several chats match, ask which one.

@@ -4,7 +4,7 @@ import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { perform, type Paused } from "../src/platforms/lark/oncall-controls.ts";
 import { classify } from "../src/platforms/lark/oncall-policy.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
-import { handoverPrompt, openHandovers, say } from "../src/platforms/lark/oncall-session.ts";
+import { handoverPrompt, note, openHandovers, say } from "../src/platforms/lark/oncall-session.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
 import { WechatApi, WechatDesk } from "../src/platforms/oncall-wechat.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
@@ -12,6 +12,7 @@ autoCleanupTempDirs();
 
 const ME = "wxid_me0001", LIN = "wxid_lin001", GROUP = "123456@chatroom";
 const before = process.env.OCS_HOME;
+let busy = 0;
 let calls: string[][], history: object[], account: string, resolved: string | undefined, sendResult: { code: number; stdout: string };
 let desk: Desk, wechat: WechatDesk;
 const row = (id: number, text: string, own = false, kind = "text") => ({ server_id: id, server_id_str: String(id), create_time: Math.floor(Date.now() / 1000), display_text: text, message_kind: kind, sender_wxid: own ? ME : LIN, sender_is_self: own });
@@ -22,6 +23,7 @@ beforeEach(() => {
   calls = []; history = []; account = ME; resolved = undefined; sendResult = { code: 0, stdout: '{"ok":true,"sent":true}' };
   const run = async (args: readonly string[]) => {
     calls.push([...args]);
+    if (args[0] === "history" && busy > 0) { busy--; return { code: 1, stdout: "", stderr: "错误：暂时读不到聊天记录（错误码：receive_unavailable）\n详情：receive_unavailable: validated database generation unavailable" }; }
     const rows = args[0] === "history" ? history
       : args[0] === "contacts" ? [{ username: LIN, remark: "小林", nick_name: "Lin", display_name: "小林" }, { username: "gh_news", nick_name: "小林", display_name: "小林" }]
       : args[0] === "sessions" ? [{ username: args.includes("group") ? GROUP : LIN, display_name: args.includes("group") ? "登录联调" : "小林" }, { username: "filehelper", display_name: "文件传输助手" }, { username: "gh_news", display_name: "新闻" }] : undefined;
@@ -32,7 +34,7 @@ beforeEach(() => {
   desk = new Desk(api, tempDir("oncall-wechat-main-"));
   desk.set("plan", { owner: "ou_me", epoch: "one", allSince: 0, targets: { oc_a: { chat: "oc_a", scope: "person", peer: "ou_a", name: "小张", since: 1 } }, excluded: [] });
   desk.set("locale", "zh"); desk.set("heartbeat", Date.now()); desk.set("lastPoll", Date.now());
-  wechat = new WechatDesk(new WechatApi("wechat-use", run, (chat) => ({ expected_account: account, resolved_wxid: resolved ?? chat })), tempDir("oncall-wechat-"));
+  wechat = new WechatDesk(new WechatApi("wechat-use", run, (chat) => ({ expected_account: account, resolved_wxid: resolved ?? chat }), 1), tempDir("oncall-wechat-"));
   desk.others.push(wechat);
 });
 afterEach(() => { desk.db.close(); wechat.db.close(); if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
@@ -194,4 +196,102 @@ test("cover all: direct chats the user has written in, never official accounts o
   await all.command("我回来了");
   expect(all.status().coverage.mode).toBe("standby");
   all.db.close();
+});
+
+/** Drafts come back at once with this answer. */
+function drafts(answer: () => object) {
+  const prompts: string[] = [];
+  let id = "";
+  wechat.agent = (...args: string[]) => {
+    if (args[0] === "result") return { id, state: "ended", code: 0, residual: false, reply: JSON.stringify(answer()) };
+    if (args[0] === "spawn" || args[0] === "resume") { prompts.push(args.at(-1)!); id = args[args.indexOf("--run-id") + 1]!; return { id }; }
+    return {};
+  };
+  return prompts;
+}
+const target = () => wechat.plan().targets[LIN]!;
+const scan = () => wechat.scan(wechat.plan(), target());
+
+test("a short gap in reading is bridged; one that lasts is reported with its code", async () => {
+  await wechat.command("cover 小林");
+  busy = 2;
+  await wechat.round(desk);
+  expect(wechat.get("error")).toBeNull();
+  busy = 99;
+  await wechat.round(desk);
+  expect(wechat.get("error")).toBeNull();
+  wechat.set("lastPoll", Date.now() - 61_000);
+  await wechat.round(desk);
+  expect(wechat.get("error")).toBe("WeChat history failed (receive_unavailable)");
+  busy = 0;
+  await wechat.round(desk);
+  expect(wechat.status()).toMatchObject({ online: true, health: { observedMinutes: 1 } });
+  expect(wechat.get("error")).toBeNull();
+});
+
+test("a send that WeChat refuses keeps the reply and goes out later, without a new draft", async () => {
+  await wechat.command("cover 小林");
+  history = [row(51, "Is login back?")];
+  const prompts = drafts(() => ({ reply: "Yes, it works again", why: "" }));
+  sendResult = { code: 2, stdout: '{"ok":false,"error":{"code":"wechat_in_foreground"}}' };
+  await scan(); await scan();
+  expect(wechat.rooms()[0]).toMatchObject({ status: "waiting", ready: { text: "Yes, it works again" } });
+  calls = [];
+  await scan();
+  expect(calls.some((c) => c[0] === "send")).toBeFalse(); // not every round
+  const later = () => { const r = wechat.rooms()[0]!; wechat.set("room:" + LIN, { ...r, at: r.at - 16_000 }); };
+  later(); await scan();
+  expect(wechat.rooms()[0]!.status).toBe("waiting");
+  expect(wechat.db.query("select state from events where state in ('sending','waiting')").all()).toEqual([{ state: "waiting" }]);
+  sendResult = { code: 0, stdout: '{"ok":true}' };
+  later(); await scan();
+  expect(wechat.rooms()[0]!.status).toBe("sending");
+  expect(prompts).toHaveLength(1);
+  history = [row(52, "Yes, it works again", true), ...history];
+  await scan();
+  expect(wechat.rooms()[0]!.status).toBe("delivered");
+  // The session is told what to do, and an unclear result names the request.
+  wechat.set("session:" + LIN, { block: "b" });
+  sendResult = { code: 2, stdout: '{"ok":false,"error":{"code":"wechat_in_foreground"}}' };
+  await expect(say(wechat, LIN, "x")).rejects.toThrow("Switch to another window");
+  sendResult = { code: 1, stdout: '{"ok":false,"error":{"code":"dispatch_unavailable"}}' };
+  await expect(say(wechat, LIN, "x")).rejects.toThrow(/dispatch_unavailable.*Request [0-9a-f-]{36}/);
+});
+
+test("a reply that waited is dropped when the chat goes on, and given up after half an hour", async () => {
+  await wechat.command("cover 小林");
+  history = [row(61, "Is login back?")];
+  const prompts = drafts(() => ({ reply: "Yes, it works again" }));
+  sendResult = { code: 2, stdout: '{"error":{"code":"wechat_in_foreground"}}' };
+  await scan(); await scan();
+  history = [row(62, "And the export?"), ...history];
+  await scan();
+  expect(prompts).toHaveLength(2);
+  await scan();
+  const r = wechat.rooms()[0]!;
+  expect(r.status).toBe("waiting");
+  wechat.set("room:" + LIN, { ...r, ready: { ...r.ready!, since: Date.now() - 31 * 60_000 } });
+  await scan();
+  expect(wechat.rooms()[0]).toMatchObject({ status: "review", why: "front" });
+});
+
+test("the user's wish and earlier messages reach the draft; a silent end says why", async () => {
+  await wechat.command("cover 小林");
+  await expect(note(wechat, ["wxid_nobody", "x"])).rejects.toThrow("not covered");
+  await note(wechat, [LIN, "just banter, joke back"]);
+  history = [row(73, "What about you?"), row(72, "Good one", true), row(71, "My cat ate the router")];
+  wechat.set("room:" + LIN, { target: target(), since: 1, status: "idle", at: 0, turns: 0, own: [], cursor: "72" });
+  const prompts = drafts(() => ({ reply: null, why: "只是闲聊" }));
+  await scan(); await scan();
+  expect(prompts[0]).toContain("just banter, joke back");
+  expect(prompts[0]).toContain('[{"from":"other","text":"My cat ate the router"},{"from":"owner","text":"Good one"}]');
+  expect(prompts[0]!.endsWith('["What about you?"]')).toBeTrue();
+  const view = () => screen(desk.status(), "zh", { icon: () => undefined, pane: () => undefined, names: new Map() }, [{ s: wechat.status(), links: { icon: () => undefined, pane: () => undefined, names: new Map([[LIN, "小林"]]), target: (chat) => wechat.plan().targets[chat] } }]).text;
+  expect(view()).toContain("小林 · 只是闲聊");
+  expect(view()).toContain("小林 · 📝 just banter");
+  await perform(wechat, { do: "hold", target: target() }, undefined);
+  expect(wechat.status().notes[LIN]).toBe("just banter, joke back"); // a pause keeps it
+  await wechat.command("cover 小林");
+  await wechat.command("take back 小林");
+  expect(wechat.status().notes).toEqual({});
 });

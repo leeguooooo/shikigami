@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { invoke } from "../invoke.ts";
 import { readState } from "../wake.ts";
 import type { LarkMessage } from "./lark/chat.ts";
-import type { DeskApi } from "./lark/oncall-api.ts";
+import { NotSent, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
-import { say } from "./lark/oncall-session.ts";
+import { note, say } from "./lark/oncall-session.ts";
 import { Desk, home } from "./lark/oncall.ts";
 import { cliRunner } from "./run.ts";
 import type { CliRun } from "./types.ts";
@@ -20,13 +20,19 @@ const PAGE = 50;
 /** last_msg_type of links and cards: all that an official account sends. */
 const LINK = 49;
 const TRIES = 3;
+/** wechat-use is refreshing its copy of the database; a few seconds later it reads again. */
+const BUSY = /receive_unavailable/;
+const BUSY_MS = 60_000;
+/** The error code wechat-use names, such as receive_unavailable. */
+const codeOf = (text: string) => /(?:错误码|详情|error)[：:]\s*([a-z]+(?:_[a-z]+)+)/.exec(text)?.[1] ?? /\b(wechat_in_foreground|receive_unavailable|dispatch_unavailable)\b/.exec(text)?.[1];
 type Session = Target & { at: number; type: unknown };
 
 export class WechatApi implements DeskApi {
   owner = "";
   constructor(private bin: string, private run: CliRun = cliRunner(bin, process.env, 120_000), 
     /** Where a message would go, without sending one. */
-    private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"])) {}
+    private rehearse = (chat: string): Record<string, unknown> => invoke(bin, ["send", "--text=x", "--wxid", chat, "--dry-run", "--json"]),
+    private pause = 2_000) {}
 
   /** The account messages would go out from. `accounts` cannot tell: it also lists those signed in here before. */
   identity(): string {
@@ -35,8 +41,12 @@ export class WechatApi implements DeskApi {
     return me;
   }
   private async rows(...args: string[]): Promise<Record<string, unknown>[]> {
-    const r = json(await this.run([...args, "--json", "--no-images"]));
-    if (!r.ok) throw Error("WeChat " + args[0] + " failed");
+    let r = json(await this.run([...args, "--json", "--no-images"]));
+    for (let i = 1; !r.ok && BUSY.test(r.error.message) && i < TRIES; i++) {
+      await Bun.sleep(this.pause);
+      r = json(await this.run([...args, "--json", "--no-images"]));
+    }
+    if (!r.ok) throw Error("WeChat " + args[0] + " failed (" + (codeOf(r.error.message) ?? (r.error.type === "timeout" ? "timeout" : "exit " + r.error.exit)) + ")");
     const rows = Array.isArray(r.value) ? r.value : isObject(r.value) ? r.value.rows : undefined;
     if (!Array.isArray(rows)) throw Error("Invalid WeChat response");
     return rows.filter(isObject);
@@ -112,7 +122,10 @@ export class WechatApi implements DeskApi {
     let out: unknown;
     try { out = JSON.parse(result.stdout); } catch { /* judged by the exit code */ }
     // "submitted_unconfirmed" exits non-zero although the message usually went out.
-    if (result.code !== 0 && !(isObject(out) && (out.submitted === true || out.sent === true))) throw Error("Unconfirmed send");
+    if (result.code === 0 || (isObject(out) && (out.submitted === true || out.sent === true))) return;
+    const code = codeOf(result.stdout + "\n" + result.stderr);
+    if (code === "wechat_in_foreground") throw new NotSent("Not sent: the WeChat window is in front. Switch to another window and send again (" + code + ")");
+    throw Error("Unconfirmed send" + (code ? " (" + code + ")" : "") + ". It may have gone out: read the chat before sending again. Request " + id);
   }
   /** Under "cover all": direct chats with something new, where the user has written before. */
   async discover(since: number): Promise<Target[]> {
@@ -170,18 +183,21 @@ export class WechatDesk extends Desk {
   }
   /** One round. Alerts go to the user through Lark, like those of the Lark receiver. */
   async round(main: Desk): Promise<void> {
+    this.set("heartbeat", Date.now());
     try {
       this.ready();
       this.set("locale", main.get("locale") ?? "en");
       const p = this.plan();
-      this.set("heartbeat", Date.now());
       const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();
       if (busy || p.allSince > 0 || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
       this.set("lastPoll", Date.now());
       this.set("error", null);
     } catch (e) {
-      this.set("error", e instanceof Error ? e.message.slice(0, 100) : "check WeChat");
+      const text = e instanceof Error ? e.message.slice(0, 100) : "check WeChat";
+      // A short gap in reading is not an outage: only say so when it lasts.
+      if (!BUSY.test(text) || Date.now() - (this.get<number>("lastPoll") ?? 0) > BUSY_MS) this.set("error", text);
     }
+    this.observe(!this.get("error"));
     for (const { k, v } of this.db.query("select k,v from local where k like 'alert:%' and v!='null'").all() as { k: string; v: string }[]) {
       const a = JSON.parse(v) as { name: string }, owner = main.plan()?.owner;
       if (owner) main.set("alert:wechat:" + k.slice(6), { ...a, name: (main.get("locale") === "zh" ? "微信 " : "WeChat ") + a.name, owner });
@@ -210,6 +226,7 @@ export async function wechatOncall(args: string[]): Promise<void> {
   const desk = wechatDesk();
   if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
   const [op, ...rest] = args;
+  if (op === "note") return note(desk, rest);
   if (op === "say") {
     if (rest.length !== 2) throw Error("say <chat> <text>");
     return say(desk, rest[0]!, rest[1]!);
