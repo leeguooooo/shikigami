@@ -208,9 +208,10 @@ export async function candidates(
   desk: Desk,
   scope: Page["scope"],
   token?: string,
+  every = false,
 ): Promise<{ items: Target[]; token?: string }> {
   const p = desk.plan();
-  const skip = new Set(desk.status().coverage.separate.map((x) => x.chat));
+  const skip = new Set(every ? [] : desk.status().coverage.separate.map((x) => x.chat));
   const drill = desk.get<{ group: string; direct: string }>("drill");
   const items: Target[] = [];
   {

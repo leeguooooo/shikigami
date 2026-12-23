@@ -5,6 +5,7 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 // lark-cli, state and polling primitives, ../lan-autostart.ts for the login item) and never imports the
 // core command layer (../cli.ts); what it needs from there comes in as PartyCore.
 import { mark } from "../mark.ts";
+import { trustedPeople } from "../trust.ts";
 import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Lang } from "../../../i18n.ts";
@@ -49,7 +50,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
   return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
-    silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
+    silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     quiet: P.partyQuiet, unmarked: P.partyUnmarked, marked: P.partyMarked, brief: P.partyBrief,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
@@ -311,7 +312,10 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     process.exitCode = 4;
     return;
   }
-  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted, slop, names: selfNames(me, users, await contactLookup) }, L);
+  // Answering someone the user trusts: checked by the account that wrote the message, and only when it matters.
+  const promised = commitmentHits(body).length > 0;
+  const toTrusted = promised && !trusted && !approvedReply && replyTo !== undefined && (await writtenByTrusted(run, chat, replyTo, trustedPeople(env, me)));
+  const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted || toTrusted, slop, names: selfNames(me, users, await contactLookup) }, L);
   if (sameWords(body, (await recentLookup).own.map((m) => m.content!))) refusals.push(L.partySameWords(body.trim()));
   const scale = parsed.flags.has("long") ? null : outOfScale(body, (await recentLookup).others);
   if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
@@ -373,8 +377,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     if(viaExt)updateState(env,state=>{const c=control(state);if(c)c.out[chat]={at:Date.now(),hash:digest(converted.text)}});
     if(replyTo)settleReply(env,replyTo,false,by);
     endSend(chat, { id }, env);
-    // In a trusted group nothing stops a commitment: keep it so the user can see what was promised for them.
-    if (trusted && !approvedReply && commitmentHits(body).length > 0) recordPromise({ chat, id, at: Date.now(), text: body }, env);
+    // Nothing stopped this commitment: keep it so the user can see what was promised for them.
+    if ((trusted || toTrusted) && !approvedReply && promised) recordPromise({ chat, id, at: Date.now(), text: body }, env);
     // An approval covers one reply that carries it out, not every later reply to the same message.
     if (approvedReply) updateState(env, (state) => { const p = party(state); p.approved = p.approved.filter((x) => x !== replyTo); });
     console.log(ext !== null ? L.partySentExt(id, ext)
@@ -496,6 +500,14 @@ export function sendRefusals(body: string, o: { ask: boolean; approved: boolean;
     if (commits.length > 0) refusals.push(L.partyCommit(commits.map((c) => "· " + c).join("\n")));
   }
   return refusals;
+}
+
+/** Did someone the user trusts write this message of the group? A failed lookup is a no. */
+async function writtenByTrusted(run: LarkRun, chat: string, id: string, people: ReadonlySet<string>): Promise<boolean> {
+  if (people.size === 0) return false;
+  const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
+  const m = found.ok ? ((found.data.messages as LarkMessage[] | undefined) ?? []).find((x) => x.message_id === id) : undefined;
+  return m !== undefined && m.chat_id === chat && m.sender?.id !== undefined && people.has(m.sender.id);
 }
 
 /** The user's own names, for the third-person check: their name in this group, plus their contact names. */

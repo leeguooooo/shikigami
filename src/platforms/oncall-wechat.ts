@@ -8,7 +8,7 @@ import { readState } from "../wake.ts";
 import type { LarkMessage } from "./lark/chat.ts";
 import { NotSent, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
-import { note, say, trial, wakeSession } from "./lark/oncall-session.ts";
+import { note, say, trial, trusted, wakeSession } from "./lark/oncall-session.ts";
 import { Desk, home } from "./lark/oncall.ts";
 import { cliRunner } from "./run.ts";
 import type { CliRun } from "./types.ts";
@@ -163,8 +163,8 @@ export class WechatDesk extends Desk {
   override app = "wechat" as const;
   constructor(public override api: WechatApi, dir = join(home(), "wechat")) { super(api, dir); }
   override wake() { return readState(process.env, WECHAT_CHAT); }
-  override async candidates(scope: Target["scope"]) {
-    const skip = new Set(this.status().coverage.separate.map((x) => x.chat));
+  override async candidates(scope: Target["scope"], _token?: string, every = false) {
+    const skip = new Set(every ? [] : this.status().coverage.separate.map((x) => x.chat));
     return { items: (await this.api.recent(scope)).filter((t) => !skip.has(t.chat)) };
   }
   /** Start on standby; another account signed in starts over, so nobody is answered from the wrong one. */
@@ -240,6 +240,7 @@ export async function wechatOncall(args: string[]): Promise<void> {
   if (desk === null) throw Error("WeChat on-call needs macOS and wechat-use");
   const [op, ...rest] = args;
   if (op === "note") return note(desk, rest);
+  if (op === "trusted") return trusted(desk, rest);
   if (op === "trial") { desk.ready(); return trial(desk, rest); }
   if (op === "say") {
     if (rest.length !== 2) throw Error("say <chat> <text>");

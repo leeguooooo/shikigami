@@ -68,6 +68,20 @@ Two more buttons beside a chat take you there:
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
+## People you trust
+
+By default nobody gets a promise in your name: a draft that commits you is held back, and sessions ask you before they take anything on. For a colleague where that is not needed, press **Add** beside **People you trust** on the on-call tab, choose the person and confirm. **Stop trusting** undoes it. Lark and WeChat have separate lists.
+
+What a trusted person asks for may be agreed to and done without asking you first:
+
+- On-call may answer that you will do it, and wakes the session of that chat to do the work.
+- The session of that direct chat does it, answers, and tells you there.
+- In a [Party group](party.md) the agent may take on work when it replies to that person's message. The others in the group are treated as before.
+
+Production releases, deleting data, money, and access or secrets are still yours to decide. That part, like the rest of what a session may do, is an instruction to the agent, not an access control: your agent's own permission settings still matter. A person is recognised by account, not by name, so whoever uses that account has your trust.
+
+Agents can read the list with `shikigami lark oncall trusted` (or `wechat`). There is no command that adds someone.
+
 ## WeChat
 
 On a Mac with wechat-use set up (`wechat-use init`) and WeChat open, the on-call tab has a second part for WeChat. It works like the one for Lark, with its own coverage:
