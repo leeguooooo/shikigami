@@ -41,7 +41,6 @@ test("WeChat starts on standby, covers named chats only, and starts over with an
   await wechat.round(desk);
   expect(wechat.status().coverage.mode).toBe("standby");
   expect(calls).toEqual([]); // nobody covered: no chat is read
-  await expect(wechat.command("cover all")).rejects.toThrow("one by one");
   await wechat.command("cover 小林");
   await wechat.command("接管群 登录联调");
   expect(Object.keys(wechat.plan().targets)).toEqual([LIN, GROUP]);
@@ -98,11 +97,11 @@ test("the tab shows each app by itself and a WeChat button works on WeChat", asy
   const show = () => screen(desk.status(), "zh", links(desk), [{ s: wechat.status(), links: links(wechat) }]);
   const view = show(), at = lines(view).indexOf("━━ 微信 ━━");
   expect(lines(view).indexOf("━━ 飞书 ━━")).toBeLessThan(at);
-  expect(lines(view)[at + 2]).toBe("[全部暂停]  [接管私聊]  [接管群]"); // no "cover all"
+  expect(lines(view)[at + 2]).toBe("[开全局接管]  [全部暂停]  [接管私聊]  [接管群]");
   expect(view.text).toContain("🟢 小张  [会话]  [飞书]  [暂停]  [关闭]");
   expect(view.text).toContain("🟢 小林  [会话]  [暂停]  [关闭]");
   for (const b of view.buttons) expect(b.target.app).toBe(b.line > at ? "wechat" : undefined);
-  const pause = view.buttons.find((b) => b.line === at + 2)!.target;
+  const pause = view.buttons.filter((b) => b.line === at + 2)[1]!.target;
   if (pause.kind !== "act") throw Error("no pause");
   await perform(wechat, pause.act, undefined);
   expect(wechat.plan().targets).toEqual({});
@@ -155,4 +154,44 @@ test("a WeChat chat that needs the user is told through Lark", async () => {
   const alert = desk.db.query("select v from local where k=?").get("alert:wechat:" + LIN) as { v: string };
   expect(JSON.parse(alert.v)).toMatchObject({ name: "微信 小林", why: "unread", owner: "ou_me" });
   expect(wechat.get("alert:" + LIN)).toBeUndefined();
+});
+
+test("cover all: direct chats the user has written in, never official accounts or strangers; chosen groups stay", async () => {
+  const at = Math.floor(Date.now() / 1000), OLD = "wxid_old001", NEWS = "ifeng", BAD = "wxid_bad001", STRANGER = "wxid_new001";
+  let broken = 0, asked = 0;
+  const chats: Record<string, object[]> = {
+    [LIN]: [row(41, "在吗"), row(40, "好", true)], [NEWS]: [row(42, "[链接]", false, "url")], [STRANGER]: [row(43, "你好")], [OLD]: [row(39, "嗯", true)], [GROUP]: [],
+  };
+  const api = new WechatApi("wechat-use", async (args) => {
+    if (args[0] === "history") {
+      asked++;
+      if (args[1] === BAD) { broken++; return { code: 2, stdout: "", stderr: "" }; }
+      return { code: 0, stdout: JSON.stringify({ rows: chats[args[1]!] }), stderr: "" };
+    }
+    const rows = args.includes("group") ? [{ username: GROUP, display_name: "登录联调", last_timestamp: at, last_msg_type: 1 }]
+      : [[LIN, "小林", 1, at], [NEWS, "新闻", 49, at], [STRANGER, "路人", 1, at], [BAD, "坏的", 49, at], [OLD, "老友", 1, at - 9999]].map(([username, display_name, last_msg_type, last_timestamp]) => ({ username, display_name, last_msg_type, last_timestamp }));
+    return { code: 0, stdout: JSON.stringify(args[0] === "contacts" ? [] : { rows }), stderr: "" };
+  }, (chat) => ({ expected_account: ME, resolved_wxid: chat }));
+  const all = new WechatDesk(api, tempDir("oncall-wechat-all-"));
+  all.ready();
+  expect((await all.candidates("person")).items.map((t) => t.chat)).toEqual([LIN, STRANGER, OLD]);
+  await all.command("接管群 登录联调");
+  await all.command("接管整个微信");
+  expect(all.plan().allSince).toBeGreaterThan(0);
+  expect(Object.keys(all.plan().targets)).toEqual([GROUP]);
+  broken = 0;
+  await expect(api.discover((at - 60) * 1000)).rejects.toThrow("history failed");
+  await expect(api.discover((at - 60) * 1000)).rejects.toThrow("history failed");
+  const found = await api.discover((at - 60) * 1000);
+  expect(found.map((t) => t.chat)).toEqual([LIN]);
+  expect(found[0]).toMatchObject({ scope: "person", peer: LIN });
+  asked = 0;
+  await api.discover((at - 60) * 1000);
+  expect(asked).toBe(1); // only the broken one: the others are remembered
+  await perform(all, { do: "unall" }, undefined);
+  expect(all.plan().allSince).toBe(0);
+  expect(Object.keys(all.plan().targets)).toEqual([GROUP]);
+  await all.command("我回来了");
+  expect(all.status().coverage.mode).toBe("standby");
+  all.db.close();
 });

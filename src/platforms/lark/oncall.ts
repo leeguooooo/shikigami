@@ -359,6 +359,11 @@ export class Desk {
       .immediate();
     if (this.activeService) publish(process.env, next, this.get("drill"));
   }
+  /** Answer everywhere, from now on. */
+  coverAll(at = now()): void {
+    const p = this.plan();
+    this.replan(() => ({ allSince: at, targets: {} }), "start", () => { if (!p.allSince) this.set("selected", p.targets); });
+  }
   /** Pause or resume a group that a session follows. The session stays; it is not woken and cannot send. */
   mute(chat: string, name: string, on: boolean) {
     const p = this.plan();
