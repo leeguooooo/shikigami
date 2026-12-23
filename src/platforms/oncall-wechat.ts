@@ -1,5 +1,6 @@
-// On-call for WeChat: the same receiver as Lark (lark/oncall.ts) with its own coverage and database. Chats are chosen
-// one by one; there is no "cover all", because a WeChat account mixes work with family and friends.
+// On-call for WeChat: the same receiver as Lark (lark/oncall.ts) with its own coverage and database. "Cover all"
+// means direct chats in which the user has written before: not official accounts, not strangers. Groups are chosen one
+// by one, because a WeChat account is in many groups that expect nothing from its owner.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { invoke } from "../invoke.ts";
@@ -16,6 +17,10 @@ import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, isObject, json, toWechatMessa
 /** Accounts that are not a person. */
 const SYSTEM = /^(?:gh_.*|filehelper|weixin|fmessage|medianote|floatbottle|newsapp|notifymessage|qqmail|tmessage)$/;
 const PAGE = 50;
+/** last_msg_type of links and cards: all that an official account sends. */
+const LINK = 49;
+const TRIES = 3;
+type Session = Target & { at: number; type: unknown };
 
 export class WechatApi implements DeskApi {
   owner = "";
@@ -37,9 +42,29 @@ export class WechatApi implements DeskApi {
     return rows.filter(isObject);
   }
   /** Recent chats with a person or a group, newest first. */
-  async recent(scope: Target["scope"]): Promise<Target[]> {
+  private async sessions(scope: Target["scope"]): Promise<Session[]> {
     const rows = await this.rows("sessions", "-n", "100", "--filter", scope === "group" ? "group" : "private");
-    return rows.flatMap((x) => this.target(scope, x.username, x.display_name));
+    return rows.flatMap((x) => this.target(scope, x.username, x.display_name).map((t) => ({ ...t, at: Number(x.last_timestamp) || 0, type: x.last_msg_type })));
+  }
+  /** Those to choose from. Older official accounts have ids like people; they send links and never get an answer. */
+  async recent(scope: Target["scope"]): Promise<Target[]> {
+    const all = await this.sessions(scope), out: (Target | null)[] = all.map(({ at: _at, type: _type, ...t }) => t);
+    const check = all.flatMap((s, i) => (scope === "person" && s.type === LINK ? [i] : []));
+    const work = async () => { for (let i = check.shift(); i !== undefined; i = check.shift()) if (!(await this.talked(all[i]!).catch(() => false))) out[i] = null; };
+    await Promise.all([work(), work(), work(), work()]);
+    return out.filter((t) => t !== null);
+  }
+  /** Chats in which the user wrote, and those they did not as of the last message there. */
+  private known = new Map<string, true | number>();
+  private failed = new Map<string, number>();
+  /** Did the user write in this chat, going by its last page? */
+  private async talked(s: Session): Promise<boolean> {
+    const seen = this.known.get(s.chat);
+    if (seen === true || (seen !== undefined && seen === s.at)) return seen === true;
+    const rows = await this.rows("history", s.chat, "--order", "desc", "-n", String(PAGE), "--no-transcribe");
+    const own = rows.some((row) => toWechatMessage(row, s.chat)?.sender?.id === WECHAT_SELF);
+    this.known.set(s.chat, own || s.at);
+    return own;
   }
   private target(scope: Target["scope"], chat: unknown, name: unknown): Target[] {
     if (typeof chat !== "string" || typeof name !== "string" || name === "" || !WECHAT_CHAT_RE.test(chat) || SYSTEM.test(chat) || chat === this.owner) return [];
@@ -49,7 +74,8 @@ export class WechatApi implements DeskApi {
   async resolve(scope: Target["scope"], name: string): Promise<Target> {
     const rows = await this.rows("contacts", "--query", name, "-n", "200");
     const known = rows.filter((x) => [x.remark, x.nick_name, x.display_name].includes(name)).flatMap((x) => this.target(scope, x.username, name));
-    const hits = new Map([...known, ...(await this.recent(scope)).filter((t) => t.name === name)].map((t) => [t.chat, t]));
+    const named = (await this.sessions(scope)).filter((t) => t.name === name).map(({ at: _at, type: _type, ...t }) => t);
+    const hits = new Map([...known, ...named].map((t) => [t.chat, t]));
     if (hits.size !== 1 || rows.length >= 200) throw Error("Need one exact contact or group name");
     return { ...[...hits.values()][0]!, since: Date.now() };
   }
@@ -88,7 +114,25 @@ export class WechatApi implements DeskApi {
     // "submitted_unconfirmed" exits non-zero although the message usually went out.
     if (result.code !== 0 && !(isObject(out) && (out.submitted === true || out.sent === true))) throw Error("Unconfirmed send");
   }
-  async discover(): Promise<Target[]> { return []; }
+  /** Under "cover all": direct chats with something new, where the user has written before. */
+  async discover(since: number): Promise<Target[]> {
+    const found: Target[] = [];
+    for (const s of await this.sessions("person")) {
+      if (s.at * 1000 < since) continue;
+      try {
+        if (!(await this.talked(s))) continue;
+        this.failed.delete(s.chat);
+      } catch (error) {
+        // Try again next round, so that no message is lost; one chat that never opens must not stop the others.
+        const n = (this.failed.get(s.chat) ?? 0) + 1;
+        this.failed.set(s.chat, n);
+        if (n < TRIES) throw error;
+        continue;
+      }
+      found.push({ scope: s.scope, chat: s.chat, name: s.name, peer: s.peer, since });
+    }
+    return found;
+  }
   async membership(): Promise<void> {}
   async get(): Promise<never> { throw Error("Not available in WeChat"); }
   async self(): Promise<never> { throw Error("Not available in WeChat"); }
@@ -111,11 +155,18 @@ export class WechatDesk extends Desk {
     this.db.exec("delete from local where k like 'room:%' or k like 'alert:%' or k like 'open:%' or k in ('paused','held-chats','selected')");
     this.set("plan", { owner, epoch: randomUUID(), allSince: 0, targets: {}, excluded: [] });
   }
+  /** Groups chosen before stay covered. */
+  override coverAll(at = Date.now()): void {
+    const before = this.plan();
+    this.replan((p) => ({ allSince: at, targets: Object.fromEntries(Object.entries(p.targets).filter(([, t]) => t.scope === "group").map(([k, t]) => [k, { ...t, since: at }])) }), "start",
+      () => { if (!before.allSince) this.set("selected", before.targets); this.set("paused", null); });
+  }
   override async command(line: string) {
-    const request = intent(line);
-    if (request.action === "start" && request.scope === "all") throw Error("Choose WeChat chats one by one: cover <name> or cover group <name>");
     this.ready();
-    return super.command(line);
+    const text = line.replace(/(整个|全部|所有|全|all\s+)?\s*(?:微信|wechat)$/i, "$1IM");
+    const request = intent(text);
+    if (request.action === "start" && request.scope === "all") { this.coverAll(); return this.status(); }
+    return super.command(text);
   }
   /** One round. Alerts go to the user through Lark, like those of the Lark receiver. */
   async round(main: Desk): Promise<void> {
@@ -123,8 +174,10 @@ export class WechatDesk extends Desk {
       this.ready();
       this.set("locale", main.get("locale") ?? "en");
       const p = this.plan();
+      this.set("heartbeat", Date.now());
       const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();
-      if (busy || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
+      if (busy || p.allSince > 0 || Object.keys(p.targets).length > 0 || this.rooms().some((r) => r.run)) await this.tick();
+      this.set("lastPoll", Date.now());
       this.set("error", null);
     } catch (e) {
       this.set("error", e instanceof Error ? e.message.slice(0, 100) : "check WeChat");

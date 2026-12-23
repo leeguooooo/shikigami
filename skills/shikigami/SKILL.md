@@ -36,7 +36,7 @@ that is not shown here.
 | Someone or a group answered while they are away | `shikigami lark oncall cover <name>` or `cover group <name>` |
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |
-| A WeChat chat answered (macOS, with wechat-use) | `shikigami wechat oncall cover <name>` or `cover group <name>`; stop with `take back <name>`. One by one, there is no "all" |
+| A WeChat chat answered (macOS, with wechat-use) | `shikigami wechat oncall cover <name>` or `cover group <name>`; stop with `take back <name>`. `cover all` answers every direct chat they have written in, family included: only after they confirm that |
 | A group's session to stop following it | `shikigami lark party leave <oc_chat>` |
 | To see who is covered | the two status commands above, and `shikigami wechat oncall status` |
 

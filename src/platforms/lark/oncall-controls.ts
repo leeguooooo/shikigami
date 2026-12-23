@@ -51,7 +51,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
         if (panel?.kind !== "ask" || panel.then !== act || panel.epoch !== p.epoch || fresh(panel, now) === undefined) throw Error("Expired");
       }
       if (act.do === "start") { desk.applySelection(p, "start", { ...act.target, since: now }); held(act.target.chat, false); return undefined; }
-      desk.replan(() => ({ allSince: now, targets: {} }), "start", () => { if (!p.allSince) desk.set("selected", p.targets); });
+      desk.coverAll(now);
       return undefined;
     case "unall": {
       const before = desk.get<Record<string, Target> | null>("selected") ?? {};
