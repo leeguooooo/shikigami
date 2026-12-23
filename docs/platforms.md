@@ -104,7 +104,7 @@ shikigami mail unwatch <id>
 - `--from` takes a whole address, `@domain`, or part of a name. `--subject` takes part of the subject. Both must fit when both are given. A sender's address can be forged, so a match proves nothing about who wrote.
 - One mail wakes one session: the watch on its thread, else the newest watch that fits.
 - Only the INBOX is read, once a minute. Mail that a server rule files elsewhere, or that lands in spam, wakes nobody. Mail from your own accounts wakes nobody either.
-- The wake quotes up to 2,000 characters of text as data. Links are removed and attachments are only named, never downloaded.
+- The wake quotes the beginning of the text as data, up to 2,500 bytes with the subject. `mail-use email show <gid>` prints the rest. Links are removed and attachments are only named, never downloaded.
 - A send without a clear outcome is reported as unknown and never sent again.
 
 The maintainers checked listing, opening and finding the Sent folder on real Gmail, QQ and 163 accounts. Sending has only run against a test double.
