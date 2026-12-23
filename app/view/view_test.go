@@ -20,9 +20,9 @@ type bench struct {
 }
 
 func open(t *testing.T, scene demo.Scene, page string) *bench {
-	b := &bench{T: t, d: demo.New(scene), todo: make(chan func(), 64)}
+	b := &bench{T: t, d: demo.New(scene, "zh-Hans"), todo: make(chan func(), 64)}
 	b.d.Delay = 0
-	b.m = NewModel(b.d, words.For("zh"), func(fn func()) { b.todo <- fn })
+	b.m = NewModel(b.d, words.For("zh-Hans"), func(fn func()) { b.todo <- fn })
 	b.m.page.Set(page)
 	b.tt = ui.NewTester(b.m.Main, 1080, 1600)
 	b.m.Start()

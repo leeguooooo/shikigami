@@ -57,11 +57,17 @@ func fake(kind string) {
 			Protocol int
 			Question string
 			Query    string
+			Locale   string
 			Act      map[string]string
 		}
 		_ = json.Unmarshal(in.Bytes(), &m)
 		switch m.Do {
 		case "hello":
+			if kind == "language" {
+				say(`{"id":%d,"ok":{"protocol":1,"can":["chat"]}}`, m.ID)
+				say(`{"event":"state","state":{"version":%q}}`, m.Locale)
+				continue
+			}
 			switch kind {
 			case "newer":
 				say(`{"id":%d,"error":"protocol","message":"This is protocol 9"}`, m.ID)
@@ -148,6 +154,29 @@ func TestState(t *testing.T) {
 	if s.ReadOnly || s.Version != "1.2.3" || s.Healthy != -1 || !s.WeChatAll || !s.Checked.IsZero() || s.Started.IsZero() || x.Name != "小林" || x.Reason != desk.ReasonLimit || x.State != desk.Stuck || !s.Trusts[0].Group {
 		t.Fatalf("%+v", s)
 	}
+}
+
+// The service hears the app's language, also of one that starts later.
+func TestLanguage(t *testing.T) {
+	c := start(t, "language")
+	said := func(lang string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if s, err := c.Load(within(t)); err == nil && s.Version == lang {
+				return
+			}
+		}
+		t.Fatalf("never spoke %q", lang)
+	}
+	said("")
+	c.Speak("ja")
+	said("ja")
+	c.mu.Lock()
+	p := c.proc
+	c.mu.Unlock()
+	_ = p.in.Close()
+	c.Speak("es")
+	said("es")
 }
 
 func TestAskAndConfirm(t *testing.T) {

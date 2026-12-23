@@ -37,6 +37,7 @@ type Client struct {
 	proc     *proc // nil while none answers
 	cmd      Command
 	snap     *desk.Snapshot
+	lang     string        // the app's, for what the service says to it
 	fault    desk.Fault    // why there is no proc, once that is sure
 	news     chan struct{} // closed at every change of the above
 	kick     chan struct{}
@@ -159,7 +160,10 @@ func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
 
 	hello, stop := context.WithTimeout(ctx, greetWithin)
 	defer stop()
-	got, err := p.call(hello, map[string]any{"do": "hello", "protocol": protocol})
+	c.mu.Lock()
+	lang := c.lang
+	c.mu.Unlock()
+	got, err := p.call(hello, greeting(lang))
 	if err != nil {
 		if got.Error == "protocol" {
 			// It names its own number only to people; an app this old is told to go.
@@ -174,7 +178,11 @@ func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
 		}
 		return desk.Silent, false
 	}
-	c.set(func() { c.proc, c.cmd = p, how })
+	var now string
+	c.set(func() { c.proc, c.cmd, now = p, how, c.lang })
+	if now != lang {
+		c.Speak(now)
+	}
 	select {
 	case <-p.gone:
 	case <-ctx.Done():
@@ -183,6 +191,30 @@ func (c *Client) run(ctx context.Context) (why desk.Fault, answered bool) {
 	c.proc = nil
 	c.mu.Unlock()
 	return desk.Silent, true
+}
+
+func greeting(lang string) map[string]any {
+	m := map[string]any{"do": "hello", "protocol": protocol}
+	if lang != "" {
+		m["locale"] = lang
+	}
+	return m
+}
+
+// Speak has the service say what it says to the app in a language: zh, en, ja
+// or es.
+func (c *Client) Speak(lang string) {
+	c.mu.Lock()
+	p := c.proc
+	c.lang = lang
+	c.mu.Unlock()
+	if p != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), greetWithin)
+			defer cancel()
+			_, _ = p.call(ctx, greeting(lang))
+		}()
+	}
 }
 
 func (c *Client) read(p *proc, out io.Reader) {

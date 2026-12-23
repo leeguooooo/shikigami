@@ -81,6 +81,8 @@ export const askWords: Record<Locale, { readOnly: string; blocked: string; alway
 };
 /** What the user should know about a request besides its text. */
 export const marks = (a: Pick<Ask, "readOnly" | "blocked">, l: Locale): string[] => [...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
+/** What comes before a message that waits for a yes. */
+export const toChat = (title: string, l: Locale): string => words[l].message(title);
 const lang = (desk: Desk): Locale => localeOf(desk.get("locale"));
 
 /** `relayed`: another session asks for the owner. Then what the user allowed the owner does not answer it, and it cannot be allowed for good. */

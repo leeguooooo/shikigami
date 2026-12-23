@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/leeguooooo/shikigami/app/desk"
+	"github.com/leeguooooo/shikigami/app/words"
 )
 
 // Scene is a state of the service to look at.
@@ -42,6 +43,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	scene     Scene
+	lang      string
 	s         desk.Snapshot
 	past      []desk.Thread
 	watchers  map[int]func()
@@ -54,10 +56,19 @@ type asked struct {
 	at     time.Time
 }
 
-func New(scene Scene) *Service {
+// New makes one up in a language of words.Tags.
+func New(scene Scene, lang string) *Service {
 	d := &Service{Delay: 180 * time.Millisecond, Now: time.Now, watchers: map[int]func(){}, questions: map[string]asked{}}
-	d.scene = scene
+	d.scene, d.lang = scene, lang
 	return d
+}
+
+// Speak makes everything up again in another language.
+func (d *Service) Speak(lang string) {
+	d.mu.Lock()
+	d.lang = lang
+	d.mu.Unlock()
+	d.Show(d.Scene())
 }
 
 // Show changes to another scene.
@@ -112,6 +123,14 @@ func (d *Service) wait(ctx context.Context) error {
 	}
 }
 
+// fill makes up what there is, for whoever reads first after a change.
+func (d *Service) fill() {
+	if d.s.Version == "" {
+		d.s = snapshot(d.scene, d.Now(), d.lang)
+		d.past = threads(d.scene, d.Now(), cast[d.lang])
+	}
+}
+
 func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	if d.Scene() == Loading {
 		<-ctx.Done()
@@ -125,10 +144,7 @@ func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	if d.scene == Failed {
 		return desk.Snapshot{}, ErrDown
 	}
-	if d.s.Version == "" {
-		d.s = snapshot(d.scene, d.Now())
-		d.past = threads(d.scene, d.Now())
-	}
+	d.fill()
 	c := d.s
 	c.Asks, c.Chats, c.Rules = slices.Clone(c.Asks), slices.Clone(c.Chats), slices.Clone(c.Rules)
 	c.Contacts = slices.Clone(c.Contacts)
@@ -155,7 +171,7 @@ func (d *Service) needs(a desk.Action) (detail string, yes bool) {
 		for _, x := range d.s.Asks {
 			if x.ID == a.ID {
 				if x.To != "" {
-					return "要发到「" + x.To + "」：\n" + x.Text, true
+					return words.For(d.lang).ToChat(x.To) + "\n" + x.Text, true
 				}
 				return x.Text, true
 			}
@@ -280,7 +296,7 @@ func (d *Service) apply(a desk.Action) error {
 		s.Trial = false
 	case desk.Cover:
 		if d.chat(a.ID) == nil {
-			for _, c := range others {
+			for _, c := range others(cast[d.lang]) {
 				if c.ID == a.ID {
 					c.Last = d.Now()
 					s.Chats = append(s.Chats, c)
@@ -439,7 +455,7 @@ func (d *Service) Find(ctx context.Context, app desk.App, scope desk.Scope, quer
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var p desk.Page
-	for _, c := range others {
+	for _, c := range others(cast[d.lang]) {
 		if c.App == app && c.Scope == scope && d.chat(c.ID) == nil && strings.Contains(strings.ToLower(c.Name), strings.ToLower(query)) {
 			c.State = desk.Off
 			p.Items = append(p.Items, c)
@@ -454,6 +470,7 @@ func (d *Service) Sessions(ctx context.Context, query string, all bool) (desk.Hi
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.fill()
 	var h desk.History
 	for _, x := range d.past {
 		switch {

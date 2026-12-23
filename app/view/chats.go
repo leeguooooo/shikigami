@@ -23,12 +23,12 @@ func answered(c desk.Chat) bool {
 
 // under is the line below a chat's name.
 func (m *Model) under(c desk.Chat) string {
-	t, kind := m.T, m.T.Apps[c.App]+m.T.Scopes[c.Scope]
+	t, kind := m.T, m.T.Kind(c.App, c.Scope)
 	switch c.State {
 	case desk.Stuck:
 		return kind + " · " + t.Reasons[c.Reason]
 	case desk.Yours:
-		return kind + " · " + t.States[desk.Yours]
+		return kind + " · " + t.Yours
 	}
 	return kind
 }
