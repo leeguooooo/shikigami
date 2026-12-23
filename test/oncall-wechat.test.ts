@@ -276,6 +276,38 @@ test("a reply that waited is dropped when the chat goes on, and given up after h
   expect(wechat.rooms()[0]).toMatchObject({ status: "review", why: "front" });
 });
 
+test("a message left without an answer wakes the chat's session, or reaches the user in Lark", async () => {
+  await wechat.command("cover 小林");
+  const said: string[][] = [];
+  let wake: string | null = "sent", answer: object = { reply: null, why: "要钱", waiting: true }, id = 80;
+  wechat.exec = async (...c) => { said.push(c); return wake === null ? null : JSON.stringify({ v: 1, stored: true, wake }); };
+  drafts(() => answer);
+  const lark = () => desk.get<{ name: string; why: string }>("alert:wechat:" + LIN);
+  const ask = async () => { desk.set("alert:wechat:" + LIN, null); history = [row(++id, "Can you lend me 500?"), ...history]; await wechat.round(desk); await wechat.round(desk); };
+  wechat.set("session:" + LIN, { block: "b", id: "7a4bf056-0000-4000-8000-000000000000", cwd: "/" });
+  await ask();
+  expect(wechat.rooms()[0]!.status).toBe("silent");
+  expect(said).toHaveLength(1);
+  expect(said[0]).toContain("claude-7a4bf056");
+  expect(said[0]!.at(-1)).not.toContain("500"); // the message itself stays in the chat
+  expect(lark()).toBeNull();
+  // Nobody there to wake: parked, failed, or no session at all.
+  for (const none of ["parked", null]) { wake = none; await ask(); expect(lark()).toMatchObject({ name: "微信 小林", why: "open" }); }
+  wechat.set("session:" + LIN, null);
+  said.length = 0;
+  await ask();
+  expect(said).toEqual([]);
+  expect(lark()).toMatchObject({ why: "open" });
+  // A draft that forgets to say counts as waiting; settled small talk bothers nobody.
+  answer = { reply: null, why: "?" };
+  await ask();
+  expect(lark()).toMatchObject({ why: "open" });
+  answer = { reply: null, why: "聊完了", waiting: false };
+  await ask();
+  expect(wechat.rooms()[0]!.status).toBe("silent");
+  expect(lark()).toBeNull();
+});
+
 test("the user's wish and earlier messages reach the draft; a silent end says why", async () => {
   await wechat.command("cover 小林");
   await expect(note(wechat, ["wxid_nobody", "x"])).rejects.toThrow("not covered");
