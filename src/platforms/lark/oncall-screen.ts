@@ -1,4 +1,5 @@
 // What the on-call tab shows: the service works through Lark and would otherwise leave an empty terminal.
+import { version } from "../../../package.json";
 import type { Desk } from "./oncall.ts";
 import { copy, reasons, type Locale } from "./oncall-view.ts";
 import { safe } from "./oncall-menu.ts";
@@ -73,7 +74,7 @@ export function screen(s: Status, lang: Locale, links: Links): { text: string; b
     return true;
   });
   lines.push(
-    w.title,
+    w.title + "  v" + version, // the running one, which an upgrade may not have replaced yet
     (s.error ? "🔴 " + c.error + ": " + safe(String(s.error)) : "🟢 " + w.ok) + (typeof s.started === "number" ? " · " + w.since + " " + time(s.started) : ""),
     (v.mode === "standby" ? (links.paused ? "🟡 " : "⚪ ") : "🟢 ") + c[v.mode as "all" | "selected" | "standby"],
   );
