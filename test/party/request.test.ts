@@ -37,7 +37,8 @@ beforeEach(() => {
   desk.set("locale", "zh");
   const cli = join(dir, "lark-cli"), slop = join(dir, "slop"), ok = (data: object) => JSON.stringify({ ok: true, data });
   for (const [id, who] of [["om_fromboss", BOSS], ["om_fromkarl", KARL]]) writeFileSync(join(dir, id!), ok({ messages: [{ message_id: id, chat_id: CHAT, sender: { id: who, sender_type: "user" }, content: "x", msg_type: "text" }] }));
-  writeFileSync(cli, ["#!/bin/sh", "echo \"$2\" >> '" + dir + "/calls'", 'case "$2" in', "  +messages-mget) cat '" + dir + "'/\"$6\" ;;", "  +chat-messages-list) echo '" + ok({ messages: [] }) + "' ;;",
+  writeFileSync(join(dir, "om_intopic1"), ok({ messages: [{ message_id: "om_intopic1", chat_id: CHAT, thread_id: "omt_1", sender: { id: KARL, sender_type: "user" }, content: "x", msg_type: "text" }] }));
+  writeFileSync(cli, ["#!/bin/sh", "echo \"$*\" >> '" + dir + "/args'", "echo \"$2\" >> '" + dir + "/calls'", 'case "$2" in', "  +messages-mget) cat '" + dir + "'/\"$6\" ;;", "  +chat-messages-list) echo '" + ok({ messages: [] }) + "' ;;",
     "  chat.members) echo '" + ok({ items: [{ member_id: ME, name: "leo" }, { member_id: BOSS, name: "chen" }, { member_id: KARL, name: "karl" }] }) + "' ;;",
     "  +messages-send|+messages-reply) echo '" + ok({ message_id: "om_sent0001" }) + "' ;;", "  *) echo '" + ok({}) + "' ;;", "esac"].join("\n") + "\n");
   writeFileSync(slop, "#!/bin/sh\ncat >/dev/null\necho '{\"meta\":{\"mode\":\"chat\"},\"items\":[{\"id\":\"IM3\",\"level\":\"B\",\"name\":\"n\",\"advice\":\"a\",\"flagged\":false}]}'\n");
@@ -108,6 +109,14 @@ test("a tag with “show me everything first” holds what goes to that person, 
   expect([careful("修好了", KARL), careful("修好了", BOSS)]).toEqual([true, false]);
   setTag(desk, BOSS, "chen", "老板", true);
   expect([careful("修好了", BOSS), careful("像素 ID 定了发我下", BOSS)]).toEqual([false, true]);
+});
+
+test("a message from a topic is answered in that topic; --topic opens one", async () => {
+  await send("登录修好了", { "reply-to": "om_intopic1" });
+  await send("缓存也清了", { "reply-to": "om_fromkarl" });
+  await send("日志放这里", { "reply-to": "om_fromkarl", topic: true });
+  await expect(send("没有对象", { topic: true })).rejects.toThrow();
+  expect(readFileSync(join(dir, "args"), "utf8").split("\n").filter((x) => x.includes("+messages-reply")).map((x) => x.includes("--reply-in-thread"))).toEqual([true, false, true]);
 });
 
 test("“show me first” holds every message of that chat, and is switched on the row", async () => {

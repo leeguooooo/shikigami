@@ -55,7 +55,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 /** Wake-note wording for pollParty. */
 export function partyNoteText(lang: Lang): PartyNoteText {
   const P = partyMessages(lang);
-  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
+  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, topic: P.partyTopic, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly,
     silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, know: P.partyKnow, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     quiet: P.partyQuiet, unmarked: P.partyUnmarked, marked: P.partyMarked, brief: P.partyBrief,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
@@ -72,7 +72,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "ask", "check", "long", "need"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "topic", "ask", "check", "long", "need"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
@@ -242,19 +242,24 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   }
 
   if (action === "read") {
-    if (rest.length !== 2) throw new Error(L.usage);
+    const topic = rest[2];
+    if (rest.length > 3 || (topic !== undefined && !MESSAGE_ID_RE.test(topic))) throw new Error(L.usage);
     const limit = Number(flag("limit") ?? "20");
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error(L.usage);
-    const listed = parseLarkJson(await run(["im", "+chat-messages-list", "--chat-id", chat, "--as", "user", "--order", "desc", "--page-size", String(limit), "--no-reactions", "--format", "json"]));
+    const listed = parseLarkJson(await run(["im", ...(topic === undefined ? ["+chat-messages-list", "--chat-id", chat] : ["+threads-messages-list", "--thread", topic]), "--as", "user", "--order", "desc", "--page-size", String(limit), "--no-reactions", "--format", "json"]));
     if (!listed.ok) throw new Error(L.lookupFailed(chat, listed.error.message || listed.error.type));
     console.log(L.partyReadHeader);
-    for (const m of ((listed.data.messages as LarkMessage[] | undefined) ?? []).slice().reverse()) {
-      if (m.deleted === true || m.msg_type === "system" || m.sender?.id === undefined) continue;
+    const show = (m: LarkMessage, indent = "") => {
+      if (m.deleted === true || m.msg_type === "system" || m.sender?.id === undefined || (m.chat_id !== undefined && m.chat_id !== chat)) return;
       const who = (m.sender?.name || m.sender?.id || "?") + (m.sender?.id === me ? L.partyYou : "");
       const lines = (m.content ?? "").split("\n");
-      console.log("[" + String(m.create_time ?? "") + "] " + who + " (" + String(m.message_id) + (m.reply_to ? " ↩ " + m.reply_to : "") + "):");
-      for (const line of lines) console.log("> " + line);
-    }
+      console.log(indent + "[" + String(m.create_time ?? "") + "] " + who + " (" + String(m.message_id) + (m.reply_to ? " ↩ " + m.reply_to : "") + "):");
+      for (const line of lines) console.log(indent + "> " + line);
+      const more = (m as { thread_replies?: LarkMessage[] }).thread_replies ?? [];
+      for (const r of more.filter((x) => x.message_id !== m.message_id).slice(-10)) show({ ...r, thread_replies: undefined } as LarkMessage, "    ");
+      if (more.length > 10 || (m as { thread_has_more?: boolean }).thread_has_more === true) console.log("    " + L.partyTopicMore(chat, String(m.message_id)));
+    };
+    for (const m of ((listed.data.messages as LarkMessage[] | undefined) ?? []).slice().reverse()) show(m);
     return;
   }
 
@@ -287,6 +292,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
   if (!party(readState(env)).members.some((m) => m.chat === chat)) throw new Error(L.partyNotMember(chat));
   const replyTo = flag("reply-to");
   if (replyTo !== undefined && !MESSAGE_ID_RE.test(replyTo)) throw new Error(L.badMessageId(replyTo));
+  if (parsed.flags.has("topic") && replyTo === undefined) throw new Error(L.usage);
   const words = rest.slice(2);
   const body = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\n+$/, "") : words.join(" ");
   if (body.trim() === "") throw new Error(L.usage);
@@ -362,9 +368,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Lang, e
     converted.text = mark(converted.text, approvedReply);
     converted.plain = mark(converted.plain, approvedReply);
   }
+  // Asked in a topic, answered in that topic. --topic opens one under a message of the group.
+  const inTopic = replyTo !== undefined && (parsed.flags.has("topic") || (await topicOf(run, chat, replyTo)));
   const content = JSON.stringify({ text: converted.text });
   const args = replyTo !== undefined
-    ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, "--msg-type", "text", "--content", content, "--format", "json"]
+    ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, ...(inTopic ? ["--reply-in-thread"] : []), "--msg-type", "text", "--content", content, "--format", "json"]
     : ["im", "+messages-send", "--as", "user", "--chat-id", chat, "--msg-type", "text", "--content", content, "--format", "json"];
   const raw = await run(args);
   let result = parseLarkJson(raw);
@@ -522,6 +530,12 @@ export function sendRefusals(body: string, o: { ask: boolean; approved: boolean;
     if (commits.length > 0) refusals.push(L.partyCommit(commits.map((c) => "· " + c).join("\n")));
   }
   return refusals;
+}
+
+/** Is this message in a topic, or does one hang under it? Not known: Lark keeps the reply with its message anyway. */
+async function topicOf(run: LarkRun, chat: string, id: string): Promise<boolean> {
+  const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
+  return found.ok && ((found.data.messages as LarkMessage[] | undefined) ?? []).some((m) => m.message_id === id && m.chat_id === chat && typeof m.thread_id === "string" && m.thread_id !== "");
 }
 
 /** Did one of these people write the message this answers? Not known counts as yes: then the user looks first. */

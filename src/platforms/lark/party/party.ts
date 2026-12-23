@@ -16,7 +16,7 @@ import { unmark } from "../mark.ts";
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
 import { each, readState, updateState } from "../../../wake.ts";
-import { CHAT_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
+import { CHAT_ID_RE, THREAD_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
 /** The most a group's own hourly limit can be: two agents answering each other still stop. */
@@ -31,6 +31,8 @@ export const ALL_WINDOW_MS = 3_600_000;
 const PENDING_MS = 5 * 60_000;
 /** How long a quoted message that cannot be read holds up its group. */
 const QUOTE_MS = 3 * 60_000;
+/** Topics: how often they are looked at, how long a quiet one is still followed, and how many beyond the newest messages. */
+const TOPIC_MS = 30_000, TOPIC_LIVE_MS = 3 * 86_400_000, TOPICS = 5;
 const KEEP = 2000;
 const MAX_ATTEMPTS = 5;
 /** lark-cli gives message times to the minute. */
@@ -124,6 +126,9 @@ export interface PartyState {
   times: Record<string, number[]>;
   /** chat → how often other agents answered ours since a person last wrote; `ours`: ours spoke last. */
   turns?: Record<string, { n: number; ours: boolean }>;
+  /** chat → its topics (threads): when they were last looked at, and per topic how far it was read, when it last moved
+   * and whether it concerns the user. */
+  topics?: Record<string, { looked: number; threads: Record<string, { pos: number; at: number; ours: boolean }> }>;
   /** chat → sending has stopped and the user was told. */
   stopped?: Record<string, true>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
@@ -242,6 +247,8 @@ export interface PartyNoteText {
   only: string;
   /** For messages of an --all group that nobody addressed to the user: no reaction either. */
   quiet?: string;
+  /** Before a reply that was written in a topic. */
+  topic?: (about: string) => string;
   /** Replaces the words in `only` that say there is no AI marker, where the user wants one. */
   unmarked?: string;
   marked?: string;
@@ -464,7 +471,57 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       if (complete && p.cursors[chat] !== undefined) p.polled[chat] = Math.max(p.polled[chat] ?? 0, partial ? lastRead : listedAt);
     });
   })]);
+  await each(snapshot.members.filter((m) => !report.unread.includes(m.chat)), (member) => pollTopics(deps, self, member.chat, report));
   return report;
+}
+
+type TopicMessage = LarkMessage & { thread_replies?: LarkMessage[]; thread_has_more?: boolean };
+/** Replies in a topic never show up in the group's own list. One look finds the topics under the newest messages; older
+ * ones that still move are read one by one. A topic concerns the user when it hangs under their message or one that
+ * mentions them, or when they wrote in it: then every reply wakes, else only what would wake in the group itself. */
+async function pollTopics(deps: PartyPollDeps, self: string, chat: string, report: PartyReport): Promise<void> {
+  const { env, now } = deps, state = party(readState(env)), before = state.topics?.[chat], member = state.members.find((m) => m.chat === chat);
+  if (member === undefined || (before !== undefined && now() - before.looked < TOPIC_MS)) return;
+  const list = async (...args: string[]) => {
+    const parsed = parseLarkJson(await deps.run(["im", ...args, "--as", "user", "--order", "desc", "--page-size", "50", "--no-reactions", "--format", "json"]));
+    if (!parsed.ok) { report.errors.push(parsed.error.type + ": " + parsed.error.message); return null; }
+    return (parsed.data.messages as TopicMessage[] | undefined) ?? [];
+  };
+  const listed = await list("+chat-messages-list", "--chat-id", chat);
+  if (listed === null) return;
+  const mine = new Set(state.mine), threads = { ...before?.threads }, batch: Array<{ message: LarkMessage; kind: WakeKind }> = [], all: LarkMessage[] = [], own: string[] = [];
+  const roots = new Map(listed.flatMap((m) => (typeof m.thread_id === "string" && THREAD_ID_RE.test(m.thread_id) ? [[m.thread_id, m] as const] : [])));
+  const older = Object.entries(threads).filter(([id, t]) => !roots.has(id) && now() - t.at < TOPIC_LIVE_MS).sort((a, b) => b[1].at - a[1].at).slice(0, TOPICS).map(([id]) => id);
+  for (const id of [...roots.keys(), ...older]) {
+    const root = roots.get(id), known = threads[id];
+    let replies = root?.thread_replies ?? [];
+    // The group's list shows only some replies of a long topic.
+    if (root === undefined || root.thread_has_more === true || replies.length === 0 || replies.length >= 10) { const full = await list("+threads-messages-list", "--thread", id); if (full === null) continue; replies = full; }
+    replies = replies.filter((m) => num(m.thread_message_position) !== null && m.message_id !== root?.message_id).sort((a, b) => num(a.thread_message_position)! - num(b.thread_message_position)!);
+    const last = replies.at(-1);
+    if (last === undefined) continue;
+    const said = replies.filter((m) => m.sender?.id === self);
+    const ours = known?.ours === true || said.length > 0 || (root !== undefined && (root.sender?.id === self || mentionsOf(root).some((x) => x.id === self)));
+    own.push(...said.map((m) => String(m.message_id)));
+    threads[id] = { pos: Math.max(known?.pos ?? -1, num(last.thread_message_position)!), at: larkTime(last.create_time) ?? now(), ours };
+    if (before === undefined) continue; // the first look only notes where every topic is
+    const answered = Math.max(-1, ...said.map((m) => num(m.thread_message_position)!)), about = clip((root?.content ?? "").replace(/\s+/g, " "), 40);
+    for (const m of replies) {
+      const pos = num(m.thread_message_position)!;
+      if (pos <= Math.max(known?.pos ?? -1, answered) || m.sender?.id === self) continue;
+      if (known === undefined && (larkTime(m.create_time) ?? now()) < before.looked - 10 * 60_000) continue;
+      const kind = wakesUs(ours ? { ...m, reply_to: id } : m, member, self, new Set([...mine, ...own, ...(ours ? [id] : [])]), deps.selfBot);
+      countTurn(m, chat, kind === "mention" || kind === "reply", env);
+      if (kind !== null) { batch.push({ message: { ...m, content: (deps.text.topic?.(about) ?? "") + (m.content ?? "") }, kind }); all.push(...replies); }
+    }
+  }
+  if (batch.length > 0 && (await deliverTo(deps, await stillOpen(deps, batch, all, self, chat), member, report, false)) === "retry") return;
+  updateState(env, (s) => {
+    const p = party(s);
+    if (p.members.find((m) => m.chat === chat)?.owner !== member.owner) return;
+    for (const id of own) if (!p.mine.includes(id)) p.mine = [...p.mine, id].slice(-KEEP);
+    p.topics = { ...p.topics, [chat]: { looked: now(), threads: Object.fromEntries(Object.entries(threads).sort((a, b) => b[1].at - a[1].at).slice(0, 60)) } };
+  });
 }
 
 /** Are the people in an --all group still writing? An @-mention or a reply to us goes out at once, and nothing waits longer than three times settleMs. */
@@ -575,7 +632,7 @@ export async function reactAs(run: LarkRun, id: string, emoji: string): Promise<
 }
 
 /** Same rules as watches: in flight before the dm, only exit 1 / no spawn retried, never resent. */
-async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, report: PartyReport): Promise<"done" | "retry"> {
+async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, report: PartyReport, standIn = true): Promise<"done" | "retry"> {
   const keyOf = (m: LarkMessage) => "p:" + String(m.message_id) + "@" + member.chat;
   // Already handed over, or in flight (a crashed poller's unknown outcome): never again.
   const items = updateState(deps.env, (state) => {
@@ -586,6 +643,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
       const health=control(state)?.health[member.chat];
       if(!health||health.owner!==member.owner||deps.now()-health.at>90000||health.state==="unknown"||health.state==="checking")return null;
       if(health.state==="offline"){
+        if(!standIn)return null; // on-call does not read topics: keep them for the session
         if(!enqueue(state,member,deps.selfUser!,fresh.map(x=>String(x.message.message_id)),deps.now()))return null;
         deps.log("party: fallback for "+member.owner+" in "+member.chat);return [];
       }
@@ -629,7 +687,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; delete p.topics?.[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
