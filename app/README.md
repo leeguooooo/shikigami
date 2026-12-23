@@ -46,7 +46,8 @@ go tool mygo build -debug -platform ios/simulator   # build/ios-simulator/Shikig
 SIMCTL_CHILD_SHIKIGAMI_DEMO=normal xcrun simctl launch booted com.leeguooooo.shikigami.phone   # made-up data
 ```
 
-The simulator has no camera: copy the link on the Mac and paste it there. A real phone needs a signed build.
+The simulator has no camera: copy the link on the Mac and paste it there. For a real phone,
+`testflight.sh --upload` builds the app, has Apple sign it and sends it to TestFlight.
 `PAIR_REAL=1 go test ./pair` tries the tunnel over the real relays.
 
 | | |
