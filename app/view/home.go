@@ -15,6 +15,12 @@ import (
 func (m *Model) home() {
 	column(m.T.Home, nil)
 	sheet(func() {
+		ui.Show(m.locked.Get, func() {
+			ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Radius(10), s.Background(amberTint), s.NoShrink(true)).Children(func() {
+				ui.Icon(icons.CircleAlert).Style(s.Width(16), s.Height(16), s.TextColor(amber), s.NoShrink(true))
+				ui.Text(m.T.ReadOnlySub).Style(small, s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0))
+			})
+		})
 		m.hero()
 		m.forYou()
 		m.switches()
@@ -61,6 +67,9 @@ func (m *Model) hero() {
 				if x.Fault != desk.NoFault || x.Paused {
 					return sub
 				}
+				if x.Checked.IsZero() {
+					return sub
+				}
 				return sub + " · " + t.Checked(m.ago(x.Checked)())
 			}).Style(normal, s.TextColor(s.Palette.TextMuted))
 		})
@@ -81,13 +90,11 @@ func (m *Model) hero() {
 			switch k {
 			case "":
 			case "paused":
-				button(t.ResumeAll, icons.Play, primary, m.Toggle)
-			case "trial":
-				button(t.PauseAll, icons.Pause, plain, m.Toggle)
-			case "on":
-				button(t.PauseAll, icons.Pause, plain, m.Toggle)
+				button(t.ResumeAll, icons.Play, primary, m.Toggle).Disabled(m.locked)
+			case "trial", "on":
+				button(t.PauseAll, icons.Pause, plain, m.Toggle).Disabled(m.locked)
 			default:
-				button(t.FaultFix[desk.Fault(k[len("fault:"):])], nil, primary, func() { m.Do(desk.Action{Do: desk.Retry}) })
+				button(t.FaultFix[desk.Fault(k[len("fault:"):])], nil, primary, func() { m.Do(desk.Action{Do: desk.Retry}) }).Disabled(m.locked)
 			}
 		})
 	})
@@ -134,8 +141,8 @@ func (m *Model) ask(a desk.Ask) {
 		if a.CanOpen {
 			iconButton(icons.SquareTerminal, t.OpenSession, func() { m.Do(desk.Action{Do: desk.OpenSession, ID: a.ID}) })
 		}
-		button(t.Refuse, nil, plain, func() { m.Do(desk.Action{Do: desk.Refuse, ID: a.ID}) })
-		button(t.AgreeDots, nil, primary, func() { m.Do(desk.Action{Do: desk.Agree, ID: a.ID, Name: a.From}) })
+		button(t.Refuse, nil, plain, func() { m.Do(desk.Action{Do: desk.Refuse, ID: a.ID}) }).Disabled(m.locked)
+		button(t.AgreeDots, nil, primary, func() { m.Do(desk.Action{Do: desk.Agree, ID: a.ID, Name: a.From}) }).Disabled(m.locked)
 	})
 }
 
@@ -161,7 +168,7 @@ func (m *Model) stuck() {
 						ui.Text(c.Name).Style(strong, oneLine)
 						ui.Row().Style(s.Gap(5)).Children(func() {
 							ui.Icon(icons.CircleAlert).Style(s.Width(13), s.Height(13), s.TextColor(amber))
-							ui.Text(func() string { return t.Reasons[c.Reason] + " · " + m.ago(c.Last)() }).Style(small, oneLine)
+							ui.Text(func() string { return dotted(t.Reasons[c.Reason], m.ago(c.Last)()) }).Style(small, oneLine)
 						})
 					})
 					m.fix(c, plain)
@@ -174,8 +181,8 @@ func (m *Model) stuck() {
 // fix is the one thing that helps a chat that stopped.
 func (m *Model) fix(c desk.Chat, k look) {
 	if c.Reason == desk.ReasonOffline {
-		button(m.T.Reopen, icons.RotateCcw, k, func() { m.Do(desk.Action{Do: desk.Reopen, ID: c.ID, Name: c.Name}) })
+		button(m.T.Reopen, icons.RotateCcw, k, func() { m.Do(desk.Action{Do: desk.Reopen, ID: c.ID, App: c.App, Name: c.Name}) }).Disabled(m.locked)
 	} else {
-		button(m.T.OpenChat[c.App], icons.ExternalLink, k, func() { m.Do(desk.Action{Do: desk.OpenChat, ID: c.ID}) })
+		button(m.T.OpenChat[c.App], icons.ExternalLink, k, func() { m.Do(desk.Action{Do: desk.OpenChat, ID: c.ID, App: c.App}) })
 	}
 }

@@ -1,7 +1,9 @@
 package view
 
 import (
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -192,6 +194,14 @@ func section[V ui.StringValue](title V, fn func()) {
 		ui.Box().Style(s.Padding(0, 4)).Children(func() { caption(title) })
 		ui.Column().Style(card).Children(fn)
 	})
+}
+
+// tilde is a path with the user's directory shortened.
+func tilde(dir string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(dir, home+"/") {
+		return "~" + dir[len(home):]
+	}
+	return dir
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

@@ -23,6 +23,8 @@ func lucide(name string) *ui.SVG {
 
 var (
 	House             = lucide("house")
+	Pin               = lucide("pin")
+	Copy              = lucide("copy")
 	MessagesSquare    = lucide("messages-square")
 	Users             = lucide("users")
 	Settings          = lucide("settings")

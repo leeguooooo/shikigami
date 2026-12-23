@@ -10,11 +10,6 @@ import (
 	"github.com/leeguooooo/shikigami/app/icons"
 )
 
-type trusted struct {
-	id, name string
-	group    bool
-}
-
 // pair is a switch's two actions.
 func (m *Model) pair(on, off desk.Verb, app desk.App) func(bool) {
 	return func(v bool) {
@@ -46,6 +41,8 @@ func (m *Model) settings() {
 					return t.LearnOff
 				case l.Total > 0:
 					return t.Reading(l.Done, l.Total)
+				case l.Last.IsZero():
+					return t.LearnSoon
 				}
 				return t.Learned(m.ago(l.Last)())
 			}, func() {
@@ -53,7 +50,9 @@ func (m *Model) settings() {
 			})
 			ui.Show(func() bool { return at().Learning.Known > 0 }, func() {
 				line()
-				setting(t.ForgetAll, t.ForgetSub, func() { button(t.Forget, nil, danger, func() { m.Do(desk.Action{Do: desk.Forget}) }) })
+				setting(t.ForgetAll, t.ForgetSub, func() {
+					button(t.Forget, nil, danger, func() { m.Do(desk.Action{Do: desk.Forget}) }).Disabled(m.locked)
+				})
 			})
 		})
 		section(t.Look2, func() {
@@ -73,9 +72,19 @@ func (m *Model) settings() {
 			}
 			fact(t.Version, func() string { return at().Version })
 			line()
-			fact(t.Running, func() string { return t.Since(at().Started) })
+			fact(t.Running, func() string {
+				if at().Started.IsZero() {
+					return "—"
+				}
+				return t.Since(at().Started)
+			})
 			line()
-			fact(t.Health, func() string { return fmt.Sprintf("%.1f%%", at().Healthy*100) })
+			fact(t.Health, func() string {
+				if at().Healthy < 0 {
+					return "—"
+				}
+				return fmt.Sprintf("%.1f%%", at().Healthy*100)
+			})
 		})
 		if m.Demo {
 			ui.Text(t.Demo).Style(small, s.TextAlign(s.Center))
@@ -85,28 +94,15 @@ func (m *Model) settings() {
 
 func (m *Model) trustedList() {
 	t := m.T
-	of := func() []trusted {
-		x, out, seen := m.snap.Get(), []trusted(nil), map[string]bool{}
-		for _, c := range x.Chats {
-			if c.Trusted {
-				out, seen[c.Name] = append(out, trusted{c.ID, c.Name, c.Scope == desk.Group}), true
-			}
-		}
-		for _, c := range x.Contacts {
-			if c.Trusted && !seen[c.Name] {
-				out = append(out, trusted{c.ID, c.Name, false})
-			}
-		}
-		return out
-	}
+	of := func() []desk.Trusted { return m.snap.Get().Trusts }
 	ui.Column().Style(s.Padding(12, 16), s.Gap(8)).Children(func() {
 		ui.Text(t.TrustedList).Style(strong)
 		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-			ui.For(of, func(x trusted) string { return x.id }, func(x trusted) {
+			ui.For(of, func(x desk.Trusted) string { return x.ID }, func(x desk.Trusted) {
 				ui.Row().Style(s.Gap(6), s.Height(30), s.Padding(0, 2, 0, 5), s.Radius(15), s.Background(quiet), s.NoShrink(true)).Children(func() {
-					face(x.name, x.group, 20)
-					ui.Text(x.name).Style(s.FontSize(12), s.NoWrap(true))
-					iconButton(icons.X, t.Remove+" "+x.name, func() { m.Do(desk.Action{Do: desk.Distrust, ID: x.id, Name: x.name}) }).
+					face(x.Name, x.Group, 20)
+					ui.Text(x.Name).Style(s.FontSize(12), s.NoWrap(true))
+					iconButton(icons.X, t.Remove+" "+x.Name, func() { m.Do(desk.Action{Do: desk.Distrust, ID: x.ID, App: x.App, Name: x.Name}) }).Disabled(m.locked).
 						Style(s.Width(24), s.Height(24), s.Radius(12))
 				})
 			})

@@ -4,9 +4,12 @@ package view
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
 
@@ -39,13 +42,24 @@ type Model struct {
 
 	snap  *ui.Signal[desk.Snapshot]
 	phase *ui.Signal[phase]
-	now   *ui.Signal[time.Time]
+	// fault is why it failed.
+	fault *ui.Signal[desk.Fault]
+	// locked: the service shows everything and takes no orders.
+	locked *ui.Signal[bool]
+	now    *ui.Signal[time.Time]
 	// undone counts what was asked for and did not happen, for switches to
 	// go back.
 	undone *ui.Signal[int]
 
 	page      *ui.Signal[string]
 	peopleTab *ui.Signal[int]
+
+	// past is the sessions found for wanted, and with all also those that are
+	// not worth a place in the list.
+	past   *ui.Signal[desk.History]
+	wanted *ui.Signal[string]
+	all    *ui.Signal[bool]
+	look   context.CancelFunc
 
 	question *ui.Signal[*desk.Question]
 	sending  *ui.Signal[bool]
@@ -66,8 +80,9 @@ type Model struct {
 func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 	return &Model{
 		svc: svc, T: t, post: post,
-		snap: ui.NewSignalFunc(desk.Snapshot{}, nil), phase: ui.NewSignal(loading), now: ui.NewSignal(time.Now()), undone: ui.NewSignal(0),
+		snap: ui.NewSignalFunc(desk.Snapshot{}, nil), phase: ui.NewSignal(loading), fault: ui.NewSignal(desk.NoFault), locked: ui.NewSignal(false), now: ui.NewSignal(time.Now()), undone: ui.NewSignal(0),
 		page: ui.NewSignal(pageHome), peopleTab: ui.NewSignal(0),
+		past: ui.NewSignalFunc(desk.History{Reading: true}, nil), wanted: ui.NewSignal(""), all: ui.NewSignal(false),
 		question: ui.NewSignal[*desk.Question](nil), sending: ui.NewSignal(false), finding: command.NewState(),
 		Appearance: ui.NewSignal(0), say: func(ui.Toast) {},
 	}
@@ -75,8 +90,43 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 
 // Start reads the service, and again whenever it changes.
 func (m *Model) Start() {
-	m.stop = m.svc.Watch(func() { m.post(m.load) })
+	m.stop = m.svc.Watch(func() {
+		m.post(func() {
+			m.load()
+			if m.page.Peek() == pageSessions {
+				m.remember(0)
+			}
+		})
+	})
 	m.load()
+}
+
+// remember looks up the sessions for the page of them, after a while: the
+// next letter may already be on its way.
+func (m *Model) remember(after time.Duration) {
+	if m.look != nil {
+		m.look()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.look = cancel
+	query, all := m.wanted.Peek(), m.all.Peek()
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(after):
+		}
+		got, err := m.svc.Sessions(ctx, query, all)
+		m.post(func() {
+			if ctx.Err() != nil || err != nil {
+				return
+			}
+			m.past.Set(got)
+			if got.Reading && m.page.Peek() == pageSessions {
+				m.remember(2 * time.Second)
+			}
+		})
+	}()
 }
 
 func (m *Model) Stop() {
@@ -88,10 +138,19 @@ func (m *Model) Stop() {
 	}
 }
 
-// Reload shows the wait again and reads anew.
+// Reload shows the wait again, has the service see to what is wrong, and reads
+// anew.
 func (m *Model) Reload() {
 	m.phase.Set(loading)
-	m.load()
+	go func() {
+		_, err := m.svc.Do(context.Background(), desk.Action{Do: desk.Retry})
+		m.post(func() {
+			if err != nil {
+				m.fail(err)
+			}
+			m.load()
+		})
+	}()
 }
 
 func (m *Model) load() {
@@ -110,9 +169,13 @@ func (m *Model) load() {
 				return
 			}
 			if err != nil {
+				fault := desk.Silent
+				errors.As(err, &fault)
+				m.fault.Set(fault)
 				m.phase.Set(failed)
 				return
 			}
+			m.locked.Set(got.ReadOnly)
 			m.now.Set(time.Now())
 			m.snap.Set(got)
 			m.phase.Set(ready)
@@ -126,12 +189,16 @@ func (m *Model) Tick() { m.now.Set(time.Now()) }
 // Do asks the service to act. It answers with the question to ask first, or
 // is done.
 func (m *Model) Do(a desk.Action) {
+	if m.locked.Peek() && !slices.Contains([]desk.Verb{desk.OpenChat, desk.OpenSession, desk.Open, desk.Pin, desk.Unpin}, a.Do) {
+		m.fail(desk.ErrReadOnly)
+		return
+	}
 	go func() {
 		q, err := m.svc.Do(context.Background(), a)
 		m.post(func() {
 			switch {
 			case err != nil:
-				m.fail(m.T.Failed)
+				m.fail(err)
 			case q != nil:
 				m.agreed = false
 				m.question.Set(q)
@@ -151,7 +218,10 @@ func (m *Model) confirm(q *desk.Question) {
 			m.sending.Set(false)
 			m.question.Set(nil)
 			if err != nil {
-				m.fail(m.T.Expired)
+				if m.words(err) == m.T.Failed {
+					err = desk.ErrExpired // most likely, and the same to do
+				}
+				m.fail(err)
 				return
 			}
 			m.done(q.Action)
@@ -161,13 +231,38 @@ func (m *Model) confirm(q *desk.Question) {
 
 func (m *Model) dismiss() { m.question.Set(nil) }
 
-func (m *Model) fail(text string) {
+// words says why something did not happen.
+func (m *Model) words(err error) string {
+	var moved *desk.Moved
+	if errors.As(err, &moved) {
+		return m.T.Moved(moved.Dir)
+	}
+	for _, x := range []struct {
+		is   error
+		text string
+	}{{desk.ErrExpired, m.T.Expired}, {desk.ErrReadOnly, m.T.ReadOnly}, {desk.ErrBlocked, m.T.Blocked}, {desk.ErrGone, m.T.Gone}, {desk.ErrUnsure, m.T.Unsure}} {
+		if errors.Is(err, x.is) {
+			return x.text
+		}
+	}
+	return m.T.Failed
+}
+
+func (m *Model) fail(err error) {
 	m.undone.Update(func(n int) int { return n + 1 })
-	m.say(ui.Toast{Title: text, Type: "error"})
+	var at *desk.Elsewhere
+	if errors.As(err, &at) {
+		m.say(ui.Toast{Title: m.T.Elsewhere(at.App, at.TTY)})
+		return
+	}
+	m.say(ui.Toast{Title: m.words(err), Type: "error"})
 }
 
 func (m *Model) done(a desk.Action) {
 	fn := m.T.Done[a.Do]
+	if m.Demo && (a.Do == desk.OpenSession || a.Do == desk.OpenChat || a.Do == desk.Open) {
+		fn = func(string) string { return m.T.DemoOpen }
+	}
 	if fn == nil {
 		return
 	}
@@ -177,7 +272,18 @@ func (m *Model) done(a desk.Action) {
 		back.Do = desk.Cover
 		t.Action, t.OnAction = m.T.Undo, func() { m.Do(back) }
 	}
+	if a.Do == desk.Close {
+		back := a
+		back.Do = desk.Open
+		t.Action, t.OnAction = m.T.OpenAgain, func() { m.Do(back) }
+	}
 	m.say(t)
+}
+
+// copy puts the command that opens a session by hand on the clipboard.
+func (m *Model) copy(command string) {
+	mygo.Clipboard.WriteText(command)
+	m.say(ui.Toast{Title: m.T.Copied})
 }
 
 // Go shows a page.
@@ -193,7 +299,12 @@ func (m *Model) Toggle() {
 }
 
 // Find opens the search of everything.
-func (m *Model) Find() { m.finding.Open.Set(true) }
+func (m *Model) Find() {
+	if m.page.Peek() != pageSessions {
+		m.remember(0)
+	}
+	m.finding.Open.Set(true)
+}
 
 // Glance is the least that says how things are, for the menu bar.
 type Glance struct {
@@ -232,9 +343,19 @@ func (m *Model) contactOf(id string) desk.Contact {
 	return find(m.snap.Get().Contacts, func(c desk.Contact) bool { return c.ID == id })
 }
 
-// ago follows the clock.
+// ago follows the clock. It is empty for a time that is not known.
 func (m *Model) ago(t time.Time) func() string {
-	return func() string { return m.T.Ago(m.now.Get().Sub(t)) }
+	return func() string {
+		if t.IsZero() {
+			return ""
+		}
+		return m.T.Ago(m.now.Get().Sub(t))
+	}
+}
+
+// dotted joins what there is to say.
+func dotted(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(x string) bool { return x == "" }), " · ")
 }
 
 // toggle is a switch showing what the service says. It moves at once as the
@@ -246,5 +367,5 @@ func (m *Model) toggle(label string, on func() bool, flip func(on bool)) ui.Elem
 	}
 	v := ui.NewSignal(ui.Untrack(on))
 	ui.Watch(func() seen { return seen{on(), m.undone.Get()} }, func(x, _ seen) { v.Set(x.on) })
-	return ui.Switch(v, "").Label(label).OnChange(func() { flip(v.Peek()) })
+	return ui.Switch(v, "").Label(label).Disabled(m.locked).OnChange(func() { flip(v.Peek()) })
 }

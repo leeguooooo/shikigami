@@ -14,7 +14,14 @@ type Text struct {
 	// Finding a chat or a session.
 	AllTab, Covered, NotCovered, SomeChats, Trusted, TrustIt string
 	Sessions2, SearchSessions, NoSessions, NoSessionsSub     string
-	Open, OpenAgain                                          string
+	Open, OpenAgain, GoTo, CloseSession, Pin, Unpin, Pinned  string
+	SessionsSub, ReadingSessions, DirGone                    string
+	ShowAll, ShowFewer, ShownAll                             string
+	Older, OlderProjects, HiddenSessions, MoreSessions       func(n int) string
+	In                                                       func(app string) string
+	Moved                                                    func(dir string) string
+	Elsewhere                                                func(app, tty string) string
+	CloseWhy                                                 func(why, chat string) string
 	Follows                                                  func(chat string) string
 
 	// Pages.
@@ -31,8 +38,11 @@ type Text struct {
 	PauseAll, ResumeAll                            string
 
 	// Loading and failing.
-	Loading, FailedTitle, FailedBody, Again string
-	Failed, Expired, Working                string
+	Loading                                        string
+	Failures                                       map[desk.Fault]Failure
+	HowTo                                          string
+	Failed, Expired, Blocked, Gone, Unsure, Copied string
+	ReadOnly, ReadOnlySub, DemoOpen, CopyCommand   string
 
 	// Waiting for the user.
 	ForYou, NothingWaits, NothingWaitsSub string
@@ -42,18 +52,18 @@ type Text struct {
 	Look                                  string
 
 	// Chats.
-	CoverChat, SearchChats, NoMatch      string
-	States                               map[desk.State]string
-	Reasons                              map[desk.Reason]string
-	Sessions                             map[desk.Session]string
-	Apps                                 map[desk.App]string
-	Scopes                               map[desk.Scope]string
-	OpenSession, Reopen                  string
-	OpenChat                             map[desk.App]string
-	Pause, Resume, TurnOff, Leave, Cover string
-	Review                               string
-	TrustPerson                          string
-	More                                 string
+	CoverChat, SearchChats, Searching, NoMatch string
+	States                                     map[desk.State]string
+	Reasons                                    map[desk.Reason]string
+	Sessions                                   map[desk.Session]string
+	Apps                                       map[desk.App]string
+	Scopes                                     map[desk.Scope]string
+	OpenSession, Reopen                        string
+	OpenChat                                   map[desk.App]string
+	Pause, Resume, TurnOff, Leave, Cover       string
+	Review                                     string
+	TrustPerson                                string
+	More                                       string
 
 	// Picking a chat.
 	PersonTab, GroupTab string
@@ -68,15 +78,15 @@ type Text struct {
 	PresetTags                            []string
 
 	// Settings.
-	Scope, AllLark, AllLarkSub, AllWeChat, AllWeChatSub, TrialMode, TrialModeSub string
-	TrustSection, TrustAll, TrustAllSub, TrustedList, NobodyTrusted              string
-	LearnSection, KeepLearning, LearnOff, ForgetAll, ForgetSub, Forget           string
-	Learned                                                                      func(ago string) string
-	Reading                                                                      func(done, total int) string
-	Look2, Appearance, Language, LanguageSub                                     string
-	Appearances                                                                  [3]string
-	About, Version, Running, Health, Demo                                        string
-	Since                                                                        func(t time.Time) string
+	Scope, AllLark, AllLarkSub, AllWeChat, AllWeChatSub, TrialMode, TrialModeSub  string
+	TrustSection, TrustAll, TrustAllSub, TrustedList, NobodyTrusted               string
+	LearnSection, KeepLearning, LearnOff, LearnSoon, ForgetAll, ForgetSub, Forget string
+	Learned                                                                       func(ago string) string
+	Reading                                                                       func(done, total int) string
+	Look2, Appearance, Language, LanguageSub                                      string
+	Appearances                                                                   [3]string
+	About, Version, Running, Health, Demo                                         string
+	Since                                                                         func(t time.Time) string
 
 	// Questions: the title, what it means, and the button that does it.
 	Ask    map[desk.Verb]Question
@@ -90,6 +100,9 @@ type Text struct {
 
 	Ago func(d time.Duration) string
 }
+
+// Failure is what shows instead of the service.
+type Failure struct{ Title, Body, Fix string }
 
 type Question struct {
 	Title  func(name string) string

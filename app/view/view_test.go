@@ -45,6 +45,12 @@ func (b *bench) settle() {
 	}
 }
 
+// settleFor waits first for what starts after a while.
+func (b *bench) settleFor(d time.Duration) {
+	time.Sleep(d)
+	b.settle()
+}
+
 func (b *bench) click(s string) {
 	b.Helper()
 	if err := b.tt.Click(s); err != nil {
@@ -88,7 +94,7 @@ func TestCoverAsks(t *testing.T) {
 	b := open(t, demo.Normal, pageChats)
 	b.click("接管 苏木")
 	if !b.tt.HasText("接管「苏木」？") || b.state("o1") != "" {
-		t.Fatal("not asked first")
+		t.Fatalf("not asked first: %v %q", b.m.question.Peek(), b.tt.Texts())
 	}
 	b.click("取消")
 	if b.tt.Checked("接管 苏木") {

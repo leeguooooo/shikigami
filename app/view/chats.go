@@ -37,7 +37,7 @@ func (m *Model) under(c desk.Chat) string {
 func (m *Model) chats() {
 	t := m.T
 	query, scope := ui.NewSignal(""), ui.NewSignal(0)
-	found := ui.NewSignalFunc([]desk.Chat(nil), nil)
+	found, searching := ui.NewSignalFunc([]desk.Chat(nil), nil), ui.NewSignal(0)
 	fits := func(c desk.Chat) bool {
 		return matches(c.Name, query.Get()) && (scope.Get() == 0 || (scope.Get() == 1) == (c.Scope == desk.Person))
 	}
@@ -49,23 +49,33 @@ func (m *Model) chats() {
 	others := func() []desk.Chat {
 		return slices.DeleteFunc(slices.Clone(found.Get()), func(c desk.Chat) bool { return !fits(c) || m.chatOf(c.ID).ID != "" })
 	}
-	ui.Watch(query.Get, func(q, _ string) {
-		go func() {
-			var all []desk.Chat
-			for _, app := range []desk.App{desk.Lark, desk.WeChat} {
-				for _, kind := range []desk.Scope{desk.Person, desk.Group} {
-					if p, err := m.svc.Find(context.Background(), app, kind, q); err == nil {
-						all = append(all, p.Items...)
-					}
-				}
+	// Lark answers at once and WeChat after seconds: each shows as it comes.
+	round := 0
+	look := func(q string) {
+		round++
+		mine, first := round, true
+		for _, app := range []desk.App{desk.Lark, desk.WeChat} {
+			for _, kind := range []desk.Scope{desk.Person, desk.Group} {
+				searching.Update(func(n int) int { return n + 1 })
+				go func() {
+					p, _ := m.svc.Find(context.Background(), app, kind, q)
+					m.post(func() {
+						searching.Update(func(n int) int { return n - 1 })
+						if round != mine {
+							return
+						}
+						if first {
+							found.Set(p.Items)
+						} else {
+							found.Update(func(all []desk.Chat) []desk.Chat { return append(slices.Clone(all), p.Items...) })
+						}
+						first = false
+					})
+				}()
 			}
-			m.post(func() {
-				if query.Peek() == q {
-					found.Set(all)
-				}
-			})
-		}()
-	})
+		}
+	}
+	ui.Watch(query.Get, func(q, _ string) { look(q) })
 	column(t.Chats, func() { ui.Segmented(scope, t.AllTab, t.PersonTab, t.GroupTab).Label(t.Chats) })
 	sheet(func() {
 		ui.SearchField(query).Placeholder(t.SearchChats).Label(t.SearchChats).Style(s.Height(34))
@@ -81,7 +91,13 @@ func (m *Model) chats() {
 		}
 		list(t.Covered, mine)
 		list(t.NotCovered, others)
-		ui.Show(func() bool { return len(mine())+len(others()) == 0 }, func() {
+		ui.Show(func() bool { return searching.Get() > 0 }, func() {
+			ui.Row().Style(s.Gap(10), s.Justify(s.Center)).Children(func() {
+				ui.Spinner().Style(s.Width(14), s.Height(14))
+				ui.Text(t.Searching).Style(small)
+			})
+		})
+		ui.Show(func() bool { return searching.Get() == 0 && len(mine())+len(others()) == 0 }, func() {
 			nothing(icons.Search, t.NoMatch, "", nil)
 		})
 	})
@@ -101,6 +117,13 @@ func rank(c desk.Chat) int {
 func (m *Model) chatRow(c desk.Chat) {
 	t := m.T
 	now := func() desk.Chat { return m.chatOf(c.ID) }
+	// One that was only found: on if everything in its app is covered.
+	on := func() bool {
+		if x := now(); x.ID != "" {
+			return answered(x)
+		}
+		return answered(c)
+	}
 	ui.Row().Style(row, s.Padding(9, 16)).ContextMenu(func(menu *ui.Menu) { m.chatMenu(menu, ui.Untrack(now)) }).Children(func() {
 		face(c.Name, c.Scope == desk.Group, 32)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -124,7 +147,7 @@ func (m *Model) chatRow(c desk.Chat) {
 		ui.Show(func() bool { return now().ID != "" }, func() {
 			iconButton(icons.Ellipsis, t.More+" "+c.Name, nil).Menu(func(menu *ui.Menu) { m.chatMenu(menu, ui.Untrack(now)) })
 		})
-		m.toggle(t.Cover+" "+c.Name, func() bool { return answered(now()) }, func(on bool) {
+		m.toggle(t.Cover+" "+c.Name, on, func(on bool) {
 			if on {
 				m.about(c, desk.Cover)()
 			} else {
@@ -149,6 +172,10 @@ func (m *Model) chatMenu(menu *ui.Menu, c desk.Chat) {
 			return m.about(c, unset)
 		}
 		return m.about(c, set)
+	}
+	if m.locked.Peek() {
+		menu.Item(t.OpenChat[c.App]).OnClick(m.about(c, desk.OpenChat))
+		return
 	}
 	if c.State == desk.Yours || c.State == desk.Stuck {
 		menu.Item(t.Resume).OnClick(m.about(c, desk.Cover))

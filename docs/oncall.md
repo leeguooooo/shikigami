@@ -70,6 +70,16 @@ Two more buttons beside a chat take you there:
 
 Switching to a tab in another Rex session needs Remote Control, in Rex Settings > General > Client Info.
 
+## The Mac app
+
+The [app](../app/README.md) has the switches of the on-call tab in a window and in the menu bar. It is a second way in: the service and the tab work without it. It needs macOS 13.
+
+The app starts `shikigami lark oncall app` and talks to it over a pipe, one JSON per line. Shikigami decides what needs your yes. It hands the app a question with an ID, and does nothing until the app returns that ID. The ID works once and for two minutes. It is void when anything else changes the coverage, when another question is asked, or when Shikigami is upgraded.
+
+Only an app signed by the author of Shikigami may change anything. The signature of the program that started the command is checked again before every change. Any other program sees the state and may open a chat or go back to a [session](sessions.md), as every program of yours can. The exception is a home for trying things: when `SHIKIGAMI_HOME` and `OCS_HOME` are both set and lie outside your real ones, any build may use the switches there.
+
+This keeps other programs from using the command as a shortcut. It does not stop one that already runs as you and controls the signed app's window.
+
 ## Who does what
 
 Shikigami can work out from your Lark chats what you and your colleagues are responsible for, so that sessions and on-call know whom something belongs to. Nothing is read until you press **Get to know** on the on-call tab and confirm.

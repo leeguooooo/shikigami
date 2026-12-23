@@ -1,10 +1,12 @@
 // Package desk is what the app knows about the on-call service. The interface
-// is written against Service alone: package demo makes one up, and a client of
-// the running service can take its place without a change to a view.
+// is written against Service alone: package link talks to the real one, and
+// package demo makes one up. The field names are those of the messages of
+// `shikigami lark oncall app`, whatever the case.
 package desk
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -39,9 +41,18 @@ type Reason string
 
 const (
 	ReasonUnread  Reason = "unread"  // a picture, file or voice message
-	ReasonChecks  Reason = "checks"  // the draft failed the checks
-	ReasonUnsure  Reason = "unsure"  // not known whether the reply went out
+	ReasonChecks  Reason = "draft"   // the draft failed the checks
+	ReasonUnsure  Reason = "sent"    // not known whether the reply went out
 	ReasonOffline Reason = "offline" // the chat's session was cut off
+	ReasonGap     Reason = "gap"     // too many messages to read them all
+	ReasonRun     Reason = "run"     // no draft came back
+	ReasonSender  Reason = "sender"  // not sure who wrote
+	ReasonLimit   Reason = "limit"   // too many replies within an hour
+	ReasonLong    Reason = "long"    // messages too long
+	ReasonFront   Reason = "front"   // WeChat was in front for too long
+	ReasonOpen    Reason = "open"    // not answered, and they may wait
+	ReasonLook    Reason = "look"    // the user was said to be on it
+	ReasonTag     Reason = "tag"     // a tag says that the user looks first
 )
 
 // Session is the agent session behind a chat.
@@ -103,13 +114,51 @@ type TagRule struct {
 	Rule   Rule
 }
 
-// Thread is a session of an agent in a terminal.
+// Thread is a session of Claude Code or Codex on this Mac, open or closed.
 type Thread struct {
 	ID, Name string
-	State    Session
+	Agent    string // claude or codex
+	// Project is the name of the repository Dir is in.
+	Project, Dir string
+	State        Session
+	// In is the program an open one runs in.
+	In string `json:"app"`
 	// Chat is the name of the chat it follows, or empty.
-	Chat string
-	Last time.Time
+	Chat   string
+	Last   time.Time
+	Pinned bool
+	// Missing: its directory is gone, and it can only be opened there.
+	Missing bool
+	// Command opens it by hand.
+	Command string
+}
+
+// History is the sessions on this Mac, newest first.
+type History struct {
+	Items []Thread
+	// Hidden counts those not worth going back to: run by scripts, or hardly
+	// used. More counts those beyond what one page takes.
+	Hidden, More int
+	// Reading: the transcripts are still being read, and there will be more.
+	Reading bool
+}
+
+// Elsewhere says that a session is open already, in a program that cannot be
+// told to show it.
+type Elsewhere struct{ App, TTY string }
+
+func (e *Elsewhere) Error() string { return "open in " + e.App }
+
+// Moved says that the directory of a session is gone.
+type Moved struct{ Dir string }
+
+func (e *Moved) Error() string { return "gone: " + e.Dir }
+
+// Trusted is a person or group the user trusts by name.
+type Trusted struct {
+	ID, Name string
+	App      App
+	Group    bool
 }
 
 // Contact is a person, with the tags that set how they are answered.
@@ -134,9 +183,26 @@ type Fault string
 
 const (
 	NoFault     Fault = ""
-	LarkOffline Fault = "lark"    // the sign-in to Lark expired
+	LarkOffline Fault = "lark"    // Lark cannot be read; mostly the sign-in expired
 	Stopped     Fault = "stopped" // the service does not run
-	TooOld      Fault = "old"     // the service speaks an older protocol
+
+	// With these there is nothing to show; Load returns them as errors.
+	Missing  Fault = "missing" // shikigami is not installed
+	NotSetUp Fault = "setup"   // on-call was never turned on here
+	TooOld   Fault = "old"     // shikigami is older than this app needs
+	AppOld   Fault = "appold"  // and this app is older than shikigami needs
+	Silent   Fault = "silent"  // it does not answer
+)
+
+func (f Fault) Error() string { return "on-call: " + string(f) }
+
+// Why an action did not happen.
+var (
+	ErrExpired  = errors.New("expired")   // the question is over: ask again
+	ErrReadOnly = errors.New("read only") // the service does not take orders from this build
+	ErrBlocked  = errors.New("blocked")   // the terminal app refuses to be controlled
+	ErrGone     = errors.New("gone")      // no longer there
+	ErrUnsure   = errors.New("unsure")    // it may be open already
 )
 
 // Snapshot is everything that shows, at one moment.
@@ -144,7 +210,7 @@ type Snapshot struct {
 	Version string
 	Started time.Time
 	Checked time.Time // the last look for new messages
-	Healthy float64   // the share of the last 24 hours that worked
+	Healthy float64   // the share of the last 24 hours that worked; negative: unknown
 	Fault   Fault
 
 	Paused      bool // by "pause everything"
@@ -157,10 +223,13 @@ type Snapshot struct {
 	Chats    []Chat
 	Contacts []Contact
 	Rules    []TagRule
-	Sessions []Thread
 
 	TrustAll bool
+	Trusts   []Trusted
 	Learning Learning
+
+	// ReadOnly: the service shows everything and takes no orders.
+	ReadOnly bool
 }
 
 // Verb is something the user can do.
@@ -198,19 +267,24 @@ const (
 	StopRead Verb = "stoplearn"
 	Forget   Verb = "forget"
 
-	OpenSession Verb = "session" // shows the session's tab
+	Open  Verb = "open"  // goes back to a session: its tab, or a new one
+	Close Verb = "close" // ends a session; it can be opened again
+	Pin   Verb = "pin"
+	Unpin Verb = "unpin"
+
+	OpenSession Verb = "session" // shows the tab of the session behind a chat
 	OpenChat    Verb = "chat"    // opens the chat in its app
 	Retry       Verb = "retry"
 )
 
 // Action is a verb and what it is about.
 type Action struct {
-	Do   Verb
-	ID   string // of a chat, contact, request, tag or fact
-	App  App
-	Name string // to show; never decides anything
-	Tag  string
-	Rule Rule
+	Do   Verb   `json:"do"`
+	ID   string `json:"id,omitempty"` // of a chat, contact, request, session or tag
+	App  App    `json:"app,omitempty"`
+	Name string `json:"-"` // to show; never decides anything
+	Tag  string `json:"tag,omitempty"`
+	Rule Rule   `json:"rule,omitempty"`
 }
 
 // Question is what the service wants to hear a yes to before it acts. The
@@ -220,6 +294,9 @@ type Question struct {
 	Action Action
 	// Detail is the full text the yes is about, if any.
 	Detail string
+	// Why a session is not closed or opened at once: working, chat, unknown
+	// or args.
+	Why string
 }
 
 type Page struct {
@@ -230,6 +307,7 @@ type Page struct {
 // Service is the on-call service. Its methods may take long and are called off
 // the main thread.
 type Service interface {
+	// Load returns the state, or a Fault when there is none to show.
 	Load(ctx context.Context) (Snapshot, error)
 	// Watch calls fn, on any goroutine, after something changed.
 	Watch(fn func()) (stop func())
@@ -238,6 +316,9 @@ type Service interface {
 	// Confirm is the user's yes to a question. It fails once the question
 	// expired or something else changed meanwhile.
 	Confirm(ctx context.Context, id string) error
+	// Sessions lists those worth going back to, or all. With a query it looks
+	// through all of them, also in what was said.
+	Sessions(ctx context.Context, query string, all bool) (History, error)
 	// Find lists chats that are not covered yet.
 	Find(ctx context.Context, app App, scope Scope, query string) (Page, error)
 }

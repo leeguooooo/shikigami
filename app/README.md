@@ -1,25 +1,37 @@
 # 式神 for Mac
 
-A window and a menu bar icon for the on-call service: switches, a list to find chats in, a list to find
-sessions in, tags, and what waits for your decision. It shows no conversations. Drawn with
+A window and a menu bar icon for Shikigami: find any Claude Code or Codex session on this Mac and
+[go back to it](../docs/sessions.md), and the switches of [on-call](../docs/oncall.md#the-mac-app) with the
+chats, tags and decisions that belong to them. It shows no conversations. Drawn with
 [mygo](https://github.com/egoist/mygo)'s native UI, all in Go.
-
-This is a prototype. **All data is made up**: it reads nothing of yours and sends nothing.
 
 ```sh
 cd app
-go run .                              # the app
-go run . -scene offline -theme dark   # normal, paused, trial, offline, failed, loading, empty
+go run .                                    # this Mac's sessions and on-call service
+go run . -demo                              # made-up data: reads nothing of yours and sends nothing
+go run . -demo -scene offline -theme dark   # normal, paused, trial, offline, failed, loading, empty
 go test ./...
-go tool mygo build                    # build/darwin-arm64/式神.app and a .dmg
+go tool mygo build                          # build/darwin-arm64/式神.app and a .dmg
 ```
 
-The 演示 menu changes the scene while it runs. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
+The app needs `shikigami` with the command `lark oncall app`. It takes the one that the on-call service
+runs, else looks in `~/.local/bin` and Homebrew's directories. `SHIKIGAMI_BIN` names another one.
+
+**A build of your own can look at on-call and not change it.** Shikigami takes orders only from an app
+signed by its author. Going back to a session works in every build. To try the switches, give the app a
+home of its own, away from the real one:
+
+```sh
+SHIKIGAMI_HOME=/tmp/try/shikigami OCS_HOME=/tmp/try/ocs go run .
+```
+
+With `-demo`, the 演示 menu changes the scene. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
 Cmd+Shift+P pauses everything.
 
 | | |
 |---|---|
 | `desk` | the interface between the app and the service; the views know nothing else |
+| `desk/link` | the real service: the child process `shikigami lark oncall app` |
 | `desk/demo` | the made-up service |
 | `view` | the pages, the menu bar's panel and their state |
 | `words` | every text; a language is one value of `Text` |

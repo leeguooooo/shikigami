@@ -31,8 +31,8 @@ func (m *Model) Panel(open func(), quit func()) func() {
 				case failed:
 					ui.Row().Style(s.Padding(16), s.Gap(12)).Children(func() {
 						glyph(icons.Unplug, toneBad, 36)
-						ui.Text(t.FailedTitle).Style(strong, s.Grow(1))
-						button(t.Again, nil, plain, m.Reload)
+						ui.Text(func() string { return t.Failures[m.fault.Get()].Title }).Style(strong, s.Grow(1))
+						button(t.OpenApp, nil, plain, open)
 					})
 				default:
 					m.panelBody(open)
@@ -77,7 +77,7 @@ func (m *Model) panelBody(open func()) {
 			default:
 				b = button(t.FaultFix[desk.Fault(k)], nil, primary, func() { m.Do(desk.Action{Do: desk.Retry}) })
 			}
-			b.Style(s.Width(s.Fill), s.Height(34))
+			b.Style(s.Width(s.Fill), s.Height(34)).Disabled(m.locked)
 		})
 	})
 	ui.Show(func() bool { return len(m.snap.Get().Asks) > 0 }, func() {

@@ -1,8 +1,9 @@
 // Shikigami is the on-call service's app: a window, and an icon in the menu
 // bar. It draws its own interface with mygo, without a web page.
 //
-//	go run .                 # made-up data
-//	go run . -scene offline  # another state of it
+//	go run .                       # the on-call service of this Mac, to look at
+//	go run . -demo                 # made-up data
+//	go run . -demo -scene offline  # another state of it
 package main
 
 import (
@@ -13,7 +14,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/leeguooooo/shikigami/app/desk"
 	"github.com/leeguooooo/shikigami/app/desk/demo"
+	"github.com/leeguooooo/shikigami/app/desk/link"
 	"github.com/leeguooooo/shikigami/app/view"
 	"github.com/leeguooooo/shikigami/app/words"
 )
@@ -33,7 +36,8 @@ var panelSoon func(*app)
 type app struct {
 	t     *words.Text
 	m     *view.Model
-	demo  *demo.Service
+	demo  *demo.Service // nil when the service is real
+	link  *link.Client
 	win   *mygo.Window
 	tray  *mygo.Tray
 	panel *mygo.Window
@@ -41,15 +45,24 @@ type app struct {
 }
 
 func main() {
-	scene := flag.String("scene", string(demo.Normal), "normal, paused, trial, offline, failed, loading or empty")
+	made := flag.Bool("demo", false, "show made-up data")
+	scene := flag.String("scene", string(demo.Normal), "with -demo: normal, paused, trial, offline, failed, loading or empty")
 	page := flag.String("page", "", "home, chats, sessions, people or settings")
 	theme := flag.String("theme", "", "light or dark; the system's when empty")
 	flag.Parse()
 
 	t := words.For("zh")
-	a := &app{t: t, demo: demo.New(demo.Scene(*scene))}
-	a.m = view.NewModel(a.demo, t, mygo.RunOnMain)
-	a.m.Demo = true
+	a := &app{t: t}
+	var svc desk.Service
+	if *made {
+		a.demo = demo.New(demo.Scene(*scene))
+		svc = a.demo
+	} else {
+		a.link = link.New()
+		svc = a.link
+	}
+	a.m = view.NewModel(svc, t, mygo.RunOnMain)
+	a.m.Demo = *made
 	if *page != "" {
 		a.m.Go(*page)
 	}
@@ -102,12 +115,18 @@ func (a *app) ready() {
 	if err := a.icon(); err != nil {
 		log.Println("tray:", err)
 	}
+	if a.link != nil {
+		a.link.Start()
+	}
 	a.m.Start()
 	if panelSoon != nil {
 		panelSoon(a)
 	}
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.m.Stop()
+		if a.link != nil {
+			a.link.Close()
+		}
 		if a.tray != nil {
 			a.tray.Destroy()
 		}
@@ -144,12 +163,7 @@ func (a *app) menu() {
 	page := func(label, id, key string) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: click(func() { a.m.Go(id); a.open() })}
 	}
-	var scenes []*mygo.MenuItem
-	names := map[demo.Scene]string{demo.Normal: "平常", demo.Paused: "已暂停", demo.Trial: "试写中", demo.Offline: "飞书掉线", demo.Failed: "连不上服务", demo.Loading: "读取中", demo.Empty: "刚装好"}
-	for _, x := range demo.Scenes {
-		scenes = append(scenes, &mygo.MenuItem{Label: names[x], Type: mygo.MenuItemRadio, Checked: x == a.demo.Scene(), Click: click(func() { a.demo.Show(x); a.m.Reload() })})
-	}
-	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+	menus := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Role: mygo.RoleEditMenu},
 		{Label: t.MenuDuty, Submenu: []*mygo.MenuItem{
@@ -160,7 +174,17 @@ func (a *app) menu() {
 			page(t.Settings, "settings", "CmdOrCtrl+,"), mygo.Separator(),
 			{Label: t.Search, Accelerator: "CmdOrCtrl+K", Click: click(func() { a.open(); a.m.Find() })},
 		}},
-		{Label: t.MenuScenes, Submenu: scenes},
-		{Role: mygo.RoleWindowMenu},
-	}))
+	}
+	if a.demo != nil {
+		menus = append(menus, &mygo.MenuItem{Label: t.MenuScenes, Submenu: a.scenes(click)})
+	}
+	mygo.App.SetMenu(mygo.NewMenu(append(menus, &mygo.MenuItem{Role: mygo.RoleWindowMenu})))
+}
+
+func (a *app) scenes(click func(func()) func(*mygo.MenuItem, *mygo.Window)) (scenes []*mygo.MenuItem) {
+	names := map[demo.Scene]string{demo.Normal: "平常", demo.Paused: "已暂停", demo.Trial: "试写中", demo.Offline: "飞书掉线", demo.Failed: "连不上服务", demo.Loading: "读取中", demo.Empty: "刚装好"}
+	for _, x := range demo.Scenes {
+		scenes = append(scenes, &mygo.MenuItem{Label: names[x], Type: mygo.MenuItemRadio, Checked: x == a.demo.Scene(), Click: click(func() { a.demo.Show(x); a.m.Reload() })})
+	}
+	return scenes
 }

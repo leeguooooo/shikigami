@@ -17,8 +17,45 @@ const stillAsks = "发生产、删数据、花钱、给权限或密钥，仍然�
 
 var zh = Text{
 	AppName: "式神",
-	AllTab:  "全部", Covered: "已添加", NotCovered: "还没添加", SomeChats: "单独接管", Trusted: "已信任", TrustIt: "信任对方托的事",
-	Sessions2: "会话", SearchSessions: "搜索会话或对话", NoSessions: "没有会话", NoSessionsSub: "在终端里开着的会话会列在这里",
+	AllTab:  "全部", Covered: "已添加", NotCovered: "其他对话", SomeChats: "单独接管", Trusted: "已信任", TrustIt: "信任对方托的事",
+	Sessions2: "会话", SearchSessions: "搜标题、目录或聊过的内容", NoSessions: "没有会话", NoSessionsSub: "在这台 Mac 上用过的 Claude Code 和 Codex 会话会列在这里",
+	SessionsSub: "关掉的会话随时能从这里开回来，接着原来的对话。记录不会删。", ReadingSessions: "正在读这台 Mac 上的会话记录，先列出已经读到的", DirGone: "目录已经删掉，打不开",
+	GoTo: "跳过去", CloseSession: "关闭", Pin: "置顶", Unpin: "取消置顶", Pinned: "置顶",
+	ShowAll: "显示全部", ShowFewer: "收起", ShownAll: "现在列出的是全部会话，包括脚本跑的和几乎没内容的",
+	Older:         func(n int) string { return fmt.Sprintf("另外 %d 个", n) },
+	OlderProjects: func(n int) string { return fmt.Sprintf("一周没动过的项目 %d 个", n) },
+	HiddenSessions: func(n int) string {
+		return fmt.Sprintf("还有 %d 个没列出：脚本跑的，或者几乎没内容。搜得到", n)
+	},
+	MoreSessions: func(n int) string { return fmt.Sprintf("还有 %d 个更早的没列出，请用搜索找", n) },
+	In:           func(app string) string { return "在 " + app + " 里" },
+	Moved: func(dir string) string {
+		if dir == "" {
+			return "不知道它原来的目录，打不开"
+		}
+		return "打不开，原来的目录已经删掉了：" + dir
+	},
+	Elsewhere: func(app, tty string) string {
+		if app == "" {
+			app = "别的程序"
+		}
+		if tty != "" {
+			tty = "（" + tty + "）"
+		}
+		return "它开在" + app + "里" + tty + "，没有再开第二个"
+	},
+	CloseWhy: func(why, chat string) string {
+		if chat != "" {
+			chat = "它在跟进「" + chat + "」，关掉后那里没有会话跟进。"
+		}
+		switch why {
+		case "working":
+			return "它正在干活，关掉会中断手上的事。" + chat
+		case "unknown":
+			return "看不出它是不是正在干活。" + chat
+		}
+		return chat
+	},
 	Open: "打开", OpenAgain: "重新打开", Follows: named("跟进「%s」"),
 	Home: "总览", Chats: "对话", People: "人和标签", Settings: "设置",
 
@@ -30,16 +67,25 @@ var zh = Text{
 	TryingSub:       "只写草稿，不会发出去",
 	Checked:         func(ago string) string { return ago + "检查过新消息" },
 	FaultBody: map[desk.Fault]string{
-		desk.LarkOffline: "飞书的登录过期了，新消息暂时没有人回。",
+		desk.LarkOffline: "读不到飞书，多半是登录过期了。新消息暂时没有人回。",
 		desk.Stopped:     "值班服务没有在运行，新消息暂时没有人回。",
-		desk.TooOld:      "值班服务的版本比 App 旧，更新后才能在这里操作。",
 	},
-	FaultFix: map[desk.Fault]string{desk.LarkOffline: "重新登录飞书", desk.Stopped: "启动值班", desk.TooOld: "更新值班服务"},
+	FaultFix: map[desk.Fault]string{desk.LarkOffline: "重新登录飞书", desk.Stopped: "启动值班"},
 	PauseAll: "全部暂停", ResumeAll: "恢复值班",
 
-	Loading: "正在读取值班状态", FailedTitle: "连不上值班服务",
-	FailedBody: "可能是服务没有启动，或者正在更新。\n终端里的值班标签不受影响。",
-	Again:      "重试", Failed: "没有改动，请再试一次", Expired: "情况有变化，请重新确认", Working: "处理中",
+	Loading: "正在读取值班状态",
+	Failures: map[desk.Fault]Failure{
+		desk.Missing:  {"这台 Mac 还没装式神", "App 只是开关，值班由式神的命令行程序来做。\n照安装说明装好以后，回到这里点「再看一次」。", "再看一次"},
+		desk.NotSetUp: {"还没有开通值班", "登录飞书命令行以后，照说明开通一次。\n开通后会自动显示在这里，不用重开 App。", "再看一次"},
+		desk.TooOld:   {"式神的版本太旧", "这个 App 需要更新的版本。\n更新时，值班会自动换到新版本，接管的对话不变。", "更新式神"},
+		desk.AppOld:   {"App 的版本太旧", "式神已经更新，这个 App 还不认识它。\n请装新版 App。值班照常，不受影响。", "再看一次"},
+		desk.Silent:   {"连不上式神", "可能正在更新。App 会自己重试。\n终端里的值班标签不受影响。", "重试"},
+	},
+	HowTo:  "看安装说明",
+	Failed: "没有改动，请再试一次", Expired: "情况有变化，请重新确认",
+	Blocked: "Rex 不让切换。请在 Rex 设置 > General > Client Info 打开 Remote Control", Gone: "打不开，可能已经关了或不在了", Unsure: "判断不了它是不是已经开着，所以没有打开", Copied: "已复制，粘贴到终端里运行",
+	ReadOnly: "这个 App 是测试版，只能看，不能改", ReadOnlySub: "这是没有正式签名的测试版，只能看，不能改值班。要操作，请用终端里的值班标签。",
+	DemoOpen: "演示数据，没有内容可以打开", CopyCommand: "复制恢复命令",
 
 	ForYou: "等你决定", NothingWaits: "没有事等你决定", NothingWaitsSub: "会话要发版、删数据这类事，会先来这里问你",
 	WantsTo:     named("%s 想做一件事"),
@@ -47,12 +93,15 @@ var zh = Text{
 	Agree:       "同意", Refuse: "不同意", AgreeDots: "同意…",
 	Look: "需要你看一下",
 
-	CoverChat: "去选对话", SearchChats: "搜索人或群", NoMatch: "没有找到",
+	CoverChat: "去选对话", SearchChats: "搜索人或群", Searching: "正在找其他对话", NoMatch: "没有找到",
 
 	States: map[desk.State]string{desk.Stuck: "等你看", desk.Covered: "接管中", desk.Yours: "你在处理", desk.Held: "已暂停", desk.Off: "已关闭"},
 	Reasons: map[desk.Reason]string{
-		desk.ReasonUnread: "有图片或文件，读不了", desk.ReasonChecks: "草稿没通过检查",
+		desk.ReasonUnread: "有图片或文件，读不了", desk.ReasonChecks: "草稿没通过检查，没有发",
 		desk.ReasonUnsure: "不确定有没有发出去", desk.ReasonOffline: "会话关掉了",
+		desk.ReasonGap: "新消息太多，没读全", desk.ReasonRun: "草稿没写出来", desk.ReasonSender: "不确定是谁发的",
+		desk.ReasonLimit: "一小时已经回了 10 条", desk.ReasonLong: "消息太长", desk.ReasonFront: "微信窗口一直在最前面，没发出去",
+		desk.ReasonOpen: "没有回，对方可能还在等", desk.ReasonLook: "已经应了一声，要你去处理", desk.ReasonTag: "按标签要你先看，请你来回",
 	},
 
 	Sessions: map[desk.Session]string{desk.NoSession: "没有开会话", desk.Idle: "空闲", desk.Working: "正在忙", desk.Closed: "已关闭"},
@@ -85,7 +134,7 @@ var zh = Text{
 	TrialMode: "试写", TrialModeSub: "只写草稿，不发出去",
 	TrustSection: "信任", TrustAll: "信任所有同事", TrustAllSub: "飞书里本公司的同事，不含外部的人",
 	TrustedList: "单独信任", NobodyTrusted: "还没有。没信任的人要你答应什么，都会先问你",
-	LearnSection: "熟悉分工", KeepLearning: "从飞书聊天里学习", LearnOff: "没有在学习。记住的会保留",
+	LearnSection: "熟悉分工", KeepLearning: "从飞书聊天里学习", LearnOff: "没有在学习。记住的会保留", LearnSoon: "马上开始",
 	ForgetAll: "全部忘掉", ForgetSub: "删掉记住的分工，并停止学习", Forget: "忘掉…",
 	Learned: func(ago string) string { return ago + "学过一次，有新消息会接着学" },
 	Reading: func(done, total int) string { return fmt.Sprintf("正在读聊天 %d/%d", done, total) },
@@ -96,6 +145,8 @@ var zh = Text{
 
 	Cancel: "取消", Undo: "撤销",
 	Ask: map[desk.Verb]Question{
+		desk.Close: {Title: named("关闭「%s」？"), Body: body("对话记录会留着，随时能从这里开回来。"), Yes: "关闭"},
+		desk.Open:  {Title: named("用默认参数打开「%s」？"), Body: body("它原来启动时带的参数这里不认识，没法照原样打开。对话会接着原来的。"), Yes: "打开"},
 		desk.Agree: {Title: fixed("同意让它这样做？"), Body: body("只对这一次有效。做法变了，它会重新来问。"), Yes: "同意"},
 		desk.CoverAll: {Title: fixed("接管全部？"), Body: func(a desk.App) string {
 			if a == desk.WeChat {
@@ -112,10 +163,10 @@ var zh = Text{
 		desk.Cover:    {Title: named("接管「%s」？"), Body: body("新消息会用你的账号自动回复。你在聊天里一开口，就由你接手。"), Yes: "接管"},
 	},
 	Done: map[desk.Verb]func(string) string{
+		desk.Open: named("已打开「%s」"), desk.Close: named("已关闭「%s」，随时能开回来"),
 		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"),
 		desk.Cover: named("已接管「%s」"), desk.Hold: named("已暂停「%s」"), desk.TurnOff: named("已关闭「%s」"), desk.Leave: named("不再跟进「%s」"),
 		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),
-		desk.OpenSession: fixed("演示数据，没有会话可以打开"), desk.OpenChat: fixed("演示数据，没有聊天可以打开"),
 	},
 
 	OpenApp: "打开式神", Quit: "退出", Waiting: "等你决定", MenuDuty: "值班", MenuView: "显示", MenuScenes: "演示",

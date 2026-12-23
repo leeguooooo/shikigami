@@ -15,6 +15,7 @@ import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
 import { ask, asked } from "./oncall-ask.ts";
 import { know } from "./know.ts";
+import { app } from "./oncall-app.ts";
 import { showScreen } from "./oncall-screen.ts";
 import { bar, linksWork, openLink, removeLinks, serviceLabel, servicePlist, touchBar, watchBar } from "./oncall-bar.ts";
 import type { PartyActions } from "./oncall-absent.ts";
@@ -40,6 +41,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     else console.log(JSON.stringify(shown));
     return;
   }
+  if (args[0] === "app") return app(() => withWechat(new Desk(undefined, undefined, party)));
   const desk = withWechat(new Desk(undefined, undefined, party));
   const [op, ...rest] = args;
   if (op === "serve") {

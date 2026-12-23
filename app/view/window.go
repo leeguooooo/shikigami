@@ -3,6 +3,7 @@ package view
 import (
 	"fmt"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/command"
@@ -34,8 +35,15 @@ func (m *Model) Main() {
 				case loading:
 					m.skeleton()
 				case failed:
-					ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
-					nothing(icons.Unplug, m.T.FailedTitle, m.T.FailedBody, func() { button(m.T.Again, icons.RefreshCw, primary, m.Reload) })
+					// Going back to a session needs nobody to be on call.
+					ui.DynamicOn(func() bool { return m.fault.Get() == desk.NotSetUp && m.page.Get() == pageSessions }, func(only bool) {
+						if only {
+							m.sessions()
+							return
+						}
+						ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
+						ui.DynamicOn(m.fault.Get, m.failure)
+					})
 				default:
 					ui.DynamicOn(m.page.Get, func(page string) {
 						switch page {
@@ -58,6 +66,21 @@ func (m *Model) Main() {
 	m.asking()
 	m.palette()
 }
+
+// failure is the whole page while there is no service to show.
+func (m *Model) failure(why desk.Fault) {
+	w := m.T.Failures[why]
+	nothing(icons.Unplug, w.Title, w.Body, func() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			if why == desk.Missing || why == desk.NotSetUp || why == desk.AppOld {
+				button(m.T.HowTo, icons.ExternalLink, plain, func() { _ = mygo.Shell.OpenExternal(guide) })
+			}
+			button(w.Fix, icons.RefreshCw, primary, m.Reload)
+		})
+	})
+}
+
+const guide = "https://github.com/leeguooooo/shikigami#readme"
 
 func (m *Model) sidebar(vibrant ui.Reader[bool]) {
 	t := m.T
@@ -92,9 +115,9 @@ func (m *Model) status() {
 			ui.Text(func() string { return m.mood().title }).Style(strong, oneLine, s.Grow(1))
 			ui.DynamicOn(func() bool { return m.snap.Get().Paused }, func(paused bool) {
 				if paused {
-					iconButton(icons.Play, m.T.ResumeAll, m.Toggle)
+					iconButton(icons.Play, m.T.ResumeAll, m.Toggle).Disabled(m.locked)
 				} else {
-					iconButton(icons.Pause, m.T.PauseAll, m.Toggle)
+					iconButton(icons.Pause, m.T.PauseAll, m.Toggle).Disabled(m.locked)
 				}
 			})
 		})
@@ -191,8 +214,12 @@ func (m *Model) asking() {
 		title := w.Title(q.Action.Name)
 		panel.Label(title).Style(s.Width(440), s.Padding(24), s.Gap(8), s.Radius(14))
 		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.LineHeight(1.45))
-		ui.Text(w.Body(q.Action.App)).Style(normal, s.TextColor(s.Palette.TextMuted))
-		if q.Detail != "" {
+		about := w.Body(q.Action.App)
+		if q.Action.Do == desk.Close {
+			about = m.T.CloseWhy(q.Why, q.Detail) + about
+		}
+		ui.Text(about).Style(normal, s.TextColor(s.Palette.TextMuted))
+		if q.Detail != "" && q.Action.Do != desk.Close {
 			ui.ScrollView().Style(s.MaxHeight(260), s.Margin(8, 0, 0, 0), s.Padding(12, 14), s.Radius(10), s.Background(quiet)).Children(func() {
 				ui.Text(q.Detail).Style(normal).Selectable()
 			})
@@ -244,8 +271,8 @@ func (m *Model) palette() {
 		add("p5", t.Sessions2, "", func() { m.Go(pageSessions) }, key(ui.Key3))
 		add("p3", t.People, "", func() { m.Go(pagePeople) }, key(ui.Key4))
 		add("p4", t.Settings, "", func() { m.Go(pageSettings) }, key(ui.KeyComma))
-		for _, x := range x.Sessions {
-			add("session:"+x.ID, x.Name, t.Sessions2, func() { m.Do(desk.Action{Do: desk.OpenSession, ID: x.ID, Name: x.Name}) })
+		for _, x := range m.past.Get().Items {
+			add("session:"+x.ID, x.Name, x.Project, func() { m.Do(desk.Action{Do: desk.Open, ID: x.ID, Name: x.Name}) })
 		}
 		return out
 	}, nil)

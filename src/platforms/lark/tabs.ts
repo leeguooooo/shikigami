@@ -10,10 +10,10 @@ import { addressOf, reopen, reopenDeps, sessionOf, startOf, transcript, type Pla
 const EVERY_MS = 60_000;
 /** Checks in a row before a tab turns red, so one slow answer does not. */
 const MISSES = 3;
-const MARK = /^(?:🟢|🟡|🔴|⚪)\uFE0F?\s*/u;
+export const MARK = /^(?:🟢|🟡|🔴|⚪)\uFE0F?\s*/u;
 /** The name Rex gives a tab nobody named. */
-const UNNAMED = /^Window [0-9a-f]{6,12}$/;
-const REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
+export const UNNAMED = /^Window [0-9a-f]{6,12}$/;
+export const REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
 
 export type Tab = {
   block?: string; misses: number;

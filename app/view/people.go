@@ -90,9 +90,12 @@ func (m *Model) person(c desk.Contact) {
 			ui.Show(func() bool { return now().Trusted }, func() { pill(t.Trusted, toneGood) })
 		})
 		ui.For(func() []desk.Tag { return now().Tags }, func(x desk.Tag) string { return x.ID }, m.chip)
-		button(t.Tags, icons.Tag, bare, nil).Label(t.Tags + " " + c.Name).Menu(func(menu *ui.Menu) {
+		button(t.Tags, icons.Tag, bare, nil).Disabled(m.locked).Label(t.Tags + " " + c.Name).Menu(func(menu *ui.Menu) {
 			x := ui.Untrack(now)
 			for _, tag := range m.tags() {
+				if c.App != desk.Lark {
+					break // tags are for people in Lark
+				}
 				has := find(x.Tags, func(y desk.Tag) bool { return y.Text == tag })
 				if has.Sure {
 					menu.Item(tag).Checked(true).OnClick(do(desk.Wrong, has.ID, ""))
@@ -102,7 +105,9 @@ func (m *Model) person(c desk.Contact) {
 					menu.Item(tag).Checked(false).OnClick(do(desk.AddTag, c.ID, tag))
 				}
 			}
-			menu.Separator()
+			if c.App == desk.Lark {
+				menu.Separator()
+			}
 			if x.Trusted {
 				menu.Item(t.TrustPerson).Checked(true).OnClick(do(desk.Distrust, c.ID, ""))
 			} else {
@@ -135,7 +140,7 @@ func (m *Model) rules() {
 						ui.Text(func() string { return t.RuleCount(now().People) }).Style(small, digits, s.Grow(1))
 						v := ui.NewSignal(string(ui.Untrack(now).Rule))
 						ui.Watch(func() string { return string(now().Rule) }, func(r, _ string) { v.Set(r) })
-						ui.SelectNamed(v, ruleOrder, func(r string) string { return t.Rules[desk.Rule(r)] }).Label(tag).Style(s.Width(176)).
+						ui.SelectNamed(v, ruleOrder, func(r string) string { return t.Rules[desk.Rule(r)] }).Label(tag).Disabled(m.locked).Style(s.Width(176)).
 							OnChange(func() { m.Do(desk.Action{Do: desk.SetRule, Tag: tag, Rule: desk.Rule(v.Peek())}) })
 					})
 					line()

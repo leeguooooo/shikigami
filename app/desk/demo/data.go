@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"os"
 	"time"
 
 	"github.com/leeguooooo/shikigami/app/desk"
@@ -65,14 +66,6 @@ func snapshot(scene Scene, now time.Time) desk.Snapshot {
 		{Tag: "供应商", People: 1, Rule: desk.RuleAsks},
 		{Tag: "朋友", People: 1, Rule: desk.RuleOff},
 	}
-	s.Sessions = []desk.Thread{
-		{ID: "s1", Name: "对账脚本", State: desk.Working, Chat: "对账联调", Last: ago(4)},
-		{ID: "s2", Name: "星图发布", State: desk.Working, Chat: "星图上线群", Last: ago(6)},
-		{ID: "s3", Name: "导出接口分页", State: desk.Idle, Last: ago(38)},
-		{ID: "s4", Name: "登录页改造", State: desk.Closed, Chat: "登录改造", Last: ago(54)},
-		{ID: "s5", Name: "埋点方案", State: desk.Idle, Last: ago(60 * 3)},
-		{ID: "s6", Name: "周报草稿", State: desk.Idle, Last: ago(60 * 20)},
-	}
 	s.Learning = desk.Learning{On: true, Last: ago(140), Known: 7}
 	switch scene {
 	case Paused:
@@ -83,4 +76,39 @@ func snapshot(scene Scene, now time.Time) desk.Snapshot {
 		s.Fault, s.Checked, s.Healthy = desk.LarkOffline, ago(48), 0.91
 	}
 	return s
+}
+
+// scripts are the sessions that nobody typed in.
+var scripts = map[string]bool{"s11": true, "s12": true, "s13": true}
+
+func threads(scene Scene, now time.Time) []desk.Thread {
+	if scene == Empty {
+		return nil
+	}
+	home, _ := os.UserHomeDir()
+	t := func(id, name, project, dir string, minutes int) desk.Thread {
+		return desk.Thread{ID: id, Name: name, Agent: "claude", Project: project, Dir: home + "/code/" + dir, State: desk.Closed, Last: now.Add(-time.Duration(minutes) * time.Minute), Command: "claude --resume " + id}
+	}
+	open := func(x desk.Thread, state desk.Session, in, chat string) desk.Thread {
+		x.State, x.In, x.Chat = state, in, chat
+		return x
+	}
+	const day = 24 * 60
+	out := []desk.Thread{
+		open(t("s1", "对账脚本", "ledger", "ledger", 4), desk.Working, "Rex", "对账联调"),
+		open(t("s2", "星图发布", "starmap", "starmap", 6), desk.Working, "Rex", "星图上线群"),
+		open(t("s3", "导出接口分页", "ledger", "ledger", 38), desk.Idle, "Rex", ""),
+		t("s4", "登录页改造", "starmap", "starmap-login", 54),
+		open(t("s5", "埋点方案", "starmap", "starmap", 60*3), desk.Idle, "iTerm", ""),
+		t("s6", "周报草稿", "notes", "notes", 60*20),
+		t("s7", "图片压缩选型", "starmap", "starmap", 2*day),
+		t("s8", "修复时区错误", "ledger", "ledger", 3*day),
+		t("s9", "旧版迁移", "ledger", "ledger-old", 24*day),
+		t("s10", "搬家清单", "home", "home", 40*day),
+		t("s11", "每日巡检", "ledger", "ledger", 60*5),
+		t("s12", "每日巡检", "ledger", "ledger", 29*60),
+		t("s13", "生成更新日志", "starmap", "starmap", 4*day),
+	}
+	out[3].Chat, out[5].Pinned, out[6].Agent, out[8].Missing = "登录改造", true, "codex", true
+	return out
 }
