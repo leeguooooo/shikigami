@@ -80,7 +80,7 @@ only **one** event connection across all machines, and the app shared by a team 
 connected somewhere else (lark-cli then refuses with "another event bus is already connected").
 Creating a separate app per user is the alternative we chose not to require. So `shikigami lark` reads
 messages with `lark-cli im` like a person scrolling the chat: no app, no subscription, no public URL.
-The price is latency: a reply usually arrives within 10 seconds. A round starts every 5 seconds, or every 10 after ten quiet minutes (`--interval` sets a fixed time), and
+The price is latency: a reply usually arrives within 10 seconds. A round starts every 5 seconds, sooner for three minutes after a message came in, and every 10 seconds after ten quiet minutes (`--interval` sets a fixed time). It
 reads up to six chats at a time. When Lark says the calls come too often, the next round waits a minute.
 
 ## How it works

@@ -39,7 +39,13 @@ async function main() {
   }
   const command = platformCommand(cmd);
   if (command) {
-    const { spec, run } = await command();
+    const { spec, run, help } = await command();
+    // Only before `--`: what follows is message text or another CLI's flags.
+    const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+    if (own.includes("--help") || own.includes("-h")) {
+      console.log(help(own.filter((a) => !a.startsWith("-")), detectLang()));
+      return;
+    }
     const options: Record<string, { type: "boolean" | "string" }> = {};
     for (const k of spec.value) options[k] = { type: "string" };
     for (const k of spec.bool) options[k] = { type: "boolean" };

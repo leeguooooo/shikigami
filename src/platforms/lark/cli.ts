@@ -104,6 +104,10 @@ function larkWake(lang: Lang): WakeCli {
   };
 }
 
+export function larkHelp(words: string[], lang: Lang): string {
+  return words[0] === "party" ? partyMessages(lang).partyHelp : larkMessages(lang).usage;
+}
+
 export async function cmdLark(parsed: Parsed, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const L = larkMessages(lang);
   const W = wakeCommands(larkWake(lang));

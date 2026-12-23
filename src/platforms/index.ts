@@ -56,28 +56,30 @@ export function chatPlatformIds(): string[] {
 export interface PlatformCommand {
   spec: { value: readonly string[]; bool: readonly string[] };
   run(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang): Promise<void>;
+  /** What `--help` prints; `words` are the subcommands before it. */
+  help(words: string[], lang: Lang): string;
 }
 
 const commands: Record<string, () => Promise<PlatformCommand>> = {
   lark: async () => {
     const m = await import("./lark/cli.ts");
-    return { spec: m.LARK_SPEC, run: m.cmdLark };
+    return { spec: m.LARK_SPEC, run: m.cmdLark, help: m.larkHelp };
   },
   dingtalk: async () => {
     const m = await import("./dingtalk/cli.ts");
-    return { spec: m.DINGTALK_SPEC, run: m.cmdDingtalk };
+    return { spec: m.DINGTALK_SPEC, run: m.cmdDingtalk, help: (_, lang) => m.dingtalkWake(lang).L.usage };
   },
   wechat: async () => {
     const m = await import("./wechat/cli.ts");
-    return { spec: m.WECHAT_SPEC, run: m.cmdWechat };
+    return { spec: m.WECHAT_SPEC, run: m.cmdWechat, help: (_, lang) => m.wechatWake(lang).L.usage };
   },
   slack: async () => {
     const m = await import("./slack/cli.ts");
-    return { spec: m.SLACK_SPEC, run: m.cmdSlack };
+    return { spec: m.SLACK_SPEC, run: m.cmdSlack, help: (_, lang) => m.slackWake(lang).L.usage };
   },
   telegram: async () => {
     const m = await import("./telegram/cli.ts");
-    return { spec: m.TELEGRAM_SPEC, run: m.cmdTelegram };
+    return { spec: m.TELEGRAM_SPEC, run: m.cmdTelegram, help: (_, lang) => m.telegramWake(lang).L.usage };
   },
 };
 
