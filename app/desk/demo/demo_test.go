@@ -3,6 +3,7 @@ package demo
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,6 +40,16 @@ func TestAsksFirst(t *testing.T) {
 		if err := d.Confirm(ctx, q.ID); !errors.Is(err, ErrExpired) {
 			t.Errorf("%s: a yes counted twice: %v", a.Do, err)
 		}
+	}
+}
+
+// The sessions are in the new language though nothing else was read since.
+func TestSpeak(t *testing.T) {
+	d, _ := service(t)
+	d.Speak("es")
+	h, err := d.Sessions(context.Background(), "", true)
+	if err != nil || !slices.ContainsFunc(h.Items, func(x desk.Thread) bool { return x.Name == cast["es"]["s1"] }) {
+		t.Fatal(h.Items, err)
 	}
 }
 

@@ -123,6 +123,14 @@ func (d *Service) wait(ctx context.Context) error {
 	}
 }
 
+// fill makes up what there is, for whoever reads first after a change.
+func (d *Service) fill() {
+	if d.s.Version == "" {
+		d.s = snapshot(d.scene, d.Now(), d.lang)
+		d.past = threads(d.scene, d.Now(), cast[d.lang])
+	}
+}
+
 func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	if d.Scene() == Loading {
 		<-ctx.Done()
@@ -136,10 +144,7 @@ func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	if d.scene == Failed {
 		return desk.Snapshot{}, ErrDown
 	}
-	if d.s.Version == "" {
-		d.s = snapshot(d.scene, d.Now(), d.lang)
-		d.past = threads(d.scene, d.Now(), cast[d.lang])
-	}
+	d.fill()
 	c := d.s
 	c.Asks, c.Chats, c.Rules = slices.Clone(c.Asks), slices.Clone(c.Chats), slices.Clone(c.Rules)
 	c.Contacts = slices.Clone(c.Contacts)
@@ -465,6 +470,7 @@ func (d *Service) Sessions(ctx context.Context, query string, all bool) (desk.Hi
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.fill()
 	var h desk.History
 	for _, x := range d.past {
 		switch {
