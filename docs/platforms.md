@@ -4,17 +4,17 @@
 
 Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
 
-| | Lark | DingTalk | WeChat | Slack | Telegram |
-| --- | --- | --- | --- | --- | --- |
-| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account |
-| Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no |
-| Group questions (`groups`) | yes | yes | no | no | no |
-| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
-| Thread replies | yes | yes | no | yes | no |
-| Agent party | yes | no | no | no | no |
-| [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no |
-| Images to task attachments | yes | no | no | no | no |
-| Checked on a real account | yes | no | send, and a chat-wide wake | no | no |
+| | Lark | DingTalk | WeChat | Slack | Telegram | Mail |
+| --- | --- | --- | --- | --- | --- | --- |
+| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account | [mail-use](https://github.com/leeguooooo/mail-use) |
+| Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no | no |
+| Group questions (`groups`) | yes | yes | no | no | no | no |
+| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` |
+| Thread replies | yes | yes | no | yes | no | yes |
+| Agent party | yes | no | no | no | no | no |
+| [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no | no |
+| Images to task attachments | yes | no | no | no | no | no |
+| Checked on a real account | yes | no | send, and a chat-wide wake | no | no | reading only |
 
 ## Message wake
 
@@ -25,6 +25,7 @@ shikigami dingtalk send -- --group cidXXXX --text "Can you check the build?" --y
 shikigami wechat send -- --recipient "Alice" --text "Can you check the build?"
 shikigami slack send -- --channel C0123ABCD --text "Can you check the build?"
 shikigami telegram send -- --chat @alice --text "Can you check the build?"
+shikigami mail send -- --to alice@example.com --subject "Build" --body "Can you check the build?" --confirm
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -82,6 +83,31 @@ Telegram is wake only, and it runs as your own account over MTProto (the protoco
 - A send that gets no answer from Telegram may still have gone out: it is reported as unknown and never sent again.
 
 This adapter follows the GramJS and Telegram API documentation. The maintainers have not run it against a real account; verifying and improving it is left to Telegram users. Pull requests are welcome: say which steps you ran on a real account (see [Contributing](../CONTRIBUTING.md)).
+
+## Mail
+
+Mail is wake only. The adapter drives [mail-use](https://github.com/leeguooooo/mail-use) 4.0 or later and holds no IMAP code or password of its own. Set up the accounts there (`mail-use account add`) and check them with `mail-use account test-connection`. `OCS_MAIL_CLI` points to another mail-use.
+
+```sh
+shikigami mail send -- --to alice@example.com --subject "Quote" --body-file - --confirm < mail.txt
+shikigami mail reply -- 'work:INBOX:1234' --body "Thanks, that works." --confirm
+shikigami mail watch 'work:INBOX:1234'                                  # answers to a mail already there
+shikigami mail watch --from @example.com --subject invoice --for 7d     # new mail that fits
+shikigami mail list
+shikigami mail unwatch <id>
+```
+
+- **Sends ask for `--confirm`.** Without it mail-use only prints a preview. Shikigami passes your flags through and never adds `--confirm` itself: add it once the user has agreed to that mail.
+- **Nothing in the mailbox is changed.** The adapter lists, opens, searches and sends. It refuses every other mail-use command, so no mail is marked, moved or deleted.
+- A chat is a mailbox: the account id from `mail-use account list`. With several accounts, name one with `--account-id` after `--` for `send`, or `--account` for `watch`. `reply` and `watch` take a gid, `<account>:<folder>:<uid>`, as mail-use prints it. `list` shows the id that `unwatch` takes.
+- An answer is found by `In-Reply-To` and `References`, also further down the thread. mail-use does not print the Message-ID of what it sent, so Shikigami reads it from the copy in the Sent folder. If the server keeps no copy, it watches for new mail with the same subject from the recipient instead, and says so.
+- `--from` takes a whole address, `@domain`, or part of a name. `--subject` takes part of the subject. Both must fit when both are given. A sender's address can be forged, so a match proves nothing about who wrote.
+- One mail wakes one session: the watch on its thread, else the newest watch that fits.
+- Only the INBOX is read, once a minute. Mail that a server rule files elsewhere, or that lands in spam, wakes nobody. Mail from your own accounts wakes nobody either.
+- The wake quotes up to 2,000 characters of text as data. Links are removed and attachments are only named, never downloaded.
+- A send without a clear outcome is reported as unknown and never sent again.
+
+The maintainers checked listing, opening and finding the Sent folder on real Gmail, QQ and 163 accounts. Sending has only run against a test double.
 
 ## Adding a platform
 

@@ -4,16 +4,16 @@
 
 式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。Slack 和 Telegram 没有这样的工具：Slack 用你自己的用户 token 直接调 Web API，Telegram 通过 [GramJS](https://github.com/gram-js/gramjs) 用你的账号走 MTProto。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
 
-| | 飞书 | 钉钉 | 微信 | Slack | Telegram |
-| --- | --- | --- | --- | --- | --- |
-| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 |
-| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 |
-| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 |
-| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` |
-| 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 |
-| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 |
+| | 飞书 | 钉钉 | 微信 | Slack | Telegram | 邮件 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 | [mail-use](https://github.com/leeguooooo/mail-use) |
+| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` |
+| 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 支持 |
+| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 | 只验证了读取 |
 
 ## 回复唤醒
 
@@ -24,6 +24,7 @@ shikigami dingtalk send -- --group cidXXXX --text "帮忙看下构建？" --yes
 shikigami wechat send -- --recipient "Alice" --text "帮忙看下构建？"
 shikigami slack send -- --channel C0123ABCD --text "帮忙看下构建？"
 shikigami telegram send -- --chat @alice --text "帮忙看下构建？"
+shikigami mail send -- --to alice@example.com --subject "构建" --body "帮忙看下构建？" --confirm
 shikigami dingtalk list
 shikigami dingtalk status
 ```
@@ -81,6 +82,31 @@ Telegram 只做回复唤醒，用你本人的账号，通过 [GramJS](https://gi
 - 发送时没收到 Telegram 的应答，消息可能已经发出：报告为结果未知，不会重发。
 
 适配层按 GramJS 和 Telegram API 文档编写。维护者没有在真实账号上跑过，留给使用 Telegram 的人验证和改进。欢迎直接提 PR，在 PR 里写明哪些步骤在真实账号上跑过，参考[参与开发](../CONTRIBUTING.zh-CN.md)。
+
+## 邮件
+
+邮件只做回复唤醒。适配层调用 [mail-use](https://github.com/leeguooooo/mail-use) 4.0 或更新版本，自己不写 IMAP，也不存密码。账号在 mail-use 里配（`mail-use account add`），用 `mail-use account test-connection` 检查。`OCS_MAIL_CLI` 可以指定另一个 mail-use。
+
+```sh
+shikigami mail send -- --to alice@example.com --subject "报价" --body-file - --confirm < mail.txt
+shikigami mail reply -- 'work:INBOX:1234' --body "可以，谢谢。" --confirm
+shikigami mail watch 'work:INBOX:1234'                               # 盯一封已有邮件的回复
+shikigami mail watch --from @example.com --subject 发票 --for 7d      # 盯符合条件的新邮件
+shikigami mail list
+shikigami mail unwatch <id>
+```
+
+- **发送要带 `--confirm`。** 不带时 mail-use 只打印预览。式神原样转发你的参数，不会自己加 `--confirm`，用户同意这封邮件后才加。
+- **不改动邮箱。** 适配层只列出、打开、搜索和发送，其他 mail-use 命令一律拒绝，不会标记、移动或删除邮件。
+- 会话就是一个邮箱，用 `mail-use account list` 里的账号 ID 表示。有多个账号时要指明：`send` 在 `--` 后面加 `--account-id`，`watch` 用 `--account`。`reply` 和 `watch` 收 mail-use 打印的 gid，格式是 `<账号>:<文件夹>:<uid>`。`unwatch` 收 `list` 里显示的 ID。
+- 按 `In-Reply-To` 和 `References` 认回复，隔了几层也能认出来。mail-use 发完不打印 Message-ID，式神到已发送文件夹里读那份副本。服务器不留副本时，改为盯收件人发来的同主题新邮件，并会说明。
+- `--from` 可以写完整地址、`@域名` 或名字的一部分，`--subject` 写主题的一部分。两个都写时要同时符合。发件地址可以伪造，符合条件不能证明是谁写的。
+- 一封邮件只唤醒一个会话：先找盯着这个线程的，没有就找最近登记的、条件符合的那个。
+- 每分钟读一次，只读收件箱。被服务器规则归到别处的邮件和垃圾邮件不会唤醒，你自己各账号发来的也不会。
+- 唤醒时最多引用 2000 字正文，按数据处理。链接会去掉，附件只列文件名，不下载。
+- 发送结果不明确时报告为未知，不会重发。
+
+维护者在真实的 Gmail、QQ 和 163 账号上验证过列出邮件、打开邮件和识别已发送文件夹。发送只用假的命令行工具测过。
 
 ## 接入新平台
 

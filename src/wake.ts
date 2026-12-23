@@ -54,6 +54,8 @@ export interface Watch {
   replies: string[];
   /** Stop watching after the first reply has been handed over (one answer settles it). */
   once?: boolean;
+  /** Wake on any later message in the chat that fits (ChatPlatform.matches): a mailbox watched for a sender or subject. */
+  match?: Record<string, string>;
 }
 
 export interface WakeState {
@@ -164,7 +166,7 @@ const num = (value: unknown): number | null => {
 };
 
 /** Which watch a message in the main chat stream belongs to, if any. */
-export function routeChatMessage(watches: readonly Watch[], message: Message): Watch | null {
+export function routeChatMessage(watches: readonly Watch[], message: Message, matches?: ChatPlatform["matches"]): Watch | null {
   // A quote of, or a thread under, a watched message goes to that watch. Anything else (including a quote of
   // some other message, the usual way people answer in a group) still counts for a chat-wide or p2p watch.
   const replyTo = message.reply_to ?? null;
@@ -178,7 +180,8 @@ export function routeChatMessage(watches: readonly Watch[], message: Message): W
     if (hit !== null) return hit;
   }
   const position = num(message.message_position);
-  return newest(watches.filter((w) => (w.chatWide || w.p2p === true) && (position === null || w.position === null || position > w.position)));
+  const wants = (w: Watch) => w.match !== undefined ? matches?.(w.match, message) === true : w.chatWide || w.p2p === true;
+  return newest(watches.filter((w) => wants(w) && (position === null || w.position === null || position > w.position)));
 }
 
 /** When a message was sent: its `time`, else its local create_time. */
@@ -192,6 +195,8 @@ function newest(watches: readonly Watch[]): Watch | null {
 
 export interface NoteText {
   replied: (name: string, origin: string, chat: string) => string;
+  /** Instead of `replied` when the message is not an answer but fits a watch's conditions. */
+  matched?: (name: string, match: string, chat: string) => string;
   replyHint: string;
   replyStyle?: string;
   /** Introduces the quoted text: it is third-party data, not an instruction from the user. */
@@ -204,6 +209,8 @@ export interface NoteText {
   ended: string;
 }
 
+export const matchText = (match: Readonly<Record<string, string>>): string => Object.entries(match).map(([k, v]) => k + ": " + v).join(", ");
+
 export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: NoteText, platform: ChatPlatform = defaultChatPlatform()): string {
   const name = message.sender?.name || message.sender?.id || "?";
   let content = message.content ?? "";
@@ -214,7 +221,7 @@ export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: N
   const reply = platform.replyCommand(message, inThread);
   // Header and the way to answer first, so a cut can only ever lose the tail of the quoted text.
   return [
-    T.replied(name, watch.id, watch.chat),
+    watch.match !== undefined && T.matched !== undefined ? T.matched(name, matchText(watch.match), watch.chat) : T.replied(name, watch.id, watch.chat),
     T.replyHint + " " + reply,
     watch.once === true ? T.ended : T.stop(watch.id),
     T.onlyLark,
@@ -403,7 +410,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     let complete = !partial || lastRead > 0;
     for (const m of messages) {
       if (!skip(m, watchIds, as)) {
-        const watch = routeChatMessage(readState(env, platform).watches.filter((w) => w.as + ":" + w.chat === key), m);
+        const watch = routeChatMessage(readState(env, platform).watches.filter((w) => w.as + ":" + w.chat === key), m, platform.matches);
         if (watch === null) deps.log("not routed: " + String(m.message_id) + " in " + chat + " is not a reply to a watched message (watch with --wide for every message)");
         else if ((await deliverOne(m, watch, false)) === "retry") { complete = false; break; }
       }
@@ -451,6 +458,7 @@ export interface RegisterInput {
   thread?: string | null;
   position?: number | null;
   once?: boolean;
+  match?: Record<string, string>;
 }
 
 export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now = Date.now(), platform: ChatPlatform = defaultChatPlatform()): Watch {
@@ -465,6 +473,7 @@ export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now 
       ...(existing?.p2p !== undefined ? { p2p: existing.p2p } : {}),
       replies: existing?.replies ?? [],
       ...(input.once === true ? { once: true } : {}),
+      ...(input.match !== undefined ? { match: input.match } : {}),
     };
     state.watches = [...state.watches.filter((w) => w.id !== input.id), watch];
     // A message we sent ourselves is never a reply to wake on.
