@@ -1,0 +1,137 @@
+package words
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/leeguooooo/shikigami/app/desk"
+)
+
+func fixed(s string) func(string) string  { return func(string) string { return s } }
+func body(s string) func(desk.App) string { return func(desk.App) string { return s } }
+func named(format string) func(string) string {
+	return func(n string) string { return fmt.Sprintf(format, n) }
+}
+
+const stillAsks = "发生产、删数据、花钱、给权限或密钥，仍然先问你。"
+
+var zh = Text{
+	AppName: "式神",
+	AllTab:  "全部", Covered: "已添加", NotCovered: "还没添加", SomeChats: "单独接管", Trusted: "已信任", TrustIt: "信任对方托的事",
+	Sessions2: "会话", SearchSessions: "搜索会话或对话", NoSessions: "没有会话", NoSessionsSub: "在终端里开着的会话会列在这里",
+	Open: "打开", OpenAgain: "重新打开", Follows: named("跟进「%s」"),
+	Home: "总览", Chats: "对话", People: "人和标签", Settings: "设置",
+
+	OnDuty: "正在值班", PausedAll: "已全部暂停", Standby: "待命中", FaultTitle: "值班中断了", Trying: "试写中",
+	LookingAfter:    func(n int) string { return fmt.Sprintf("正在接管 %d 个对话", n) },
+	LookingAfterAll: "正在接管整个飞书",
+	PausedSub:       "新消息不会自动回复，恢复后接着管原来的对话",
+	StandbySub:      "还没有接管对话",
+	TryingSub:       "只写草稿，不会发出去",
+	Checked:         func(ago string) string { return ago + "检查过新消息" },
+	FaultBody: map[desk.Fault]string{
+		desk.LarkOffline: "飞书的登录过期了，新消息暂时没有人回。",
+		desk.Stopped:     "值班服务没有在运行，新消息暂时没有人回。",
+		desk.TooOld:      "值班服务的版本比 App 旧，更新后才能在这里操作。",
+	},
+	FaultFix: map[desk.Fault]string{desk.LarkOffline: "重新登录飞书", desk.Stopped: "启动值班", desk.TooOld: "更新值班服务"},
+	PauseAll: "全部暂停", ResumeAll: "恢复值班",
+
+	Loading: "正在读取值班状态", FailedTitle: "连不上值班服务",
+	FailedBody: "可能是服务没有启动，或者正在更新。\n终端里的值班标签不受影响。",
+	Again:      "重试", Failed: "没有改动，请再试一次", Expired: "情况有变化，请重新确认", Working: "处理中",
+
+	ForYou: "等你决定", NothingWaits: "没有事等你决定", NothingWaitsSub: "会话要发版、删数据这类事，会先来这里问你",
+	WantsTo:     named("%s 想做一件事"),
+	WantsToSend: func(who, chat string) string { return fmt.Sprintf("%s 想在「%s」发消息", who, chat) },
+	Agree:       "同意", Refuse: "不同意", AgreeDots: "同意…",
+	Look: "需要你看一下",
+
+	CoverChat: "去选对话", SearchChats: "搜索人或群", NoMatch: "没有找到",
+
+	States: map[desk.State]string{desk.Stuck: "等你看", desk.Covered: "接管中", desk.Yours: "你在处理", desk.Held: "已暂停", desk.Off: "已关闭"},
+	Reasons: map[desk.Reason]string{
+		desk.ReasonUnread: "有图片或文件，读不了", desk.ReasonChecks: "草稿没通过检查",
+		desk.ReasonUnsure: "不确定有没有发出去", desk.ReasonOffline: "会话关掉了",
+	},
+
+	Sessions: map[desk.Session]string{desk.NoSession: "没有开会话", desk.Idle: "空闲", desk.Working: "正在忙", desk.Closed: "已关闭"},
+
+	Apps:        map[desk.App]string{desk.Lark: "飞书", desk.WeChat: "微信"},
+	Scopes:      map[desk.Scope]string{desk.Person: "私聊", desk.Group: "群"},
+	OpenSession: "打开会话", Reopen: "重新打开会话",
+	OpenChat: map[desk.App]string{desk.Lark: "打开飞书", desk.WeChat: "打开微信"},
+	Pause:    "暂停", Resume: "恢复", TurnOff: "关闭接管", Leave: "不再跟进…", Cover: "接管",
+
+	Review:      "先给我看",
+	TrustPerson: "信任这个人",
+
+	More: "更多",
+
+	PersonTab: "人", GroupTab: "群",
+
+	PeopleTab: "人", RulesTab: "标签规则", SearchPeople: "搜索人或标签", Me: "你",
+	Tags: "标签", OwnTag: "新标签，回车添加", Guess: "AI 猜的",
+	Right: "对", Wrong: "不对", Remove: "删掉",
+
+	RulesSub:   "决定会话给这些人发消息前，要不要先给你看",
+	RulesNote:  "一个人有几个标签时，按最严的那条算。AI 猜的标签也算在内。",
+	Rules:      map[desk.Rule]string{desk.RuleOff: "正常发", desk.RuleAsks: "要东西时先给我看", desk.RuleAll: "每条都先给我看"},
+	RuleCount:  func(n int) string { return fmt.Sprintf("%d 人", n) },
+	PresetTags: []string{"老板", "同事", "下属", "客户", "供应商", "朋友"},
+
+	Scope: "接管范围", AllLark: "接管整个飞书", AllLarkSub: "所有私聊和群的新消息都自动回复",
+	AllWeChat: "接管微信私聊", AllWeChatSub: "只回你说过话的人，公众号和陌生人不回，群要单独接管",
+	TrialMode: "试写", TrialModeSub: "只写草稿，不发出去",
+	TrustSection: "信任", TrustAll: "信任所有同事", TrustAllSub: "飞书里本公司的同事，不含外部的人",
+	TrustedList: "单独信任", NobodyTrusted: "还没有。没信任的人要你答应什么，都会先问你",
+	LearnSection: "熟悉分工", KeepLearning: "从飞书聊天里学习", LearnOff: "没有在学习。记住的会保留",
+	ForgetAll: "全部忘掉", ForgetSub: "删掉记住的分工，并停止学习", Forget: "忘掉…",
+	Learned: func(ago string) string { return ago + "学过一次，有新消息会接着学" },
+	Reading: func(done, total int) string { return fmt.Sprintf("正在读聊天 %d/%d", done, total) },
+	Look2:   "通用", Appearance: "外观", Appearances: [3]string{"跟随系统", "浅色", "深色"},
+	Language: "语言", LanguageSub: "English、日本語、Español 还没翻译",
+	About: "关于", Version: "值班服务版本", Running: "运行时间", Health: "过去 24 小时正常", Demo: "演示数据，不会连接飞书或微信",
+	Since: func(t time.Time) string { return t.Format("1 月 2 日 15:04") + " 启动" },
+
+	Cancel: "取消", Undo: "撤销",
+	Ask: map[desk.Verb]Question{
+		desk.Agree: {Title: fixed("同意让它这样做？"), Body: body("只对这一次有效。做法变了，它会重新来问。"), Yes: "同意"},
+		desk.CoverAll: {Title: fixed("接管全部？"), Body: func(a desk.App) string {
+			if a == desk.WeChat {
+				return "会用你的微信账号自动回复私聊。只回你说过话的人，群要单独接管。"
+			}
+			return "从现在起，飞书里所有私聊和群的新消息都会用你的账号自动回复。"
+		}, Yes: "接管"},
+		desk.GoLive:   {Title: fixed("开始正式代答？"), Body: body("从现在起，新消息会用你的账号自动回复。"), Yes: "正式代答"},
+		desk.Leave:    {Title: named("不再跟进「%s」？"), Body: body("你仍在群里，会话也不会关。"), Yes: "不再跟进", Danger: true},
+		desk.Trust:    {Title: named("信任「%s」？"), Body: body("对方托的事，AI 可以直接替你答应、直接做。" + stillAsks), Yes: "信任"},
+		desk.TrustAll: {Title: fixed("信任所有同事？"), Body: body("飞书里本公司的同事托的事，AI 可以直接替你答应、直接做，外部的人除外。" + stillAsks), Yes: "信任所有同事"},
+		desk.Learn:    {Title: fixed("从飞书聊天里学习？"), Body: body("会读你最近 30 天说过话的聊天，最多 40 个。内容交给写草稿的模型处理，结果只存在这台 Mac。"), Yes: "开始学习"},
+		desk.Forget:   {Title: fixed("忘掉所有分工？"), Body: body("记住的内容会删掉，学习也会停。这一步不能撤销。"), Yes: "全部忘掉", Danger: true},
+		desk.Cover:    {Title: named("接管「%s」？"), Body: body("新消息会用你的账号自动回复。你在聊天里一开口，就由你接手。"), Yes: "接管"},
+	},
+	Done: map[desk.Verb]func(string) string{
+		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"),
+		desk.Cover: named("已接管「%s」"), desk.Hold: named("已暂停「%s」"), desk.TurnOff: named("已关闭「%s」"), desk.Leave: named("不再跟进「%s」"),
+		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),
+		desk.OpenSession: fixed("演示数据，没有会话可以打开"), desk.OpenChat: fixed("演示数据，没有聊天可以打开"),
+	},
+
+	OpenApp: "打开式神", Quit: "退出", Waiting: "等你决定", MenuDuty: "值班", MenuView: "显示", MenuScenes: "演示",
+	Search: "搜索或跳转…",
+
+	Ago: func(d time.Duration) string {
+		switch {
+		case d < 10*time.Second:
+			return "刚刚"
+		case d < time.Minute:
+			return fmt.Sprintf("%d 秒前", int(d.Seconds()))
+		case d < time.Hour:
+			return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
+		case d < 24*time.Hour:
+			return fmt.Sprintf("%d 小时前", int(d.Hours()))
+		}
+		return fmt.Sprintf("%d 天前", int(d.Hours()/24))
+	},
+}
