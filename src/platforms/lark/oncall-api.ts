@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { invoke } from "../../invoke.ts";
 import {
   larkCliPath,
@@ -8,6 +9,9 @@ import {
   type LarkMessage,
 } from "./chat.ts";
 import type { Target, Drill } from "./oncall-policy.ts";
+
+/** What on-call needs from an account. Lark fills it here, WeChat in ../oncall-wechat.ts. */
+export type DeskApi = Omit<OncallApi, "bin" | "run">;
 
 export class OncallApi {
   bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
@@ -127,6 +131,9 @@ export class OncallApi {
     throw Error("Search overflow");
   }
   constructor(public owner: string = "") {}
+  async say(chat: string, text: string) {
+    await this.get("im", "+messages-send", "--chat-id", chat, "--text", text, "--idempotency-key", randomUUID());
+  }
   async membership(t: Target, d?: Drill) {
     if (!d || t.scope !== "group") return;
     const r = await this.get("im", "+chat-members-list", "--chat-id", t.chat);

@@ -88,6 +88,7 @@ export function wechatWake(lang: Lang): WakeCli {
   };
 }
 
-export function cmdWechat(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function cmdWechat(parsed: { positional: string[]; flags: Map<string, string | true> }, lang: Lang, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (parsed.positional[0] === "oncall" && parsed.flags.size === 0) return (await import("../oncall-wechat.ts")).wechatOncall(parsed.positional.slice(1));
   return wakeCommand(wechatWake(lang), parsed, env);
 }

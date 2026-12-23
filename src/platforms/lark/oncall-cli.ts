@@ -16,7 +16,13 @@ import { project, say, setProject } from "./oncall-session.ts";
 import { showScreen } from "./oncall-screen.ts";
 import { bar, linksWork, openLink, removeLinks, serviceLabel, servicePlist, touchBar, watchBar } from "./oncall-bar.ts";
 import type { PartyActions } from "./oncall-absent.ts";
+import { WechatDesk, wechatDesk } from "../oncall-wechat.ts";
 
+const withWechat = (desk: Desk) => {
+  const wechat = wechatDesk();
+  if (wechat) desk.others.push(wechat);
+  return desk;
+};
 const label = serviceLabel;
 const xml = (x: string) =>
   "<string>" +
@@ -26,15 +32,16 @@ export async function oncall(args: string[], party?: PartyActions) {
   process.umask(0o077);
   if (args[0] === "bar") {
     // Exit 1 hides it: on-call is not set up here.
-    const shown = existsSync(servicePlist()) ? bar(new Desk(undefined, undefined, party), linksWork()) : null;
+    const shown = existsSync(servicePlist()) ? bar(withWechat(new Desk(undefined, undefined, party)), linksWork()) : null;
     if (shown === null) process.exitCode = 1;
     else console.log(JSON.stringify(shown));
     return;
   }
-  const desk = new Desk(undefined, undefined, party);
+  const desk = withWechat(new Desk(undefined, undefined, party));
   const [op, ...rest] = args;
   if (op === "serve") {
     const serving = desk.serve();
+    for (const other of desk.others) if (other instanceof WechatDesk) void other.follow(desk);
     showScreen(desk);
     return serving;
   }

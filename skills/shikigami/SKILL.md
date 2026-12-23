@@ -1,6 +1,6 @@
 ---
 name: shikigami
-description: Use Shikigami (式神) to answer Lark / Feishu from the user's own account and to be woken by replies. Use when the user wants an agent to take over a Lark chat or group, stay on call while they are away, wait for a colleague's reply, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, and for DingTalk, WeChat, Slack and Telegram replies. 中文触发：式神、接管、值班、值守、替我回飞书、盯着这个群、盯回复、有人回了叫我、拉群联调、暂停接管、我回来了、现在接管了谁。
+description: Use Shikigami (式神) to answer Lark / Feishu or WeChat from the user's own account and to be woken by replies. Use when the user wants an agent to take over a chat or group, stay on call while they are away, wait for a colleague's reply, open or join a Lark group to debug with others, pause or stop any of this, or asks who is covered. Also for messages that wake you with a shikigami command in them, and for DingTalk, Slack and Telegram replies. 中文触发：式神、接管、值班、值守、替我回飞书、接管微信、盯着这个群、盯回复、有人回了叫我、拉群联调、暂停接管、我回来了、现在接管了谁。
 ---
 
 # Shikigami · 式神
@@ -36,8 +36,9 @@ that is not shown here.
 | Someone or a group answered while they are away | `shikigami lark oncall cover <name>` or `cover group <name>` |
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |
+| A WeChat chat answered (macOS, with wechat-use) | `shikigami wechat oncall cover <name>` or `cover group <name>`; stop with `take back <name>`. One by one, there is no "all" |
 | A group's session to stop following it | `shikigami lark party leave <oc_chat>` |
-| To see who is covered | the two status commands above |
+| To see who is covered | the two status commands above, and `shikigami wechat oncall status` |
 
 Find an `oc_…` id with `lark-cli im +chat-search --query "<name>" --as user`. If several chats match, ask which one.
 
