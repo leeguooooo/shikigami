@@ -79,7 +79,11 @@ func main() {
 	if !*made && !quietly {
 		name, _ := os.Hostname()
 		a.host = pair.NewHost(strings.TrimSuffix(name, ".local"), keep.Secret("phones"), link.Open)
-		a.host.Changed = a.m.Linked
+		a.host.Changed = func() {
+			a.m.Linked()
+			go a.link.Tell()
+		}
+		a.link.Pairing = a.pairing()
 		a.m.Phones = a.host
 	}
 	a.m.Demo = *made
@@ -163,6 +167,31 @@ func (a *app) ready() {
 			a.tray.Destroy()
 		}
 	})
+}
+
+// pairing lets shikigami do what the settings do about a new phone, for a user
+// who is not at the Mac.
+func (a *app) pairing() *link.Pairing {
+	return &link.Pairing{
+		Now: func() link.Pair {
+			x := a.host.Status()
+			p := link.Pair{Link: x.Link, Until: x.Until}
+			if q := x.Asking; q != nil {
+				p.Asking = &link.Asking{Key: q.Key, Name: q.Name, Code: q.Code}
+			}
+			return p
+		},
+		Open: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return a.host.OpenLink(ctx)
+		},
+		Answer: func(key string, yes bool) {
+			if err := a.host.Answer(key, yes); err != nil {
+				log.Println("phones:", err)
+			}
+		},
+	}
 }
 
 // phones lets the paired ones connect, as soon as there is a network.

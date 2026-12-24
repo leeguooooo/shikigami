@@ -36,6 +36,10 @@ type Client struct {
 	Waits []time.Duration
 	// Grace is how long a lost connection of Dial is not shown.
 	Grace time.Duration
+	// Pairing, when set, lets shikigami give out the link for a new phone, and
+	// ask the user about the phone in Lark.
+	Pairing *Pairing
+	telling sync.Mutex
 
 	mu       sync.Mutex
 	proc     *proc // nil while none answers
@@ -49,6 +53,29 @@ type Client struct {
 	n        int
 	stop     context.CancelFunc
 	cut      context.CancelFunc // ends the connection there is
+}
+
+// Pairing is the Mac's side of a new phone.
+type Pairing struct {
+	// Now is where it stands.
+	Now func() Pair
+	// Open is asked for a link, and Answer is the user's word on a phone.
+	Open   func() error
+	Answer func(key string, yes bool)
+}
+
+type Pair struct {
+	Link   string    `json:"link"`
+	Until  time.Time `json:"until"`
+	Asking *Asking   `json:"asking"`
+	// Error is why there is no link.
+	Error string `json:"error,omitempty"`
+}
+
+type Asking struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+	Code string `json:"code"`
 }
 
 type proc struct {
@@ -70,6 +97,12 @@ type answer struct {
 
 	Event string
 	State *desk.Snapshot
+	// With the event "phone": a link is wanted, or the user answered.
+	Want   bool
+	Answer *struct {
+		Key string
+		Yes bool
+	}
 }
 
 func New() *Client {
@@ -242,7 +275,7 @@ func (c *Client) talk(ctx context.Context, p *proc, how Command) (why desk.Fault
 	c.mu.Lock()
 	lang := c.lang
 	c.mu.Unlock()
-	got, err := p.call(hello, greeting(lang))
+	got, err := p.call(hello, c.greeting(lang))
 	if err != nil {
 		if got.Error == "protocol" {
 			// It names its own number only to people; an app this old is told to go.
@@ -255,6 +288,7 @@ func (c *Client) talk(ctx context.Context, p *proc, how Command) (why desk.Fault
 	if now != lang {
 		c.Speak(now)
 	}
+	go c.Tell()
 	select {
 	case <-p.gone:
 	case <-ctx.Done():
@@ -265,8 +299,40 @@ func (c *Client) talk(ctx context.Context, p *proc, how Command) (why desk.Fault
 	return desk.Silent, true
 }
 
-func greeting(lang string) map[string]any {
+// Tell says where the pairing of a phone stands.
+func (c *Client) Tell() { c.tell(nil) }
+
+func (c *Client) tell(failed error) {
+	if c.Pairing == nil {
+		return
+	}
+	c.telling.Lock() // so that what is said last is what is so
+	defer c.telling.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), greetWithin)
+	defer cancel()
+	var p *proc
+	is := func() bool { p = c.proc; return p != nil }
+	if failed != nil {
+		_ = c.until(ctx, is, desk.NotSetUp) // the greeting may just be under way
+	}
+	c.mu.Lock()
+	ok := is()
+	c.mu.Unlock()
+	if !ok {
+		return // the next one is told when it starts
+	}
+	now := c.Pairing.Now()
+	if failed != nil {
+		now.Error = failed.Error()
+	}
+	_, _ = p.call(ctx, map[string]any{"do": "phones", "now": now})
+}
+
+func (c *Client) greeting(lang string) map[string]any {
 	m := map[string]any{"do": "hello", "protocol": protocol}
+	if c.Pairing != nil {
+		m["phones"] = true
+	}
 	if lang != "" {
 		m["locale"] = lang
 	}
@@ -284,7 +350,7 @@ func (c *Client) Speak(lang string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), greetWithin)
 			defer cancel()
-			_, _ = p.call(ctx, greeting(lang))
+			_, _ = p.call(ctx, c.greeting(lang))
 		}()
 	}
 }
@@ -299,6 +365,19 @@ func (c *Client) read(p *proc, out io.Reader) {
 		}
 		if a.Event == "sessions" {
 			c.set(func() {})
+			continue
+		}
+		if a.Event == "phone" && c.Pairing != nil {
+			if a.Want {
+				go func() {
+					if err := c.Pairing.Open(); err != nil {
+						c.tell(err)
+					}
+				}()
+			}
+			if a.Answer != nil {
+				go c.Pairing.Answer(a.Answer.Key, a.Answer.Yes)
+			}
 			continue
 		}
 		if a.Event == "state" && a.State != nil {

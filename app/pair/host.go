@@ -84,13 +84,26 @@ type Host struct {
 	until  time.Time
 	shut   *time.Timer
 	asking *asked
-	conns  map[string]net.Conn
+	// refused are the keys turned away since the link was opened.
+	refused map[string]bool
+	conns   map[string]net.Conn
 }
 
+// asked outlives the connection of its phone: to answer in Lark, the user may
+// leave the app on that very phone, and the system then stops it.
 type asked struct {
 	Asking
-	answer chan bool
+	*waiter
+	heard time.Time // of the phone, last
 }
+
+// waiter is the connection that the answer goes to.
+type waiter struct {
+	answer chan bool
+	gone   chan struct{} // closed when another one takes its place
+}
+
+func newWaiter() *waiter { return &waiter{make(chan bool, 1), make(chan struct{})} }
 
 func NewHost(name string, store Store, service func() (io.ReadWriteCloser, error)) *Host {
 	return &Host{Name: name, Store: store, Service: service, Changed: func() {}, listen: listen, now: time.Now, conns: map[string]net.Conn{}}
@@ -209,7 +222,10 @@ func (h *Host) OpenLink(ctx context.Context) error {
 		return err
 	}
 	h.mu.Lock()
-	h.until = h.now().Add(openFor)
+	h.until, h.refused = h.now().Add(openFor), map[string]bool{}
+	if h.asking != nil && h.away() {
+		h.asking = nil // its phone gave up, or never comes back
+	}
 	if h.shut != nil {
 		h.shut.Stop()
 	}
@@ -281,6 +297,8 @@ func (h *Host) Answer(key string, yes bool) error {
 			return err
 		}
 		h.closeLink() // a link pairs one phone
+	} else {
+		h.refused[key] = true
 	}
 	h.asking = nil
 	a.answer <- yes
@@ -375,21 +393,33 @@ func (h *Host) serve(c net.Conn, key string) {
 	known := h.paired(key)
 	h.mu.Unlock()
 	if !known {
-		code, answer := h.ask(key, nameOf(g.Name))
-		if answer == nil || say(verdict{Code: code}) != nil {
-			h.forget(key)
+		code, w := h.ask(key, nameOf(g.Name))
+		if w == nil {
 			_ = say(verdict{})
 			return
 		}
-		// It says nothing until it is answered. If it leaves, so does the question.
-		_ = c.SetReadDeadline(time.Now().Add(openFor))
+		wait := verdict{Code: code, Beats: true}
+		if say(wait) != nil {
+			h.left(w)
+			return
+		}
+		_ = c.SetReadDeadline(time.Now().Add(openFor + patience)) // the link ends before
 		left := make(chan struct{})
-		go func() { _ = in.Scan(); close(left) }()
+		go func() {
+			defer close(left)
+			for in.Scan() {
+				h.hears(w)
+				if say(wait) != nil {
+					return
+				}
+			}
+		}()
 		select {
-		case yes := <-answer:
+		case yes := <-w.answer:
 			_ = say(verdict{Paired: yes})
+		case <-w.gone:
 		case <-left:
-			h.forget(key)
+			h.left(w)
 		}
 		return // a paired phone connects anew
 	}
@@ -417,30 +447,46 @@ func (h *Host) serve(c net.Conn, key string) {
 	}
 }
 
-func (h *Host) ask(key, name string) (string, <-chan bool) {
+// ask puts the question to the user, once for a phone that comes back.
+func (h *Host) ask(key, name string) (string, *waiter) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.open() || h.asking != nil {
+	if !h.open() || h.refused[key] {
 		return "", nil
+	}
+	if a := h.asking; a != nil {
+		if a.Key != key && !h.away() {
+			return "", nil
+		}
+		close(a.gone)
+		if a.Key == key {
+			a.waiter, a.heard = newWaiter(), h.now()
+			return a.Code, a.waiter
+		}
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	if err != nil {
 		return "", nil
 	}
-	h.asking = &asked{Asking{Key: key, Name: name, Code: fmt.Sprintf("%06d", n)}, make(chan bool, 1)}
+	h.asking = &asked{Asking{Key: key, Name: name, Code: fmt.Sprintf("%06d", n)}, newWaiter(), h.now()}
 	go h.Changed()
-	return h.asking.Code, h.asking.answer
+	return h.asking.Code, h.asking.waiter
 }
 
-func (h *Host) forget(key string) {
+// away says whether the phone that asks has not been heard of lately. Another
+// one may then take its place. It is called with mu held.
+func (h *Host) away() bool { return h.now().Sub(h.asking.heard) > patience }
+
+func (h *Host) hears(w *waiter) { h.heard(w, h.now()) }
+
+// left keeps the question for the phone to come back to.
+func (h *Host) left(w *waiter) { h.heard(w, time.Time{}) }
+
+func (h *Host) heard(w *waiter, at time.Time) {
 	h.mu.Lock()
-	was := h.asking != nil && h.asking.Key == key
-	if was {
-		h.asking = nil
-	}
-	h.mu.Unlock()
-	if was {
-		h.Changed()
+	defer h.mu.Unlock()
+	if h.asking != nil && h.asking.waiter == w {
+		h.asking.heard = at
 	}
 }
 

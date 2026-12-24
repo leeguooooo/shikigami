@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "out": "build",
   "icon": "../resources/icon.png",
+  "urlSchemes": ["shikigami-pair"],
   "ios": {
     "distribution": "unsigned",
     "team": "6ZPXG4KVVS",

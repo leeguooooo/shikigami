@@ -3,8 +3,9 @@
 // and without an account. The Mac's app hands on what a paired phone asks for
 // to `shikigami lark oncall app`, as it does for its own window.
 //
-// A phone is known by its key alone. It gets on the list only while the user
-// has the link on the screen, and after they compared a code on both devices.
+// A phone is known by its key alone. It gets on the list only while a link is
+// open, and after the user compared a code: on the Mac's screen or in their own
+// Lark, with the one on the phone.
 package pair
 
 import (
@@ -19,9 +20,12 @@ const (
 	// scheme starts the link in the QR code. What follows is the address of
 	// the Mac with the secret that the tunnel needs.
 	scheme = "shikigami-pair:"
+	// page opens the app from a mail or a chat, where a link of its own scheme
+	// cannot be tapped. The address is behind the #, which is never sent.
+	page = "https://leeguooooo.github.io/shikigami/pair/#"
 
 	// openFor is how long a new phone may ask, and be answered.
-	openFor = 5 * time.Minute
+	openFor = 30 * time.Minute
 	// beat is how often a phone says that it is still there, and patience how
 	// long either side waits for a word.
 	beat     = 5 * time.Second
@@ -47,10 +51,12 @@ type greeting struct {
 // verdict is what the Mac says to it, before anything else. With a code the
 // user has to agree first, and another verdict follows.
 type verdict struct {
-	Mac    int    `json:"mac"` // version
-	Name   string `json:"name,omitempty"`
-	Code   string `json:"code,omitempty"`
-	Paired bool   `json:"paired,omitempty"`
+	Mac  int    `json:"mac"` // version
+	Name string `json:"name,omitempty"`
+	Code string `json:"code,omitempty"`
+	// Beats: say every now and then that you still wait, and get this again.
+	Beats  bool `json:"beats,omitempty"`
+	Paired bool `json:"paired,omitempty"`
 }
 
 // verbs are the actions a phone may ask for. Left out is what shows something

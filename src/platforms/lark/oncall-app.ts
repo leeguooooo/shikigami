@@ -12,7 +12,8 @@ import { ocsHome } from "../../store.ts";
 import { meets, OUR_APP } from "../../signed-parent.ts";
 import { home, receiverRunning, type Desk } from "./oncall.ts";
 import { localeOf } from "../../i18n.ts";
-import { marks, openAsks, toChat, type Ask } from "./oncall-ask.ts";
+import { marks, toChat, type Ask } from "./oncall-ask.ts";
+import { Phones, sessionAsks } from "./oncall-phone.ts";
 import { clockText, words as followWords } from "./followup.ts";
 import { roster } from "./oncall-absent.ts";
 import { serviceLabel, touchBar } from "./oncall-bar.ts";
@@ -82,6 +83,8 @@ export class AppSession {
   private files = new Map<string, string | null>();
   /** Every wish that may have changed something ends here. */
   changed: () => void = () => {};
+  /** Set for the app's own window, which can pair phones. */
+  phones?: Phones;
 
   constructor(private desk: Desk, private deps: Deps) {}
 
@@ -110,6 +113,11 @@ export class AppSession {
           return got === undefined ? { id, ok: {} } : "question" in got ? { id, ask: got } : { id, ok: got };
         }
         case "sessions": return { id, ok: await this.past(text(m.query), m.all === true) };
+        case "phones":
+          if (!this.phones) throw new Refused("unknown");
+          await this.allowed();
+          await this.phones.told(m.now);
+          return { id, ok: {} };
         case "confirm": await this.confirm(m.question); return { id, ok: {} };
         default: throw new Refused("unknown");
       }
@@ -274,7 +282,7 @@ export class AppSession {
       case "learn": case "stoplearn": case "forget":
         return { parts: [{ desk: lark, act: { do: "know", what: w.do === "learn" ? "start" : w.do === "forget" ? "forget" : "stop" } }] };
       case "agree": case "refuse": {
-        const a = openAsks(lark).find((x) => x.id === w.id);
+        const a = sessionAsks(lark).find((x) => x.id === w.id);
         if (!a) throw new Refused("gone", "Already answered");
         return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: this.request(a, a.message_for ? toChat(this.nameOf(lark, a.message_for.chat), this.locale ?? localeOf(lark.get("locale"))) + "\n\n" + this.message(a) : a.text) };
       }
@@ -330,7 +338,7 @@ export class AppSession {
       return show({ kind: "chat", chat: w.id });
     }
     if (!this.deps.hasRex()) throw new Refused("gone", "Rex is not installed");
-    const d = this.desks.find((x) => x.app === w.app), member = d && this.member(d, w.id), ask = openAsks(this.desk).find((a) => a.id === w.id);
+    const d = this.desks.find((x) => x.app === w.app), member = d && this.member(d, w.id), ask = sessionAsks(this.desk).find((a) => a.id === w.id);
     const address = member?.owner ?? ask?.owner ?? w.id, tab = tabs[address];
     if (d && !member && this.target(d, w.id)) {
       await this.allowed();
@@ -458,7 +466,7 @@ export class AppSession {
       weChatReady: wechat !== undefined, weChatAll: wechat !== undefined && (wechat.plan().allSince > 0 || wechat.get<Paused | null>("paused")?.all === true),
       // While one app sends for real, this must not claim that nothing goes out.
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : lark.trial(),
-      asks: openAsks(lark).map((a) => ({ id: a.id, from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
+      asks: sessionAsks(lark).map((a) => ({ id: a.id, from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
         ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: this.request(a, this.message(a)) } : { text: this.request(a, a.text) }) })),
       chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(),
       trustAll: s.trustAll, trusts: this.desks.flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
@@ -507,7 +515,7 @@ export async function app(make: () => Desk): Promise<void> {
   console.log = console.error; // only messages belong on the pipe
   const sys = systemDeps();
   let past: Sessions | undefined;
-  const s = new AppSession(make(), {
+  const desk = make(), s = new AppSession(desk, {
     now: Date.now, mayAct, run: sys.run, running: () => receiverRunning(), touched: () => { if (!trying) touchBar(); }, tabs: () => readTabs(process.env),
     hasRex: () => sys.has("rex"), sessions: () => (past ??= new Sessions(sys)),
   });
@@ -525,6 +533,8 @@ export async function app(make: () => Desk): Promise<void> {
   const lines = createInterface({ input: process.stdin });
   lines.on("line", (line) => {
     if (line.trim() === "") return;
+    // A paired phone's own process never hears this: the app writes its greeting anew.
+    if (!s.phones && line.includes('"phones":true')) s.phones = new Phones(desk, { now: Date.now, mayAct, say });
     void s.handle(line).then(async (answer) => {
       say(answer);
       if (!("ok" in answer) || !line.includes('"hello"')) return;
@@ -539,6 +549,7 @@ export async function app(make: () => Desk): Promise<void> {
   lines.on("close", () => process.exit(0));
   const every = (ms: number, work: () => unknown) => { void (async () => { while (true) { await Bun.sleep(ms); try { await work(); } catch { /* next time */ } } })(); };
   every(PUSH_MS, () => { if (process.ppid !== parent || self() !== began) process.exit(0); push(); });
+  every(1_000, () => (greeted ? s.phones?.look() : undefined));
   every(ROSTER_MS, () => greeted && s.lookAtSessions());
   // Which sessions run changes by itself; only looked at once the app has shown them.
   let ran = "";

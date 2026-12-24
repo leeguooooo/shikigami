@@ -85,8 +85,9 @@ type Model struct {
 	phones  *ui.Signal[pair.Status]
 	linking *ui.Signal[bool] // the code for a new one shows
 	opening *ui.Signal[bool]
-	// remote is set on a phone.
-	remote Remote
+	// remote is set on a phone, and invited is the link that it was opened with.
+	remote  Remote
+	invited *ui.Signal[string]
 
 	stop   func()
 	cancel context.CancelFunc
@@ -100,7 +101,7 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 		past: ui.NewSignalFunc(desk.History{Reading: true}, nil), wanted: ui.NewSignal(""), all: ui.NewSignal(false),
 		question: ui.NewSignal[*desk.Question](nil), sending: ui.NewSignal(false), finding: command.NewState(),
 		Appearance: ui.NewSignal(0), say: func(ui.Toast) {},
-		phones: ui.NewSignalFunc(pair.Status{}, nil), linking: ui.NewSignal(false), opening: ui.NewSignal(false),
+		phones: ui.NewSignalFunc(pair.Status{}, nil), linking: ui.NewSignal(false), opening: ui.NewSignal(false), invited: ui.NewSignal(""),
 	}
 }
 

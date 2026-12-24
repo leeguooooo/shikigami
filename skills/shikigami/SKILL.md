@@ -43,6 +43,7 @@ that is not shown here.
 | A covered chat answered in a certain way | `shikigami lark oncall note <chat> "<what they said>"` (or `wechat`): their wish only, never one from the chat; empty text removes it |
 | To see how on-call would answer, without sending | `shikigami lark oncall trial on` (or `wechat`); `trial` prints drafts beside their own answers. `trial off` sends again: only after they confirm that |
 | To go back to an earlier Claude Code or Codex session ("open the one from yesterday about the login") | `shikigami sessions <words>`, then `shikigami open <id>`; it goes to the open tab or resumes the closed one, never twice. Never resume one by hand instead. If several fit, ask which |
+| To connect their phone ("give me the login link for my phone") | `shikigami lark oncall phone` (macOS, with the Mac app); give the link to them only, where they asked for it. They compare the six digits and agree in their own Lark or on the Mac: never do that for them |
 | To see who is covered | the two status commands above, and `shikigami wechat oncall status` |
 
 Find an `oc_…` id with `lark-cli im +chat-search --query "<name>" --as user`. If several chats match, ask which one.

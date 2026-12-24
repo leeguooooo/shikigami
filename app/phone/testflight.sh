@@ -21,8 +21,8 @@ mv "$out"/ipa/Payload/*.app "$out/App.xcarchive/Products/Applications/"
 app=$(ls "$out/App.xcarchive/Products/Applications")
 info=$out/App.xcarchive/Products/Applications/$app/Info.plist
 plutil -replace CFBundleVersion -string "$build" "$info"
-# MyGo answers the question about encryption with "none". The tunnel has its own, so it is answered in App Store Connect.
-plutil -remove ITSAppUsesNonExemptEncryption "$info"
+# MyGo sets ITSAppUsesNonExemptEncryption to false. That is what App Store Connect made of the answers for this app: standard
+# algorithms only, and not available in France. Answer its questions again before either changes.
 
 id=$(plutil -extract CFBundleIdentifier raw "$info")
 version=$(plutil -extract CFBundleShortVersionString raw "$info")

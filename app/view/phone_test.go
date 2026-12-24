@@ -107,7 +107,7 @@ func TestJoin(t *testing.T) {
 	}
 	answer <- pair.ErrRefused
 	b.settle()
-	if changed != 0 || !b.tt.HasText("Mac 没有允许这台手机") {
+	if changed != 0 || !b.tt.HasText(b.m.T.TurnedAway) {
 		t.Fatalf("turned away: %q", b.tt.Texts())
 	}
 	b.click("扫码")
@@ -117,6 +117,43 @@ func TestJoin(t *testing.T) {
 	b.settle()
 	if changed != 1 {
 		t.Error("did not connect after pairing")
+	}
+}
+
+// A link that was tapped outside pairs without another step, also when it is
+// what starts the app.
+func TestInvited(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		asked := make(chan string, 4)
+		b := phone(t, demo.Normal, pageHome, "zh-Hans", Remote{Pair: func(ctx context.Context, link string, code func(string)) error {
+			asked <- link
+			code("123456")
+			<-ctx.Done()
+			return ctx.Err()
+		}})
+		b.m.phase.Set(loading)
+		b.settle()
+		if early {
+			b.m.Invite(aLink)
+			b.settle()
+		}
+		b.m.fault.Set(desk.Unpaired)
+		b.m.phase.Set(failed)
+		b.settle()
+		if !early {
+			b.m.Invite(aLink)
+			b.settle()
+		}
+		b.settle()
+		if !b.tt.HasText("123 456") || len(asked) != 1 || <-asked != aLink {
+			t.Fatalf("early %v, shown: %q", early, b.tt.Texts())
+		}
+	}
+	b := phone(t, demo.Normal, pageHome, "zh-Hans", Remote{Pair: func(context.Context, string, func(string)) error { t.Error("paired again"); return nil }})
+	b.m.Invite(aLink)
+	b.settle()
+	if !b.tt.HasText(b.m.T.AlreadyPaired("Studio")) {
+		t.Errorf("already paired, shown: %q", b.tt.Texts())
 	}
 }
 
