@@ -53,7 +53,16 @@ settings of every test group: Test iPhone and iPad Apps on Apple Silicon Macs, o
 
 ### Release
 
-Raise `version` in `mygo.json`, say what is new in `CHANGELOG.md`, merge, and run from that commit:
+A merge that changes the app is released by itself. Every 15 minutes the author's Mac looks for one whose checks
+passed, then signs, notarizes and publishes it as the next patch version, with the titles of the pull requests as
+notes. For another version or other notes, change `version` in `mygo.json` and add them to `CHANGELOG.md` in the pull
+request. This runs on that Mac and not in CI, so that no key leaves its keychain. The Mac has to be awake.
+
+```sh
+NOTARY_PROFILE=… sh app/autorelease.sh --install   # --uninstall ends it, --dry-run says what is next
+```
+
+By hand, from a commit of main:
 
 ```sh
 NOTARY_PROFILE=… sh app/release.sh             # builds, signs and notarizes, to try it

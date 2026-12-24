@@ -2,7 +2,8 @@
 # Builds Shikigami for Mac from a commit of main, has Apple notarize it, and with --publish puts it on GitHub, where
 # installed apps find it. Apart from the command line's release, which it neither needs nor changes.
 #   NOTARY_PROFILE=… sh app/release.sh [--publish]
-# The version is that of app/mygo.json, and its notes are in app/CHANGELOG.md. NOTARY_PROFILE is a profile of
+# The version is that of app/mygo.json, and its notes are in app/CHANGELOG.md; VERSION and NOTES, a file, replace them.
+# autorelease.sh runs this after every merge that changes the app. NOTARY_PROFILE is a profile of
 # `xcrun notarytool store-credentials`. The key that signs updates is in the login keychain, as shikigami-app-update-key.
 # Installed apps accept no other key: without it they can never be updated again.
 set -eu
@@ -20,6 +21,11 @@ trap 'rm -rf "$work"' EXIT
 # What is committed, and nothing else.
 git archive "$sha" app | tar x -C "$work"
 cd "$work/app"
+if [ -n "${VERSION:-}" ]; then
+  plutil -replace version -string "$VERSION" mygo.json
+  { printf '## %s\n\n' "$VERSION"; cat "${NOTES:?}"; echo; sed 1,2d CHANGELOG.md; } >"$work/changes.md"
+  mv "$work/changes.md" CHANGELOG.md
+fi
 version=$(plutil -extract version raw -o - mygo.json)
 tag=app-v$version
 if git ls-remote --exit-code --tags "https://github.com/$repo" "refs/tags/$tag" >/dev/null; then
