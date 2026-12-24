@@ -133,8 +133,23 @@ shikigami lark oncall ask --blocked '<…>'                                     
 shikigami lark oncall asked <id>                                               # the recorded answer
 ```
 
-- Write it so that they can decide without looking anything up. Put what belongs together into one request instead of asking step by
-  step. Changed plan: ask again.
+More than one step of the same job, such as an incident or a rollout: ask **once** for the whole kind of work, early and
+while the user is awake. They may be asleep for hours.
+
+```sh
+shikigami lark oncall ask --for 24 --with <session>,<session> '<what is in the scope, what is not, how it is undone>'
+shikigami lark oncall act '<what you do now, and why>' --undo '<how to take it back>'   # before each step; then do it
+shikigami lark oncall mandate                                                  # what is allowed now, and until when
+```
+
+- After the user's yes, the named sessions do what is in the scope without asking. `act` first, each time: the user reads
+  those notes twice a day. It fails once the time is over or the user took the yes back: stop then.
+- Never under a mandate: deleting data, spending, access, reading or changing secrets, what affects normal users, what
+  cannot be undone. Ask for these with `oncall ask --single`. In doubt whether something is inside the scope: it is not.
+- Sessions on one job: one of them asks for all. At most 72 hours; nobody but the user extends it.
+- Single requests reach the user as one list, at most every half hour and not at night. Go on with other work meanwhile.
+
+- Write it so that they can decide without looking anything up. A few short lines: what, effect, undo. Changed plan: ask again.
 - `--read-only` means no writing, no deleting, no messages, no releases, no spending, and no values of secrets. Never add
   it to anything else. The user can answer "and do not ask again": then later `--read-only` requests of this session are
   agreed to at once for 7 days, and the user sees each of them. That is for this session only, not one you coordinate.

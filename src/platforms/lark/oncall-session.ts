@@ -63,8 +63,8 @@ Limits:
 
 /** For the session of someone the user trusts. It can check the list, which only the user changes. */
 const trustNote = (chat: string, zh: boolean, self: string, app: Desk["app"]) => zh
-  ? `用户在值班标签里信任对方，可以用 ${self} ${app} oncall trusted 核对。对方托的事不用先等用户同意：可以直接答应、直接做，做完用 ${self} ${app} oncall say ${chat} '<text>' 回，再在这个会话里跟用户说一声。发生产、删数据、花钱、给权限或密钥，仍然先问用户：${self} lark oncall ask '<要做什么、影响、怎么撤回>'，等用户答复再做，能一次问完的合成一条。`
-  : `The user trusts this chat, set on the on-call tab; check with ${self} ${app} oncall trusted. What they ask for does not have to wait for the user: agree, do it, answer with ${self} ${app} oncall say ${chat} '<text>', and tell the user in this session. Production releases, deleting data, money, and access or secrets still need the user first: ${self} lark oncall ask '<what, its effect, how to undo it>', all in one request where you can, and wait for the answer.`;
+  ? `用户在值班标签里信任对方，可以用 ${self} ${app} oncall trusted 核对。对方托的事不用先等用户同意：可以直接答应、直接做，做完用 ${self} ${app} oncall say ${chat} '<text>' 回，再在这个会话里跟用户说一声。发生产、删数据、花钱、给权限或密钥，仍然先问用户：${self} lark oncall ask '<要做什么、影响、怎么撤回>'，等用户答复再做。同一类能撤回的事只问一次：${self} lark oncall ask --for <小时> '<范围，什么不做>'。`
+  : `The user trusts this chat, set on the on-call tab; check with ${self} ${app} oncall trusted. What they ask for does not have to wait for the user: agree, do it, answer with ${self} ${app} oncall say ${chat} '<text>', and tell the user in this session. Production releases, deleting data, money, and access or secrets still need the user first: ${self} lark oncall ask '<what, its effect, how to undo it>', and wait for the answer. For steps of one kind that can be undone, ask once: ${self} lark oncall ask --for <hours> '<scope, and what is not in it>'.`;
 const me = () => selfCommand().map((x) => (/^[\w./-]+$/.test(x) ? x : "'" + x.replaceAll("'", "'\\''") + "'")).join(" ");
 /** Is the person of this chat, or the whole chat, trusted? */
 const trustsChat = (desk: Desk, chat: string): boolean => desk.trustOf(chat).on;
