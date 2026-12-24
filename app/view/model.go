@@ -85,6 +85,10 @@ type Model struct {
 	phones  *ui.Signal[pair.Status]
 	linking *ui.Signal[bool] // the code for a new one shows
 	opening *ui.Signal[bool]
+	// AppVersion is this app's own. Update looks for a newer one; nil where
+	// something else updates it.
+	AppVersion string
+	Update     func()
 	// remote is set on a phone, and invited is the link that it was opened with.
 	remote  Remote
 	invited *ui.Signal[string]

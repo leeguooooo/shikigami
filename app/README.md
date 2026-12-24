@@ -34,6 +34,36 @@ Japanese (`locales/`).
 With `-demo`, the Demo menu changes the scene. Cmd+1 to Cmd+4 and Cmd+, change the page, Cmd+K searches,
 Cmd+Shift+P pauses everything.
 
+## Install and update
+
+```sh
+curl -fsSL https://github.com/leeguooooo/shikigami/releases/download/app-v0.2.0/install.sh | sh
+```
+
+This installs the newest version, also later. The [releases](https://github.com/leeguooooo/shikigami/releases?q=app-v)
+named `app-v…` have a disk image too. The app needs macOS 13, on Apple silicon or Intel.
+
+From 0.2.0 on the app updates itself. Once a day it asks GitHub for a newer version, and it asks you before it
+installs one. Settings > About > Check for updates looks at once. It takes only updates signed with the author's
+key. `shikigami upgrade` is for the command and leaves the app alone. An older app has to be replaced once by hand.
+
+The iPhone app is another program. TestFlight can put it on a Mac, where it still asks to be paired with one: delete
+it there and install this one. `app/phone/testflight.sh` leaves that setting alone. It is in App Store Connect, in the
+settings of every test group: Test iPhone and iPad Apps on Apple Silicon Macs, off.
+
+### Release
+
+Raise `version` in `mygo.json`, say what is new in `CHANGELOG.md`, merge, and run from that commit:
+
+```sh
+NOTARY_PROFILE=… sh app/release.sh             # builds, signs and notarizes, to try it
+NOTARY_PROFILE=… sh app/release.sh --publish   # and puts it on GitHub as app-v<version>
+```
+
+It works apart from the command line's release and never takes its mark of the latest one. It needs the author's
+Developer ID, and in the login keychain the notary profile and `shikigami-app-update-key`. Installed apps accept no
+other key, so keep a copy of it in a password manager.
+
 ## The phone
 
 `phone` is an iPhone app with the switches, the chats and the requests of on-call. It draws the pages of

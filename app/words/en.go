@@ -152,7 +152,7 @@ var en = Text{
 	Reading: func(done, total int) string { return fmt.Sprintf("Reading chats %d/%d", done, total) },
 	Look2:   "General", Appearance: "Appearance", Appearances: [3]string{"System", "Light", "Dark"},
 	Language: "Language",
-	About:    "About", Version: "On-call service", Running: "Running", Health: "Worked in the last 24 hours", Demo: "Made-up data, not connected to Lark or WeChat",
+	About:    "About", AppVersion: "App version", CheckUpdates: "Check for updates…", Version: "On-call service", Running: "Running", Health: "Worked in the last 24 hours", Demo: "Made-up data, not connected to Lark or WeChat",
 	Since: func(t time.Time) string { return "since " + since("en", t) },
 
 	PhoneSection:    "Phone",

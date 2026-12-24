@@ -91,7 +91,7 @@ type Text struct {
 	Reading                                                                       func(done, total int) string
 	Look2, Appearance, Language                                                   string
 	Appearances                                                                   [3]string
-	About, Version, Running, Health, Demo                                         string
+	About, AppVersion, CheckUpdates, Version, Running, Health, Demo               string
 	Since                                                                         func(t time.Time) string
 
 	// Phones, on the Mac.
