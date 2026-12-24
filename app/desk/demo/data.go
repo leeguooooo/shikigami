@@ -82,6 +82,7 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 		{Tag: tags[4], People: 1, Rule: desk.RuleAsks},
 		{Tag: tags[5], People: 1, Rule: desk.RuleOff},
 	}
+	s.Free = &desk.FreeHand{On: true, Done: 3}
 	s.Learning = desk.Learning{On: true, Last: ago(140), Known: 7}
 	switch scene {
 	case Paused:

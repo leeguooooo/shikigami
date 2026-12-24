@@ -66,7 +66,7 @@ test("a program that is not ours can look, and change nothing, not even with a q
   expect((await send({ id: 1, do: "hello", protocol: PROTOCOL })).ok.can).toEqual(LOOK);
   expect(await confirm(open.question)).toMatchObject({ error: "readonly" });
   ask("a1", "发布");
-  for (const [verb, id] of [["pause"], ["all"], ["trial"], ["cover", "oc_lin"], ["hold", "oc_lin"], ["off", "oc_lin"], ["leave", "oc_g"], ["review", "oc_g"], ["agree", "a1"], ["refuse", "a1"], ["trust", "oc_lin"], ["trustall"], ["learn"], ["forget"], ["retry"], ["reopen", "claude-a"], ["close", "x"], ["unwatch", "m1@example.com"], ["mailstart"]])
+  for (const [verb, id] of [["pause"], ["all"], ["trial"], ["cover", "oc_lin"], ["hold", "oc_lin"], ["off", "oc_lin"], ["leave", "oc_g"], ["review", "oc_g"], ["agree", "a1"], ["refuse", "a1"], ["trust", "oc_lin"], ["trustall"], ["free"], ["unfree"], ["learn"], ["forget"], ["retry"], ["reopen", "claude-a"], ["close", "x"], ["unwatch", "m1@example.com"], ["mailstart"]])
     expect(await act(verb!, { id })).toMatchObject({ error: "readonly" });
   // Opening the session of a covered chat would start one.
   expect(await act("session", { id: "oc_lin" })).toMatchObject({ error: "readonly" });
@@ -96,7 +96,7 @@ test("no wish that needs a yes gets by without one", async () => {
   desk.candidates = async () => ({ items: [{ chat: "oc_new", scope: "group", name: "新群", since: 0 }] });
   expect((await send({ id: 1, do: "find", scope: "group", query: "新" })).ok.items).toMatchObject([{ id: "oc_new", state: "off" }]);
   const was = desk.plan();
-  for (const [verb, id] of [["all"], ["live"], ["cover", "oc_new"], ["leave", "oc_g"], ["agree", "a1"], ["trust", "oc_lin"], ["trustall"], ["learn"], ["forget"]])
+  for (const [verb, id] of [["all"], ["live"], ["cover", "oc_new"], ["leave", "oc_g"], ["agree", "a1"], ["trust", "oc_lin"], ["trustall"], ["free"], ["learn"], ["forget"]])
     expect((await act(verb!, { id, confirmed: true, yes: true, question: "x" })).ask, verb).toBeDefined();
   expect(desk.plan()).toEqual(was);
   expect(desk.trusted()).toEqual({});

@@ -6,6 +6,9 @@ import type { Desk } from "./oncall.ts";
 import { localeOf, type Locale } from "../../i18n.ts";
 
 export const HOURS = 72;
+/** The user lets every session do what can be undone, until they switch it off. Kept like a mandate for everybody. */
+export const FREE = "free";
+const FOREVER = Date.UTC(9999, 0);
 export type Did = { at: number; by: string; what: string; undo: string; told?: boolean };
 export type Mandate = { id: string; owner: string; with: string[]; text: string; /** The user's login that gave it. */ by: string; at: number; until: number; ended?: number; did: Did[] };
 const KEEP_MS = 14 * 86_400_000, SLOTS = [9, 21], MOST = 40;
@@ -14,7 +17,13 @@ const all = (desk: Desk): Mandate[] => (desk.db.query("select v from local where
 const save = (desk: Desk, m: Mandate) => desk.set("mandate:" + m.id, m);
 export const active = (desk: Desk, at = Date.now()): Mandate[] => all(desk).filter((m) => !m.ended && m.until > at && m.by === desk.plan()?.owner);
 /** Those that a session works under. */
-export const covers = (desk: Desk, session: string, at = Date.now()): Mandate[] => active(desk, at).filter((m) => m.owner === session || m.with.includes(session));
+export const covers = (desk: Desk, session: string, at = Date.now()): Mandate[] => active(desk, at).filter((m) => m.id === FREE || m.owner === session || m.with.includes(session));
+export const isFree = (desk: Desk, at = Date.now()): boolean => active(desk, at).some((m) => m.id === FREE);
+export function setFree(desk: Desk, on: boolean, at = Date.now()): void {
+  if (!on) { end(desk, FREE, at); return; }
+  if (isFree(desk, at)) return;
+  save(desk, { id: FREE, owner: "*", with: [], text: "", by: desk.plan().owner, at, until: FOREVER, did: desk.get<Mandate | null>("mandate:" + FREE)?.did ?? [] });
+}
 
 /** The user said yes. */
 export function grant(desk: Desk, a: { id: string; owner: string; text: string }, o: { hours: number; with: string[] }, at: number): void {
@@ -24,7 +33,7 @@ export function end(desk: Desk, id: string, at = Date.now()): boolean {
   return desk.db.transaction(() => {
     const m = desk.get<Mandate | null>("mandate:" + id);
     if (!m || m.ended || m.until <= at) return false;
-    save(desk, { ...m, ended: at });
+    save(desk, { ...m, ended: at, until: Math.min(m.until, at) });
     return true;
   }).immediate();
 }
@@ -33,10 +42,10 @@ export function end(desk: Desk, id: string, at = Date.now()): boolean {
 export function note(desk: Desk, session: string, what: string, undo: string, id?: string, at = Date.now()): Mandate {
   if (!what.trim() || !undo.trim() || what.length > 500 || undo.length > 500) throw Error("act '<what you do now, and why>' --undo '<how to take it back>' [--under <id>], at most 500 characters each. What cannot be taken back needs its own oncall ask");
   return desk.db.transaction(() => {
-    const mine = covers(desk, session, at), m = id ? mine.find((x) => x.id === id) : mine[0];
+    const mine = covers(desk, session, at), m = id ? mine.find((x) => x.id === id) : mine.find((x) => x.id === FREE) ?? mine[0];
     if (!m) throw Error("No mandate of the user covers this session now. Ask once for a scope: oncall ask --for <hours> [--with <sessions>] '<scope>'");
-    if (!id && mine.length > 1) throw Error("Several mandates cover this session: add --under " + mine.map((x) => x.id).join(" or "));
-    const next = { ...m, did: [...m.did, { at, by: session, what: what.trim(), undo: undo.trim() }] };
+    if (!id && m.id !== FREE && mine.length > 1) throw Error("Several mandates cover this session: add --under " + mine.map((x) => x.id).join(" or "));
+    const next = { ...m, did: [...m.did.filter((d) => !d.told || at - d.at < KEEP_MS), { at, by: session, what: what.trim(), undo: undo.trim() }] };
     save(desk, next);
     return next;
   }).immediate();
@@ -55,6 +64,20 @@ export const mandateWords: Record<Locale, { list: string; until: (t: string, n: 
   es: { list: "Permisos que diste", until: (t, n) => "hasta " + t + ", " + n + " hechas", recall: "Retirar", title: (o) => "🗝 Pide un solo sí para un tipo de trabajo (" + o + ")", told: "Una sesión pide un permiso",
     terms: (h, who) => "🗝 Durante " + h + " horas desde tu sí, " + who.join(", ") + " puede hacer lo que dice el alcance sin preguntar cada vez, si se puede deshacer. Cada paso se anota antes con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, dar accesos, leer o cambiar secretos y lo que afecte a usuarios normales se te sigue preguntando aparte.",
     how: "👍 sí, 👎 no, o responde qué cambiar. Más tarde, responde «retirar» a este mensaje para pararlo al momento.", digest: (n) => "📋 " + n + " hechas con tus permisos. No hay que responder", undo: "Deshacer: ", more: (n) => n + " más: en la pestaña de guardia o con oncall mandate", foot: "Responde «retirar» para pararlos." },
+};
+export const freeWords: Record<Locale, { title: string; on: string; off: string; state: (n: number) => string; hint: string; confirm: string; back: string; final: string }> = {
+  zh: { title: "放手做", on: "打开", off: "关掉", state: (n) => "开着，做了 " + n + " 件", hint: "关着。打开后，能撤回的事会话直接做，不再问你",
+    confirm: "打开「放手做」？所有会话，能撤回的事都直接做，不再问你，包括发生产、改测试环境、临时放开权限。每件先记下做什么、怎么撤回，9 点和 21 点汇总给你。删数据、花钱、作废正在用的密钥，还有别的撤不回的事，仍然先问你。能不能撤回由会话自己判断，式神核实不了。现在等你决定的请示会退回给会话，按这个规则重来。",
+    back: "用户打开了「放手做」，这条请示退回，没有同意也没有拒绝。能完全撤回的：先运行 shikigami lark oncall act '<做什么、为什么>' --undo '<怎么撤回>'，再做。撤不回的（删数据、花钱、作废正在用的密钥等）：用 shikigami lark oncall ask --final '<哪一点撤不回>' '<请求>' 重新请示。", final: "⚠️ 撤不回的是：" },
+  en: { title: "Free hand", on: "Switch on", off: "Switch off", state: (n) => "on, " + n + " done", hint: "Off. When on, sessions do what can be undone without asking you",
+    confirm: "Switch on Free hand? Every session then does what can be undone without asking you, including production releases, changes to test systems and access opened for a while. Each step is noted first with how to undo it, and you get a summary at 9:00 and 21:00. Deleting data, spending, revoking a key in use and anything else that cannot be undone still come to you. The session itself judges what can be undone; Shikigami cannot check it. Requests that wait for you now go back to their sessions, to follow this rule.",
+    back: "The user switched on Free hand. This request goes back, neither agreed to nor refused. If it can be undone completely: run shikigami lark oncall act '<what and why>' --undo '<how to take it back>' first, then do it. If it cannot (deleting data, spending, revoking a key in use and the like): ask again with shikigami lark oncall ask --final '<what cannot be undone>' '<request>'.", final: "⚠️ Cannot be undone: " },
+  ja: { title: "おまかせ", on: "オンにする", off: "オフにする", state: (n) => "オン、" + n + " 件実行", hint: "オフ。オンにすると、元に戻せる作業は確認なしで進めます",
+    confirm: "「おまかせ」をオンにしますか？すべてのセッションが、元に戻せる作業を確認なしで行います。本番リリース、テスト環境の変更、一時的な権限の開放も含みます。内容と戻し方を先に記録し、9 時と 21 時にまとめて知らせます。データ削除、支払い、使用中の鍵の無効化など、元に戻せないことは引き続き確認します。戻せるかどうかはセッションが判断し、式神では検証できません。いま判断待ちの依頼はセッションに差し戻し、この規則でやり直させます。",
+    back: "ユーザーが「おまかせ」をオンにしました。この依頼は承認も却下もせず差し戻します。完全に元に戻せるなら、先に shikigami lark oncall act '<内容と理由>' --undo '<戻し方>' を実行してから行ってください。戻せないなら shikigami lark oncall ask --final '<戻せない点>' '<依頼>' で確認してください。", final: "⚠️ 元に戻せない点: " },
+  es: { title: "Vía libre", on: "Activar", off: "Desactivar", state: (n) => "activada, " + n + " hechas", hint: "Desactivada. Si la activas, las sesiones hacen sin preguntar lo que se puede deshacer",
+    confirm: "¿Activar Vía libre? Todas las sesiones harán sin preguntarte lo que se puede deshacer, incluidas las publicaciones en producción, los cambios en entornos de prueba y los accesos abiertos por un tiempo. Cada paso se anota antes con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, anular una clave en uso y todo lo que no se puede deshacer te lo siguen preguntando. Lo que se puede deshacer lo juzga la propia sesión; Shikigami no puede comprobarlo. Las peticiones que esperan ahora vuelven a sus sesiones para seguir esta regla.",
+    back: "El usuario activó Vía libre. Esta petición vuelve sin sí ni no. Si se puede deshacer del todo: ejecuta antes shikigami lark oncall act '<qué y por qué>' --undo '<cómo deshacerlo>' y hazlo. Si no: pregunta con shikigami lark oncall ask --final '<qué no se puede deshacer>' '<petición>'.", final: "⚠️ No se puede deshacer: " },
 };
 export const isStop = (text: string): boolean => /^\s*(?:收回|停|停止|stop|end|revoke|取り消す|取消|retirar)[\s。.!！]*$/i.test(text);
 
@@ -88,4 +111,8 @@ export async function digest(desk: Desk, at = Date.now()): Promise<void> {
 }
 
 /** What the tab shows. */
-export const given = (desk: Desk, at = Date.now()) => active(desk, at).map((m) => ({ id: m.id, who: [m.owner, ...m.with], until: m.until, text: m.text, count: m.did.length, last: m.did.slice(-3).reverse().map((d) => ({ at: d.at, text: d.what })) }));
+export const freeHand = (desk: Desk, at = Date.now()): { count: number; last: { at: number; text: string }[] } | null => {
+  const m = active(desk, at).find((x) => x.id === FREE), did = m?.did.filter((d) => d.at >= m.at) ?? [];
+  return m ? { count: did.length, last: did.slice(-3).reverse().map((d) => ({ at: d.at, text: d.what })) } : null;
+};
+export const given = (desk: Desk, at = Date.now()) => active(desk, at).filter((m) => m.id !== FREE).map((m) => ({ id: m.id, who: [m.owner, ...m.with], until: m.until, text: m.text, count: m.did.length, last: m.did.slice(-3).reverse().map((d) => ({ at: d.at, text: d.what })) }));

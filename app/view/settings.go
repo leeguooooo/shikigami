@@ -34,6 +34,17 @@ func (m *Model) settings() {
 		}
 		m.phoneSection()
 		section(t.TrustSection, func() {
+			ui.Show(func() bool { return at().Free != nil }, func() {
+				setting(t.FreeHand, func() string {
+					if f := at().Free; f != nil && f.On {
+						return t.FreeDone(f.Done)
+					}
+					return t.FreeSub
+				}, func() {
+					m.toggle(t.FreeHand, func() bool { f := at().Free; return f != nil && f.On }, m.pair(desk.Free, desk.Unfree, desk.Lark))
+				})
+				line()
+			})
 			setting(t.TrustAll, t.TrustAllSub, func() {
 				m.toggle(t.TrustAll, func() bool { return at().TrustAll }, m.pair(desk.TrustAll, desk.DistrustAll, desk.Lark))
 			})

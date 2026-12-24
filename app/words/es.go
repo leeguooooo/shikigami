@@ -165,6 +165,10 @@ var es = Text{
 	Scope: "Qué se cubre", AllLark: "Cubrir todo Lark", AllLarkSub: "Responde los mensajes nuevos de todos los chats directos y grupos",
 	AllWeChat: "Cubrir los chats directos de WeChat", AllWeChatSub: "Solo a personas a las que ya escribiste. Ni cuentas oficiales ni desconocidos. Los grupos se eligen uno a uno",
 	TrialMode: "Prueba", TrialModeSub: "Se escriben respuestas, no se envían",
+	FreeHand: "Vía libre", FreeSub: "Las sesiones hacen sin preguntar lo que se puede deshacer",
+	FreeDone: func(n int) string {
+		return "Activada, " + fmt.Sprint(n) + " hechas. Lo que no se puede deshacer te lo siguen preguntando"
+	},
 	TrustSection: "Confianza", TrustAll: "Confiar en todos los colegas", TrustAllSub: "Todos los de tu organización en Lark, nadie de fuera",
 	TrustedList: "Personas y grupos de confianza", NobodyTrusted: "Nadie todavía. Lo que pidan los demás se te consulta antes",
 	LearnSection: "Quién hace qué", KeepLearning: "Aprender de los chats de Lark", LearnOff: "No está aprendiendo. Lo anotado se conserva", LearnSoon: "Empieza enseguida",
@@ -221,6 +225,7 @@ var es = Text{
 		desk.Unwatch:  {Title: named("¿Dejar de esperar este correo para «%s»?"), Body: body("Una respuesta ya no reactivará la sesión. Para volver a esperar, la sesión tiene que vigilarlo de nuevo. El correo no cambia."), Yes: "Dejar de esperar"},
 		desk.Leave:    {Title: named("¿Dejar de seguir «%s»?"), Body: body("Sigues en el grupo y la sesión no se cierra."), Yes: "Dejar de seguir", Danger: true},
 		desk.Trust:    {Title: named("¿Confiar en «%s»?"), Body: body("La IA podrá aceptar lo que pida y hacerlo sin preguntarte." + stillAsksEs), Yes: "Confiar"},
+		desk.Free:     {Title: fixed("¿Activar Vía libre?"), Body: body("Todas las sesiones harán sin preguntarte lo que se puede deshacer, incluidas las publicaciones en producción, los cambios en entornos de prueba y los accesos abiertos por un tiempo. Cada paso se anota con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, anular una clave en uso y todo lo que no se puede deshacer te lo siguen preguntando. Lo juzga la propia sesión. Las peticiones que esperan ahora vuelven a sus sesiones para seguir esta regla."), Yes: "Activar"},
 		desk.TrustAll: {Title: fixed("¿Confiar en todos los colegas?"), Body: body("La IA podrá aceptar lo que pidan los de tu organización en Lark y hacerlo sin preguntarte. Los de fuera no cuentan." + stillAsksEs), Yes: "Confiar en todos"},
 		desk.Learn:    {Title: fixed("¿Aprender de los chats de Lark?"), Body: body("Lee los chats en los que escribiste en los últimos 30 días, 40 como máximo. El texto va al modelo que escribe los borradores. El resultado se queda en este Mac."), Yes: "Empezar a aprender"},
 		desk.Forget:   {Title: fixed("¿Olvidar quién hace qué?"), Body: body("Se borra todo lo anotado y se deja de aprender. No se puede deshacer."), Yes: "Olvidar todo", Danger: true},
