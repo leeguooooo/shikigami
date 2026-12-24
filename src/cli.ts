@@ -45,7 +45,7 @@ async function main() {
     process.exitCode = cmdSkill(args, detectLang());
     return;
   }
-  maybeNotice(version, cmd, selfCommand());
+  if (!(cmd === "lark" && args[0] === "investigation")) maybeNotice(version, cmd, selfCommand());
   if (cmd === "report") {
     process.exitCode = cmdReport(args, { version, lang: detectLang() });
     return;

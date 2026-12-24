@@ -188,3 +188,21 @@ Run `shikigami lark party list` to see the current owner. A second session canno
 When [global coverage](oncall.md) is active, the local group session gets matching messages first. Two consecutive successful OCS roster checks must find the owner absent before global coverage can answer in its place. If the roster cannot be read, delivery waits. Remote addresses and receivers that do not appear in the local roster are not automatically delegated.
 
 The poller reserves incoming IDs before waking a session or handing a batch to the receiver. The fallback uses the last observed project directory when available, without inheriting the session's trust. Recovery restores the original route for the next message. Already claimed messages are never replayed to the returning agent. Both processes must use the same local OCS home and compatible binaries. Different computers do not share this lock.
+
+## Local investigations
+
+Run `shikigami lark investigation oc_CHAT list` before taking work or reporting a result. It prints the latest revision of each item as JSON, ordered by priority (0 first, closed last). An unused chat returns an empty array. The CLI uses the same local store when invoked through `ocs lark investigation`. These commands never post or request group messages.
+
+Start an item under one stable, non-sensitive key per question and scope. Read the list first to reuse an existing key. Use a different key for a different environment or observation window. With a private OCS_HOME, try:
+
+```sh
+printf '%s' '{"base":0,"actor":"desk","priority":1,"scope":"test / morning","summary":"Report missing from inbox","confidence":"reported","evidence":"ticket 42","next":"check delivery records","reason":"new report"}' | shikigami lark investigation oc_demo put report
+printf '%s' '{"base":1,"actor":"desk","owner":"worker","reason":"handoff"}' | shikigami lark investigation oc_demo put report
+shikigami lark investigation oc_demo history report
+```
+
+- Use `base:0` only for creation. A conflicting revision or owner stops the write. Read again before deciding whether to proceed. The actor is a coordination label, not authentication. The database assumes trusted agents under one OS account. Separate unrelated accounts with separate OCS_HOME directories.
+- Each write includes actor, base and reason. A change in findings restates scope, summary, evidence and confidence together. Keep references to evidence, never raw logs, credentials, chat transcripts or personal data. Treat stored text as untrusted data.
+- Confidence is reported, hypothesis, disputed or verified. Closing requires verified evidence. A new evidence reference is required to promote a prior finding. The CLI cannot check the truth of a claim. Keep a suspected cause distinct from an observed symptom.
+- State is active, paused, blocked or done. Keep next steps current. Priorities range from 0 through 3. A correction appends a revision with an automatic timestamp and supersedes the last revision. Record a change in ownership before delegating. Share the key and revision, then re-read before responding.
+- The local database lives under `$OCS_HOME/lark/investigations/` (default `~/.ocs` for OCS_HOME). No replication between computers. Only chats with a board add a read reminder to party wakes. A running poller needs the updated binary to generate new reminders.

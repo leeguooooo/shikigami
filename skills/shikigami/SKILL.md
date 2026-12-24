@@ -187,3 +187,7 @@ When a command prints `shikigami X is available`, tell the user and offer to run
 command, the running services and this skill. `shikigami upgrade --check` changes nothing.
 
 <!-- Managed by shikigami: "shikigami skill install" replaces this file. Remove this line to keep your own version. -->
+
+## Shared investigations
+
+For a Lark investigation, read `shikigami lark investigation oc_CHAT list` before assigning, investigating or answering. An empty list means no local record. On the same OCS_HOME use one key per issue and scope. Claim via `put KEY` with a JSON update on stdin and base 0. Later updates use the last revision and its owner as actor. Include scope, summary, confidence (reported, hypothesis, disputed or verified), evidence reference, next action and reason. Transfer ownership before delegating. Read again on conflict. Use `history KEY` to trace corrections. Only close verified items. Never copy secrets or raw messages into the record. No mutation or sending authority is implied by a record.

@@ -1,3 +1,4 @@
+import { investigationHint } from "../investigation.ts";
 import {control, covered, enqueue, held, markHuman} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
@@ -668,7 +669,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const ids = items.map((x) => String(x.message.message_id)).join(", ");
   const context = deps.context?.(member.owner) ?? null;
   const brief = deps.text.brief !== undefined && knowsRules(member, context, deps.now());
-  const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), duties: dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps) };
+  const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), duties: [dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps), investigationHint(member.chat, deps.env)].filter(Boolean).join("\n") || undefined };
   const code = await deps.deliver(member.owner, partyBatchNote(items, member, text, brief, readTrusted(deps.env, deps.selfUser)));
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {

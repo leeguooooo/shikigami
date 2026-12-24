@@ -1,3 +1,4 @@
+import { investigation } from "./investigation.ts";
 import {refresh} from "./refresh.ts";
 import {oncall} from "./oncall-cli.ts";
 import { Desk, receiverRunning } from "./oncall.ts";
@@ -118,6 +119,11 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   const W = wakeCommands(larkWake(lang));
   const sub = parsed.positional[0];
   const rest = parsed.positional.slice(1);
+  if (sub === "investigation" && !parsed.flags.size) {
+    process.umask(0o077);
+    console.log(JSON.stringify(investigation(rest,env)));
+    return;
+  }
   if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
   if (sub === "oncall" && (!parsed.flags.size || (rest[0] === "bar" && parsed.flags.size === 1 && parsed.flags.has("json")))) return oncall(rest, {
     members: () => party(readState(env)).members,
