@@ -23,7 +23,7 @@ git archive "$sha" app | tar x -C "$work"
 cd "$work/app"
 if [ -n "${VERSION:-}" ]; then
   plutil -replace version -string "$VERSION" mygo.json
-  { printf '## %s\n\n' "$VERSION"; cat "${NOTES:?}"; echo; sed 1,2d CHANGELOG.md; } >"$work/changes.md"
+  { printf '## %s\n\n' "$VERSION"; cat "${NOTES:?}"; echo; awk -v v="$VERSION" '/^## /{on=($2==v)} !on && NR>2' CHANGELOG.md; } >"$work/changes.md"
   mv "$work/changes.md" CHANGELOG.md
 fi
 version=$(plutil -extract version raw -o - mygo.json)
@@ -67,5 +67,17 @@ if [ "$publish" != --publish ]; then
   exit 0
 fi
 # A draft first, so that nobody finds it without its files. The command line keeps the mark of the latest release.
-gh release create "$tag" -R "$repo" --draft --latest=false --target "$sha" --title "Shikigami for Mac $version" --notes-file "$work/notes.md" "$@"
+# One that an earlier try left behind goes first. It never was public.
+gh api "repos/$repo/releases" -q ".[] | select(.draft and .tag_name == \"$tag\") | .id" | while read -r id; do
+  gh api -X DELETE "repos/$repo/releases/$id"
+done
+gh release create "$tag" -R "$repo" --draft --latest=false --target "$sha" --title "Shikigami for Mac $version" --notes-file "$work/notes.md"
+# One by one, and again after a slow network.
+for f in "$@"; do
+  for try in 1 2 3 4 5; do
+    gh release upload "$tag" "$f" -R "$repo" --clobber && break
+    [ "$try" -lt 5 ] || { echo "could not upload $f" >&2; exit 1; }
+    sleep 30
+  done
+done
 gh release edit "$tag" -R "$repo" --draft=false --latest=false

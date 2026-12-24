@@ -61,14 +61,27 @@ if [ -n "$last" ]; then
   fi
 fi
 notes=
+# The titles of the merged pull requests after a commit.
+titles() {
+  git log --first-parent --reverse --format='%x00%s%x01%b' "$1..$sha" -- app ':!app/phone' ':!app/*.md' ':!app/*.sh' |
+    perl -0 -ne 'chomp; next unless /\S/; my ($s, $b) = split /\x01/, $_, 2; my ($t) = ($s =~ /^Merge pull request/ && ($b // "") =~ /(\S[^\n]*)/) ? $1 : $s; print "- $t\n"'
+}
 if git rev-parse -q --verify "refs/tags/app-v$version" >/dev/null; then
   v=${last#app-v}
   version=${v%.*}.$((${v##*.} + 1))
   mkdir -p "$home"
   notes=$home/notes.md
-  # The titles of the merged pull requests.
-  git log --first-parent --reverse --format='%x00%s%x01%b' "$last..$sha" -- app ':!app/phone' ':!app/*.md' ':!app/*.sh' |
-    perl -0 -ne 'chomp; next unless /\S/; my ($s, $b) = split /\x01/, $_, 2; my ($t) = ($s =~ /^Merge pull request/ && ($b // "") =~ /(\S[^\n]*)/) ? $1 : $s; print "- $t\n"' >"$notes"
+  titles "$last" >"$notes"
+else
+  # Written by hand, with what was merged after that.
+  written=$(git log -1 --first-parent --format=%H -G'"version"' "$sha" -- app/mygo.json)
+  more=$(titles "$written")
+  if [ -n "$more" ]; then
+    mkdir -p "$home"
+    notes=$home/notes.md
+    git show "$sha:app/CHANGELOG.md" | awk -v v="$version" '/^## /{on=($2==v);next} on && NF' >"$notes"
+    printf '%s\n' "$more" >>"$notes"
+  fi
 fi
 
 checks=$(gh api "repos/$repo/commits/$sha/check-runs?check_name=app" -q '[.check_runs[] | .conclusion // "pending"] | first // "none"')
