@@ -64,6 +64,7 @@ func main() {
 	}
 	m := view.NewModel(svc, t, mygo.RunOnMain)
 	m.Demo = made != ""
+	m.AppVersion = mygo.App.Version()
 	m.Language.Set(mygo.App.ChosenLocale())
 	m.Choose = mygo.App.SetLocale
 	mygo.App.OnLocaleChanged(func(string) {

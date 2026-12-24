@@ -143,7 +143,7 @@ var zh = Text{
 	Reading: func(done, total int) string { return fmt.Sprintf("正在读聊天 %d/%d", done, total) },
 	Look2:   "通用", Appearance: "外观", Appearances: [3]string{"跟随系统", "浅色", "深色"},
 	Language: "语言",
-	About:    "关于", Version: "值班服务版本", Running: "运行时间", Health: "过去 24 小时正常", Demo: "演示数据，不会连接飞书或微信",
+	About:    "关于", AppVersion: "App 版本", CheckUpdates: "检查更新…", Version: "值班服务版本", Running: "运行时间", Health: "过去 24 小时正常", Demo: "演示数据，不会连接飞书或微信",
 	Since: func(t time.Time) string { return since("zh-Hans", t) + " 启动" },
 
 	PhoneSection:    "手机",

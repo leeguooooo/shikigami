@@ -99,6 +99,13 @@ func (m *Model) aboutSection() {
 				ui.Text(value).Style(normal, digits, s.TextColor(s.Palette.TextMuted)).Selectable()
 			})
 		}
+		if m.Update != nil {
+			setting(t.AppVersion, m.AppVersion, func() { button(t.CheckUpdates, nil, plain, m.Update) })
+			line()
+		} else if m.AppVersion != "" {
+			fact(t.AppVersion, func() string { return m.AppVersion })
+			line()
+		}
 		fact(t.Version, func() string { return at().Version })
 		line()
 		fact(t.Running, func() string {

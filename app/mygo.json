@@ -2,9 +2,14 @@
   "name": "Shikigami",
   "slug": "shikigami",
   "identifier": "com.leeguooooo.shikigami.app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "out": "build",
   "i18n": { "dir": "locales", "source": "en" },
+  "updates": {
+    "github": "leeguooooo/shikigami",
+    "tagPrefix": "app-v",
+    "publicKey": "TadO/BP9flg4CyU855XkgGFy2TuxtCC85cKTvI3HgZs="
+  },
   "macos": {
     "minimumSystemVersion": "13.0",
     "infoPlist": {

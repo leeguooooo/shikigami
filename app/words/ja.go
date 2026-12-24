@@ -143,7 +143,7 @@ var ja = Text{
 	},
 	Look2: "一般", Appearance: "外観", Appearances: [3]string{"システムに合わせる", "ライト", "ダーク"},
 	Language: "言語",
-	About:    "情報", Version: "当番サービスのバージョン", Running: "稼働", Health: "直近 24 時間の稼働率", Demo: "デモ用のデータです。Lark にも WeChat にもつながりません",
+	About:    "情報", AppVersion: "アプリのバージョン", CheckUpdates: "アップデートを確認…", Version: "当番サービスのバージョン", Running: "稼働", Health: "直近 24 時間の稼働率", Demo: "デモ用のデータです。Lark にも WeChat にもつながりません",
 	Since: func(t time.Time) string { return since("ja", t) + " から" },
 
 	PhoneSection:    "スマホ",

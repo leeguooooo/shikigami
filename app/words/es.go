@@ -144,7 +144,7 @@ var es = Text{
 	Reading: func(done, total int) string { return fmt.Sprintf("Leyendo chats %d/%d", done, total) },
 	Look2:   "General", Appearance: "Aspecto", Appearances: [3]string{"Sistema", "Claro", "Oscuro"},
 	Language: "Idioma",
-	About:    "Acerca de", Version: "Servicio de guardia", Running: "En marcha", Health: "Funcionó en las últimas 24 horas", Demo: "Datos inventados, sin conexión con Lark ni WeChat",
+	About:    "Acerca de", AppVersion: "Versión de la app", CheckUpdates: "Buscar actualizaciones…", Version: "Servicio de guardia", Running: "En marcha", Health: "Funcionó en las últimas 24 horas", Demo: "Datos inventados, sin conexión con Lark ni WeChat",
 	Since: func(t time.Time) string { return "desde el " + since("es", t) },
 
 	PhoneSection:    "Teléfono",

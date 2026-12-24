@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/leeguooooo/shikigami/app/desk"
@@ -51,6 +52,8 @@ type app struct {
 	tray  *mygo.Tray
 	panel *mygo.Window
 	shown view.Glance
+	// updates: this build can update itself.
+	updates bool
 }
 
 func main() {
@@ -87,6 +90,15 @@ func main() {
 		a.m.Phones = a.host
 	}
 	a.m.Demo = *made
+	a.m.AppVersion = mygo.App.Version()
+	// Not a build of one's own, nor one that cannot be written to.
+	if a.updates = !*made && !quietly && mygo.Updater.Enabled(); a.updates {
+		mygo.Use(updater.New(updater.Options{ErrorDetail: func(err error) string {
+			log.Println("update:", err)
+			return ""
+		}}))
+		a.m.Update = updater.CheckForUpdates
+	}
 	if *page != "" {
 		a.m.Go(*page)
 	}
@@ -262,8 +274,17 @@ func (a *app) menu() {
 	page := func(label, id, key string) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: key, Click: click(func() { a.m.Go(id); a.open() })}
 	}
+	own := &mygo.MenuItem{Role: mygo.RoleAppMenu}
+	if a.updates {
+		own = &mygo.MenuItem{Label: t.AppName, Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout}, updater.MenuItem(), mygo.Separator(),
+			{Role: mygo.RoleServices}, mygo.Separator(),
+			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}}
+	}
 	menus := []*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
+		own,
 		{Role: mygo.RoleEditMenu},
 		{Label: t.MenuDuty, Submenu: []*mygo.MenuItem{
 			{Label: t.PauseAll + " / " + t.ResumeAll, Accelerator: "CmdOrCtrl+Shift+P", Click: click(a.m.Toggle)},
