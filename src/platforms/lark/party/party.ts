@@ -131,6 +131,8 @@ export interface PartyState {
   /** chat → its topics (threads): when they were last looked at, and per topic how far it was read, when it last moved
    * and whether it concerns the user. */
   topics?: Record<string, { looked: number; threads: Record<string, { pos: number; at: number; ours: boolean }> }>;
+  /** chat → the newest message addressed to the user that woke the session, until somebody answers or the session was reminded once. */
+  unanswered?: Record<string, { id: string; pos: number; at: number; owner: string }>;
   /** chat → sending has stopped and the user was told. */
   stopped?: Record<string, true>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
@@ -256,6 +258,8 @@ export interface PartyNoteText {
   marked?: string;
   /** Instead of the rules, once the session has them. */
   brief?: (chat: string, id: string, trusted: boolean) => string;
+  /** The session was woken a minute ago and nobody has answered: say so once. */
+  remind?: (chat: string, id: string, group: string) => string;
   /** Added when people the user trusts wrote: no "--ask" for what they ask. */
   person?: (names: string) => string;
   /** Where to look up who does what, once the user has confirmed something. */
@@ -436,6 +440,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       // Try again next round, but one message that cannot be read must not hold up the group.
       if (asked.some((m) => now() - (larkTime(m.create_time) ?? 0) < QUOTE_MS)) return;
     }
+    await remindOnce(deps, member, listed, self);
     let reached = cursor;
     let complete = !partial || lastRead > 0;
     // Everything for us in this round goes out as one wake; the cursor before the first of them is where a
@@ -487,6 +492,27 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
   return report;
 }
 
+/** A session told to answer first may start working all the same, or have its few words refused and go on without them.
+ * A minute after the wake, with no word and no reaction from the user's account, it is reminded: once, never again for that message. */
+const ANSWER_MS = 60_000, REMIND_UNTIL_MS = 10 * 60_000;
+async function remindOnce(deps: PartyPollDeps, member: PartyMember, listed: readonly LarkMessage[], self: string): Promise<void> {
+  const { env, now } = deps, chat = member.chat, state = readState(env), open = party(state).unanswered?.[chat];
+  if (open === undefined || deps.text.remind === undefined) return;
+  const drop = () => updateState(env, (s) => { const u = party(s).unanswered; if (u?.[chat]?.id !== open.id) return false; delete u[chat]; return true; });
+  const said = listed.some((m) => m.sender?.id === self && m.deleted !== true && (num(m.message_position) ?? -1) > open.pos);
+  if (said || open.owner !== member.owner || held(state, chat, self) || now() - open.at > REMIND_UNTIL_MS ||
+    ["answered:", "reacted:"].some((k) => state.handled.includes(k + open.id)) || listed.some((m) => m.message_id === open.id && m.deleted === true)) { drop(); return; }
+  if (now() - open.at < ANSWER_MS) return;
+  try {
+    const found = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: open.id, page_size: 50 }), "--format", "json"]));
+    if (!found.ok) return; // not known: look again next round
+    if (((found.data.items as ReactionItem[] | undefined) ?? []).some((i) => i.operator?.operator_id === self)) { drop(); return; }
+  } catch { return; }
+  if (!drop()) return; // before the wake: never twice
+  const code = await deps.deliver(open.owner, deps.text.remind(chat, open.id, member.title ?? chat));
+  deps.log("party: reminded " + open.owner + " to answer " + open.id + " in " + chat + " (dm exit " + String(code) + ")");
+}
+
 type TopicMessage = LarkMessage & { thread_replies?: LarkMessage[]; thread_has_more?: boolean };
 /** Replies in a topic never show up in the group's own list. One look finds the topics under the newest messages; older
  * ones that still move are read one by one. A topic concerns the user when it hangs under their message or one that
@@ -515,6 +541,7 @@ async function pollTopics(deps: PartyPollDeps, self: string, chat: string, repor
     const said = replies.filter((m) => m.sender?.id === self);
     const ours = known?.ours === true || said.length > 0 || (root !== undefined && (root.sender?.id === self || mentionsOf(root).some((x) => x.id === self)));
     own.push(...said.map((m) => String(m.message_id)));
+    if (said.length > 0 && root !== undefined && state.unanswered?.[chat]?.id === root.message_id) updateState(env, (s) => { delete party(s).unanswered?.[chat]; });
     threads[id] = { pos: Math.max(known?.pos ?? -1, num(last.thread_message_position)!), at: larkTime(last.create_time) ?? now(), ours };
     if (before === undefined) continue; // the first look only notes where every topic is
     const answered = Math.max(-1, ...said.map((m) => num(m.thread_message_position)!)), about = clip((root?.content ?? "").replace(/\s+/g, " "), 40);
@@ -683,6 +710,8 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
     state.handled.push(...keys,...items.map(x=>String(x.message.message_id)));
     if (!retry) { const m = party(state).members.find((x) => x.chat === member.chat); if (m !== undefined) {
       m.active = deps.now();
+      const last = items.filter((x) => x.kind !== "message" && !byAgent(x.message, deps.env)).at(-1)?.message, pos = last === undefined ? null : num(last.message_position);
+      if (standIn && last !== undefined && pos !== null) { const p = party(state); p.unanswered = { ...p.unanswered, [m.chat]: { id: String(last.message_id), pos, at: deps.now(), owner: m.owner } }; }
       // Only a wake that surely arrived has told the rules.
       if (brief && m.told !== undefined) m.told = { ...m.told, wakes: m.told.wakes + 1, context: context ?? m.told.context };
       else if (code === 0 && deps.text.brief !== undefined) m.told = { owner: member.owner, at: deps.now(), context, wakes: 0 };
@@ -700,7 +729,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; delete p.topics?.[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; delete p.topics?.[chat]; delete p.unanswered?.[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }

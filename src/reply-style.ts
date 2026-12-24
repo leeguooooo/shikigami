@@ -4,6 +4,6 @@ export const replyStyle = {
 };
 /** For sessions that can act on what they are asked: people say they are on it before they start. */
 export const firstWord = {
-  en: "Asked to look into or handle something that takes a while: say in a few words that you are on it, do it, then give the result. That promises no result or time. Answer at once what you can. Vary the words as the owner does, never repeating their last ones.",
-  zh: "对方让你查或处理一件事、要花点时间的，先短短应一声再去做，做完说结果。应一声不算答应结果或时间。马上能答的直接答。按本人的习惯换着说，别重复最近几条。",
+  en: "Asked to look into or handle something that takes a while: first of all, before any lookup or code, say in a few words that you are on it. If that is refused, fix it and send it before going on. Then do it and give the result. That promises no result or time. Answer at once what you can. Vary the words as the owner does, never repeating their last ones.",
+  zh: "对方让你查或处理一件事、要花点时间的，第一步先短短应一声，再去查、去改，做完说结果。应声被拦下就先处理好发出去，别跳过。应一声不算答应结果或时间。马上能答的直接答。按本人的习惯换着说，别重复最近几条。",
 };

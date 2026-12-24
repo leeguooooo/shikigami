@@ -35,6 +35,7 @@ test("replies in a topic that concerns the user wake once, with the topic named;
   g.reply(mine, KARL, "这条在加入之前");
   await g.poll();
   expect(g.woken).toHaveLength(1); // the @-mention itself
+  g.post(ME, "好");
   g.reply(other, KARL, "面");
   await g.poll();
   expect(g.woken).toHaveLength(1);
@@ -47,6 +48,19 @@ test("replies in a topic that concerns the user wake once, with the topic named;
   expect(g.woken[1]).not.toContain("加入之前");
   await g.poll();
   expect(g.woken).toHaveLength(2);
+});
+
+test("an answer in the topic under a message is an answer to it: no reminder", async () => {
+  const g = group(), asked = g.post(KARL, "@me 看下", { mentions: [{ id: ME, name: "me" }] });
+  await g.poll();
+  g.reply(asked, ME, "在看");
+  await g.poll();
+  await g.poll();
+  expect(g.woken).toHaveLength(1);
+  g.post(KARL, "@me 这个呢", { mentions: [{ id: ME, name: "me" }] });
+  for (let i = 0; i < 4; i++) await g.poll();
+  expect(g.woken).toHaveLength(3); // the wake and one reminder
+  expect(g.woken[2]).toContain("还没人应声");
 });
 
 test("a topic concerns the user once they wrote in it or are named in it; what they answered already does not wake", async () => {
