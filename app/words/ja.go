@@ -53,6 +53,30 @@ var ja = Text{
 		return chat
 	},
 	Open: "開く", OpenAgain: "開き直す", Follows: named("「%s」を担当"),
+	Mail: "メール", MailWaits: "返信待ち", MailSub: "返信が届くと、そのセッションが再開します。メールの本文はここには表示しません。",
+	NoMail: "待っているメールはありません", NoMailSub: "セッションに「メールで聞いて、返信が来たら続けて」\nなどと頼むと、ここに並びます",
+	NoSubject: "メール", MailStopped: "新着メールを確認していません。返信が届いてもセッションは再開しません。", MailStart: "確認を始める",
+	MailUnread: "メールボックスを読めません。パスワードの期限切れかもしれません。セッションに mail-use のログイン確認を頼んでください。", MailNone: "返信はまだありません", MailNotYet: "まだ届いていません", MailStop: "待つのをやめる…",
+	NewMail: func(from, subject string) string {
+		switch {
+		case subject == "":
+			return from + " からの新着メール"
+		case from == "":
+			return "件名に「" + subject + "」を含む新着メール"
+		}
+		return from + " からの、件名に「" + subject + "」を含む新着メール"
+	},
+	MailWith: named("%s とのメール"), MailWakes: named("「%s」を再開"), MailOnce: named("%s、1 通届くまで"),
+	MailCame: func(n int, ago string) string { return fmt.Sprintf("%d 通届きました、最新は%s", n, ago) },
+	MailLeft: func(d time.Duration) string {
+		switch h := int(d.Hours()); {
+		case h >= 48:
+			return fmt.Sprintf("あと %d 日", h/24)
+		case h >= 1:
+			return fmt.Sprintf("あと %d 時間", h)
+		}
+		return "あと 1 時間以内"
+	},
 	Home: "ホーム", Chats: "チャット", People: "人とタグ", Settings: "設定",
 
 	OnDuty: "当番中", PausedAll: "すべて一時停止中", Standby: "待機中", FaultTitle: "当番が止まっています", Trying: "試し書き中",
@@ -188,6 +212,7 @@ var ja = Text{
 			return "これから、Lark のすべての個人チャットとグループの新着に、本人のアカウントで自動返信します。"
 		}, Yes: "対応する"},
 		desk.GoLive:   {Title: fixed("実際に返信しますか？"), Body: body("これから、新着メッセージに本人のアカウントで自動返信します。"), Yes: "本番で返信"},
+		desk.Unwatch:  {Title: named("「%s」のためにこのメールを待つのをやめますか？"), Body: body("返信が届いてもセッションは再開しません。もう一度待つには、セッションに頼み直してください。メール自体は変わりません。"), Yes: "やめる"},
 		desk.Leave:    {Title: named("「%s」の担当を終了しますか？"), Body: body("グループには残り、セッションも閉じません。"), Yes: "担当を終了", Danger: true},
 		desk.Trust:    {Title: named("「%s」を信頼しますか？"), Body: body("頼まれたことを、AI が確認なしで引き受けて実行できます。" + stillAsksJa), Yes: "信頼する"},
 		desk.TrustAll: {Title: fixed("同僚全員を信頼しますか？"), Body: body("Lark の自社の同僚から頼まれたことを、AI が確認なしで引き受けて実行できます。社外の人は含みません。" + stillAsksJa), Yes: "同僚全員を信頼"},
@@ -199,6 +224,7 @@ var ja = Text{
 		desk.Open: named("「%s」を開きました"), desk.Close: named("「%s」を閉じました。いつでも開き直せます"),
 		desk.Agree: fixed("承認しました。セッションが続けます"), desk.Refuse: fixed("実行しないよう伝えました"),
 		desk.Cover: named("「%s」の対応を始めました"), desk.Hold: named("「%s」を一時停止しました"), desk.TurnOff: named("「%s」の対応を終了しました"), desk.Leave: named("「%s」の担当を終了しました"),
+		desk.Unwatch: fixed("このメールを待つのをやめました"), desk.MailStart: fixed("新着メールの確認を始めました"),
 		desk.Reopen: named("「%s」のセッションを開き直しました"), desk.Forget: fixed("すべて忘れました"),
 	},
 

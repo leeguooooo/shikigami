@@ -66,6 +66,35 @@ var en = Text{
 		return why
 	},
 	Open: "Open", OpenAgain: "Open again", Follows: named("follows “%s”"),
+	Mail: "Mail", MailWaits: "Waiting for", MailSub: "The session wakes when an answer comes. The mails themselves are not shown here.",
+	NoMail: "Not waiting for any mail", NoMailSub: "Tell a session “ask them by mail and carry on when they answer”,\nor “tell me when they write”, and it shows up here",
+	NoSubject: "A mail", MailStopped: "Nothing looks for new mail now, so an answer would wake nobody.", MailStart: "Start looking",
+	MailUnread: "The mailbox cannot be read; its password has probably expired. Tell a session to check the mail-use sign-in.", MailNone: "no answer yet", MailNotYet: "none yet", MailStop: "Stop waiting…",
+	NewMail: func(from, subject string) string {
+		switch {
+		case subject == "":
+			return "New mail from " + from
+		case from == "":
+			return "New mail titled “" + subject + "”"
+		}
+		return "New mail from " + from + " titled “" + subject + "”"
+	},
+	MailWith: named("with %s"), MailWakes: named("wakes “%s”"), MailOnce: named("%s or until one comes"),
+	MailCame: func(n int, ago string) string {
+		if n == 1 {
+			return "1 came, " + ago
+		}
+		return fmt.Sprintf("%d came, the last %s", n, ago)
+	},
+	MailLeft: func(d time.Duration) string {
+		switch h := int(d.Hours()); {
+		case h >= 48:
+			return fmt.Sprintf("for %d more days", h/24)
+		case h >= 1:
+			return fmt.Sprintf("for %d more h", h)
+		}
+		return "for less than an hour"
+	},
 	Home: "Overview", Chats: "Chats", People: "People and tags", Settings: "Settings",
 
 	OnDuty: "On call", PausedAll: "Everything is paused", Standby: "Standby", FaultTitle: "On-call has stopped", Trying: "Trial",
@@ -197,6 +226,7 @@ var en = Text{
 			return "From now on, new messages in every Lark direct chat and group are answered automatically from your account."
 		}, Yes: "Cover"},
 		desk.GoLive:   {Title: fixed("Answer for real?"), Body: body("From now on, new messages are answered automatically from your account."), Yes: "Answer for real"},
+		desk.Unwatch:  {Title: named("Stop waiting for this mail for “%s”?"), Body: body("An answer no longer wakes the session. To wait again, the session has to watch it anew. The mail itself is not touched."), Yes: "Stop waiting"},
 		desk.Leave:    {Title: named("Stop following “%s”?"), Body: body("You stay in the group, and the session stays open."), Yes: "Stop following", Danger: true},
 		desk.Trust:    {Title: named("Trust “%s”?"), Body: body("The AI may agree to what they ask and do it without asking you." + stillAsksEn), Yes: "Trust"},
 		desk.TrustAll: {Title: fixed("Trust all colleagues?"), Body: body("The AI may agree to what anybody of your organisation in Lark asks and do it without asking you. People from outside are not included." + stillAsksEn), Yes: "Trust all colleagues"},
@@ -208,6 +238,7 @@ var en = Text{
 		desk.Open: named("Opened “%s”"), desk.Close: named("Closed “%s”. It opens again at any time"),
 		desk.Agree: fixed("Agreed. The session goes on"), desk.Refuse: fixed("The session was told not to"),
 		desk.Cover: named("Covering “%s”"), desk.Hold: named("Paused “%s”"), desk.TurnOff: named("Turned off “%s”"), desk.Leave: named("No longer following “%s”"),
+		desk.Unwatch: fixed("No longer waiting for that mail"), desk.MailStart: fixed("Looking for new mail"),
 		desk.Reopen: named("Reopened the session of “%s”"), desk.Forget: fixed("Everything is forgotten"),
 	},
 

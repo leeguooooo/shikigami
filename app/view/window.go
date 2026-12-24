@@ -55,6 +55,8 @@ func (m *Model) window(vibrant ui.Reader[bool]) {
 							m.chats()
 						case pageSessions:
 							m.sessions()
+						case pageMail:
+							m.mail()
 						case pagePeople:
 							m.people()
 						case pageSettings:
@@ -105,6 +107,7 @@ func (m *Model) sidebar(vibrant ui.Reader[bool]) {
 			})
 			ui.SidebarItem(pageChats, icons.MessagesSquare, t.Chats)
 			ui.SidebarItem(pageSessions, icons.SquareTerminal, t.Sessions2)
+			ui.Show(func() bool { return m.snap.Get().Mail != nil }, func() { ui.SidebarItem(pageMail, icons.Mail, t.Mail) })
 			ui.SidebarItem(pagePeople, icons.Users, t.People)
 			ui.SidebarItem(pageSettings, icons.Settings, t.Settings)
 		}).Label(t.AppName).Style(s.Grow(1), s.Padding(4, 10), s.Background(s.Transparent))
@@ -303,6 +306,9 @@ func (m *Model) palette() {
 		add("p2", t.Chats, "", func() { m.Go(pageChats) }, key(ui.Key2))
 		add("p5", t.Sessions2, "", func() { m.Go(pageSessions) }, key(ui.Key3))
 		add("p3", t.People, "", func() { m.Go(pagePeople) }, key(ui.Key4))
+		if x.Mail != nil {
+			add("p6", t.Mail, "", func() { m.Go(pageMail) }, key(ui.Key5))
+		}
 		add("p4", t.Settings, "", func() { m.Go(pageSettings) }, key(ui.KeyComma))
 		for _, x := range m.past.Get().Items {
 			add("session:"+x.ID, x.Name, x.Project, func() { m.Do(desk.Action{Do: desk.Open, ID: x.ID, Name: x.Name}) })

@@ -9,7 +9,7 @@ import { spawnDetached } from "./detach.ts";
 import { selfCommand } from "./idle.ts";
 import {
   DEFAULT_INTERVAL_S, DEFAULT_TTL_MS, dmWake, matchText, noteWake, platformDir, pollOnce, pollerLogPath as wakePollerLogPath, pollerPath as wakePollerPath,
-  readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type NoteText, type Watch,
+  readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type About, type NoteText, type Watch,
 } from "./wake.ts";
 import { acquireLock } from "./store.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
@@ -124,7 +124,7 @@ export interface WakeCli {
 }
 
 /** A message the platform CLI just sent. position null = the poller looks it up. */
-export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null; match?: Record<string, string> }
+export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null; match?: Record<string, string>; about?: About }
 
 export interface PollerRecord { pid: number; interval: number; started: number; lastPoll?: number; lastError?: string; code?: string }
 
@@ -607,7 +607,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
   }
 
   /** Register a message the agent sent (or wants to watch) and make sure the poller runs. */
-  async function watch(input: { id: string; chat: string; as: Identity; owner: string; ttlMs: number; chatWide: boolean; once: boolean; thread?: string | null; position?: number | null; match?: Record<string, string> }, L: WakeText, env: NodeJS.ProcessEnv): Promise<Watch> {
+  async function watch(input: { id: string; chat: string; as: Identity; owner: string; ttlMs: number; chatWide: boolean; once: boolean; thread?: string | null; position?: number | null; match?: Record<string, string>; about?: About }, L: WakeText, env: NodeJS.ProcessEnv): Promise<Watch> {
     const w = registerWatch(input, env, Date.now(), P);
     console.error(L.watching(w.id, input.owner, new Date(w.expires).toLocaleString()));
     await reportPoller(L, env);

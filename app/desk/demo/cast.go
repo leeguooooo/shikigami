@@ -44,6 +44,9 @@ var cast = map[string]names{
 		"s13": "生成更新日志",
 		"a1":  "把星图 v1.8.2 发到生产。\n会重启两台服务，每台约 10 秒，期间请求会自动重试。\n撤回：切回 v1.8.1，大约 1 分钟。",
 		"a2":  "8 月的流水我这边少了 3 笔，单号发你了。麻烦今天下班前帮忙看下是不是漏推，我好把月报关掉。",
+		"m1":  "九月报价单",
+		"m2":  "十月场地合同",
+		"m3":  "发票",
 	},
 	"en": {
 		"o1":  "Priya Raman",
@@ -84,6 +87,9 @@ var cast = map[string]names{
 		"s13": "Write the changelog",
 		"a1":  "Release Starmap v1.8.2 to production.\nTwo services restart, about 10 seconds each. Requests retry by themselves.\nTo undo: back to v1.8.1, about 1 minute.",
 		"a2":  "I am missing 3 payments for August and sent you the numbers. Could you check before the end of the day whether they were skipped? Then I can close the monthly report.",
+		"m1":  "Quote for September",
+		"m2":  "October venue contract",
+		"m3":  "Invoice",
 	},
 	"ja": {
 		"o1":  "桐谷 蓮",
@@ -124,6 +130,9 @@ var cast = map[string]names{
 		"s13": "更新履歴の作成",
 		"a1":  "スターマップ v1.8.2 を本番にリリースします。\nサービスを 2 台再起動します。1 台あたり約 10 秒で、その間のリクエストは自動で再試行されます。\n戻し方: v1.8.1 に切り替え、約 1 分。",
 		"a2":  "8 月の入金が 3 件足りません。番号はお送りしました。今日中に送信漏れか見てもらえますか？月次レポートを締めたいです。",
+		"m1":  "9 月分の見積書",
+		"m2":  "10 月の会場契約",
+		"m3":  "請求書",
 	},
 	"es": {
 		"o1":  "Lucía Ferrer",
@@ -164,5 +173,8 @@ var cast = map[string]names{
 		"s13": "Redactar las novedades",
 		"a1":  "Publicar Starmap v1.8.2 en producción.\nSe reinician dos servicios, unos 10 segundos cada uno. Las peticiones se reintentan solas.\nPara deshacerlo: volver a v1.8.1, alrededor de 1 minuto.",
 		"a2":  "Me faltan 3 pagos de agosto y te pasé los números. ¿Puedes mirar hoy si se quedaron sin enviar? Así cierro el informe mensual.",
+		"m1":  "Presupuesto de septiembre",
+		"m2":  "Contrato del local de octubre",
+		"m3":  "Factura",
 	},
 }

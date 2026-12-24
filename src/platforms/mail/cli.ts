@@ -12,8 +12,9 @@ import { wakeMessages } from "../../i18n-wake.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { WAKE_SPEC, parseTtl, wakeCommand, wakeCommands, type Sent, type WakeCli, type WakeText } from "../../wake-cli.ts";
 import { cliRunner } from "../run.ts";
+import type { About } from "../../wake.ts";
 import type { CliRun } from "../types.ts";
-import { MAIL_CHAT, MAIL_GID_RE, accounts, day, inboxTop, isObject, mailCliPath, mailId, mailJson, mailThread, refuseMail, showMail } from "./chat.ts";
+import { MAIL_CHAT, MAIL_GID_RE, accounts, day, inboxTop, isObject, line, mailCliPath, mailId, mailJson, mailThread, refuseMail, showMail, type Json } from "./chat.ts";
 
 export const MAIL_SPEC = { ...WAKE_SPEC, value: [...WAKE_SPEC.value, "from", "subject", "account"] } as const;
 
@@ -101,6 +102,9 @@ async function sentId(run: CliRun, chat: string, box: SentBox, subject: string, 
   return null;
 }
 
+/** What the app's list says about a mail that is there already. */
+const aboutMail = (mail: Json): About => ({ subject: line(mail.subject, 120), who: line(mail.from, 120) });
+
 /** mail-use refused before anything left: safe to correct and send again. Every other failure may have gone out. */
 const NOT_SENT = new Set(["auth_failed", "account_not_found", "invalid_argument", "email_not_found", "folder_not_found", "size_limit", "invalid_date", "ambiguous_account", "account_mismatch"]);
 
@@ -117,7 +121,7 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[], 
   if (kind === "reply" && (parsed.positional.length !== 1 || !MAIL_GID_RE.test(gid!))) return fail(T.replyForm);
   if (kind === "send" && (parsed.positional.length > 0 || value("--subject") === undefined || !parsed.values.has("--to"))) return fail(T.sendForm);
 
-  let chat = "", top = 0, box: SentBox | null = null, original: { id: string; thread: string | null } | null = null;
+  let chat = "", top = 0, box: SentBox | null = null, original: { id: string; thread: string | null; about: About } | null = null;
   const passed = [...args];
   if (real) {
     // Everything the watch needs is read first: if that fails, nothing has been sent.
@@ -127,7 +131,7 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[], 
         if (!shown.ok) return fail(T.notSent(T.unreadable(gid!, shown.error.message)), 1);
         const id = mailId(shown.value.message_id);
         chat = await account(run, value("--account-id") ?? gid!.slice(0, gid!.indexOf(":")), "--account-id", T);
-        if (id !== null) original = { id, thread: mailThread(shown.value) };
+        if (id !== null) original = { id, thread: mailThread(shown.value), about: aboutMail(shown.value) };
       } else {
         chat = await account(run, value("--account-id"), "--account-id", T);
       }
@@ -154,16 +158,17 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[], 
     return null;
   }
   // Answers to a reply carry the thread's first id, so the mail that was answered stands for the whole conversation.
-  if (kind === "reply" && original !== null) return { id: original.id, chat, as: "user", position: top, thread: original.thread };
+  if (kind === "reply" && original !== null) return { id: original.id, chat, as: "user", position: top, thread: original.thread, about: original.about };
 
   const subject = kind === "send" ? value("--subject")! : "";
   const id = (box === null ? null : await sentId(run, chat, box, subject, options.waits ?? [2000, 4000, 8000])) ?? mailId(r.value.message_id);
-  if (id !== null) return { id, chat, as: "user", position: top, thread: id };
+  const about = { subject: line(subject, 120), who: line((parsed.values.get("--to") ?? []).join(", "), 120) };
+  if (id !== null) return { id, chat, as: "user", position: top, thread: id, about };
   const to = (parsed.values.get("--to") ?? []).flatMap((x) => x.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []);
   if (subject.trim() === "") { fail(T.nothingToWatch, 1); return null; }
   const match = { ...(to.length === 1 ? { from: to[0]! } : {}), subject };
   console.error("shikigami mail: " + T.bySubject(to.length === 1));
-  return { id: filterId(chat, match), chat, as: "user", position: top, thread: null, match };
+  return { id: filterId(chat, match), chat, as: "user", position: top, thread: null, match, about };
 }
 
 const FLAGS = [
@@ -254,7 +259,7 @@ async function watch(cli: WakeCli, T: ReturnType<typeof sendMessages>, parsed: {
   if (bin === null) throw Error(L.noCli);
   const run = cli.runner(bin, env);
   const common = { as: "user" as const, owner: W.resolveOwner(flag("to"), L, env), ttlMs: parseTtl(flag("for"), L), chatWide: false, once: parsed.flags.has("once") };
-  let target: { id: string; thread: string | null; match?: Record<string, string> };
+  let target: { id: string; thread: string | null; match?: Record<string, string>; about?: About };
   let chat: string;
   if (gid !== undefined) {
     const shown = await showMail(run, gid);
@@ -262,7 +267,7 @@ async function watch(cli: WakeCli, T: ReturnType<typeof sendMessages>, parsed: {
     const id = mailId(shown.value.message_id);
     if (id === null) throw Error(L.lookupFailed(gid, "no Message-ID"));
     chat = await account(run, gid.slice(0, gid.indexOf(":")), "--account", T);
-    target = { id, thread: mailThread(shown.value) };
+    target = { id, thread: mailThread(shown.value), about: aboutMail(shown.value) };
   } else {
     chat = await account(run, flag("account"), "--account", T);
     const match = { ...(from !== undefined ? { from } : {}), ...(subject !== undefined ? { subject } : {}) };

@@ -59,7 +59,7 @@ type app struct {
 func main() {
 	made := flag.Bool("demo", false, "show made-up data")
 	scene := flag.String("scene", string(demo.Normal), "with -demo: normal, paused, trial, offline, failed, loading or empty")
-	page := flag.String("page", "", "home, chats, sessions, people or settings")
+	page := flag.String("page", "", "home, chats, sessions, mail, people or settings")
 	theme := flag.String("theme", "", "light or dark; the system's when empty")
 	flag.Parse()
 
@@ -290,7 +290,7 @@ func (a *app) menu() {
 			{Label: t.PauseAll + " / " + t.ResumeAll, Accelerator: "CmdOrCtrl+Shift+P", Click: click(a.m.Toggle)},
 		}},
 		{Label: t.MenuView, Submenu: []*mygo.MenuItem{
-			page(t.Home, "home", "CmdOrCtrl+1"), page(t.Chats, "chats", "CmdOrCtrl+2"), page(t.Sessions2, "sessions", "CmdOrCtrl+3"), page(t.People, "people", "CmdOrCtrl+4"),
+			page(t.Home, "home", "CmdOrCtrl+1"), page(t.Chats, "chats", "CmdOrCtrl+2"), page(t.Sessions2, "sessions", "CmdOrCtrl+3"), page(t.People, "people", "CmdOrCtrl+4"), page(t.Mail, "mail", "CmdOrCtrl+5"),
 			page(t.Settings, "settings", "CmdOrCtrl+,"), mygo.Separator(),
 			{Label: t.Search, Accelerator: "CmdOrCtrl+K", Click: click(func() { a.open(); a.m.Find() })},
 		}},

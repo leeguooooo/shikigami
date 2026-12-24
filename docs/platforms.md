@@ -102,6 +102,7 @@ shikigami mail unwatch <id>
 - A chat is a mailbox: the account id from `mail-use account list`. With several accounts, name one with `--account-id` after `--` for `send`, or `--account` for `watch`. `reply` and `watch` take a gid, `<account>:<folder>:<uid>`, as mail-use prints it. `list` shows the id that `unwatch` takes.
 - An answer is found by `In-Reply-To` and `References`, also further down the thread. mail-use does not print the Message-ID of what it sent, so Shikigami reads it from the copy in the Sent folder. If the server keeps no copy, it watches for new mail with the same subject from the recipient instead, and says so.
 - `--from` takes a whole address, `@domain`, or part of a name. `--subject` takes part of the subject. Both must fit when both are given. A sender's address can be forged, so a match proves nothing about who wrote.
+- The subject and the other side of a watched mail are kept with the watch on this Mac, for the [Mac app's](oncall.md#the-mac-app) list. The text is not.
 - One mail wakes one session: the watch on its thread, else the newest watch that fits.
 - Only the INBOX is read, once a minute. Mail that a server rule files elsewhere, or that lands in spam, wakes nobody. Mail from your own accounts wakes nobody either.
 - The wake quotes the beginning of the text as data, up to 2,500 bytes with the subject. `mail-use email show <gid>` prints the rest. Links are removed and attachments are only named, never downloaded.

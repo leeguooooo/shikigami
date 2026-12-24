@@ -56,7 +56,12 @@ export interface Watch {
   once?: boolean;
   /** Wake on any later message in the chat that fits (ChatPlatform.matches): a mailbox watched for a sender or subject. */
   match?: Record<string, string>;
+  /** What a list shows of it, where the id says nothing to people (mail). Written by somebody else: only ever shown. */
+  about?: About;
+  /** When it last woke its session. */
+  answered?: number;
 }
+export interface About { subject: string; who: string }
 
 export interface WakeState {
   v: 1;
@@ -363,6 +368,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
         state.watches = state.watches.filter((x) => x.id !== w.id);
       } else if (w !== undefined) {
         w.replies = [...w.replies, id].slice(-REPLIES_KEEP);
+        if (!retry) w.answered = now();
         w.expires = Math.max(w.expires, Math.min(now() + DEFAULT_TTL_MS, w.created + MAX_LIFETIME_MS));
       }
       return retry;
@@ -459,6 +465,7 @@ export interface RegisterInput {
   position?: number | null;
   once?: boolean;
   match?: Record<string, string>;
+  about?: About;
 }
 
 export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now = Date.now(), platform: ChatPlatform = defaultChatPlatform()): Watch {
@@ -474,6 +481,8 @@ export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now 
       replies: existing?.replies ?? [],
       ...(input.once === true ? { once: true } : {}),
       ...(input.match !== undefined ? { match: input.match } : {}),
+      ...((input.about ?? existing?.about) !== undefined ? { about: input.about ?? existing!.about } : {}),
+      ...(existing?.answered !== undefined ? { answered: existing.answered } : {}),
     };
     state.watches = [...state.watches.filter((w) => w.id !== input.id), watch];
     // A message we sent ourselves is never a reply to wake on.

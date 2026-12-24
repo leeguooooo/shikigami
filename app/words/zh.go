@@ -57,6 +57,30 @@ var zh = Text{
 		return chat
 	},
 	Open: "打开", OpenAgain: "重新打开", Follows: named("跟进「%s」"),
+	Mail: "邮件", MailWaits: "在等的邮件", MailSub: "对方一回信，就会叫醒那个会话。这里不显示邮件正文。",
+	NoMail: "没有在等的邮件", NoMailSub: "跟会话说「发邮件问一下某某，等回信了接着做」，\n或者「某某来邮件就告诉我」，就会列在这里",
+	NoSubject: "一封邮件", MailStopped: "现在没有在查新邮件，回信来了也不会叫醒会话。", MailStart: "开始查",
+	MailUnread: "读不了邮箱，多半是授权码过期了。跟会话说一声「检查一下 mail-use 的登录」。", MailNone: "还没有回信", MailNotYet: "还没来", MailStop: "不等了…",
+	NewMail: func(from, subject string) string {
+		switch {
+		case subject == "":
+			return from + " 发来的新邮件"
+		case from == "":
+			return "标题有「" + subject + "」的新邮件"
+		}
+		return from + " 发来的、标题有「" + subject + "」的新邮件"
+	},
+	MailWith: named("和 %s 的邮件"), MailWakes: named("叫醒「%s」"), MailOnce: named("%s，来一封就停"),
+	MailCame: func(n int, ago string) string { return fmt.Sprintf("来了 %d 封，最近一封 %s", n, ago) },
+	MailLeft: func(d time.Duration) string {
+		switch h := int(d.Hours()); {
+		case h >= 48:
+			return fmt.Sprintf("再等 %d 天", h/24)
+		case h >= 1:
+			return fmt.Sprintf("再等 %d 小时", h)
+		}
+		return "不到 1 小时后停"
+	},
 	Home: "总览", Chats: "对话", People: "人和标签", Settings: "设置",
 
 	OnDuty: "正在值班", PausedAll: "已全部暂停", Standby: "待命中", FaultTitle: "值班中断了", Trying: "试写中",
@@ -188,6 +212,7 @@ var zh = Text{
 			return "从现在起，飞书里所有私聊和群的新消息都会用你的账号自动回复。"
 		}, Yes: "接管"},
 		desk.GoLive:   {Title: fixed("开始正式代答？"), Body: body("从现在起，新消息会用你的账号自动回复。"), Yes: "正式代答"},
+		desk.Unwatch:  {Title: named("不再为「%s」等这封邮件？"), Body: body("来了回信也不会叫醒它。要接着等，得让会话重新盯。邮件本身不动。"), Yes: "不等了"},
 		desk.Leave:    {Title: named("不再跟进「%s」？"), Body: body("你仍在群里，会话也不会关。"), Yes: "不再跟进", Danger: true},
 		desk.Trust:    {Title: named("信任「%s」？"), Body: body("对方托的事，AI 可以直接替你答应、直接做。" + stillAsks), Yes: "信任"},
 		desk.TrustAll: {Title: fixed("信任所有同事？"), Body: body("飞书里本公司的同事托的事，AI 可以直接替你答应、直接做，外部的人除外。" + stillAsks), Yes: "信任所有同事"},
@@ -199,6 +224,7 @@ var zh = Text{
 		desk.Open: named("已打开「%s」"), desk.Close: named("已关闭「%s」，随时能开回来"),
 		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"),
 		desk.Cover: named("已接管「%s」"), desk.Hold: named("已暂停「%s」"), desk.TurnOff: named("已关闭「%s」"), desk.Leave: named("不再跟进「%s」"),
+		desk.Unwatch: fixed("不等这封邮件了"), desk.MailStart: fixed("开始查新邮件了"),
 		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),
 	},
 

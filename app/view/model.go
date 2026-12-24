@@ -30,6 +30,7 @@ const (
 	pageHome     = "home"
 	pageChats    = "chats"
 	pageSessions = "sessions"
+	pageMail     = "mail"
 	pagePeople   = "people"
 	pageSettings = "settings"
 )
