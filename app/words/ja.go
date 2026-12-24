@@ -114,8 +114,9 @@ var ja = Text{
 	WantsToSend: func(who, chat string) string {
 		return fmt.Sprintf("%sが「%s」に送信しようとしています", who, chat)
 	},
-	Refuse: "却下", AgreeDots: "承認…",
-	Look: "要確認",
+	Refuse: "却下", AgreeDots: "承認…", AskTomorrow: "明日の朝に確認", WaitForYou: "返答待ちのセッション", InBackground: "コマンドが実行中",
+	AsksAgain: func(t time.Time) string { return since("ja", t) + " にもう一度確認" },
+	Look:      "要確認",
 
 	CoverChat: "チャットを選ぶ", SearchChats: "人やグループを検索", Searching: "ほかのチャットを探しています", NoMatch: "見つかりません",
 
@@ -128,7 +129,7 @@ var ja = Text{
 		desk.ReasonOpen: "返信していません。相手が待っているかもしれません", desk.ReasonLook: "「確認します」と返しました。ご確認ください", desk.ReasonTag: "タグにより送信していません。ご自身で返信してください",
 	},
 
-	Sessions: map[desk.Session]string{desk.NoSession: "セッションなし", desk.Idle: "待機中", desk.Working: "作業中", desk.Closed: "終了"},
+	Sessions: map[desk.Session]string{desk.NoSession: "セッションなし", desk.Idle: "待機中", desk.Waiting: "返答待ち", desk.Working: "作業中", desk.Closed: "終了"},
 
 	Kind: func(app desk.App, scope desk.Scope) string {
 		return map[desk.App]string{desk.Lark: "Lark", desk.WeChat: "WeChat"}[app] + map[desk.Scope]string{desk.Person: " 個人チャット", desk.Group: " グループ"}[scope]
@@ -227,7 +228,7 @@ var ja = Text{
 	},
 	Done: map[desk.Verb]func(string) string{
 		desk.Open: named("「%s」を開きました"), desk.Close: named("「%s」を閉じました。いつでも開き直せます"),
-		desk.Agree: fixed("承認しました。セッションが続けます"), desk.Refuse: fixed("実行しないよう伝えました"),
+		desk.Agree: fixed("承認しました。セッションが続けます"), desk.Refuse: fixed("実行しないよう伝えました"), desk.Later: fixed("明日の朝 9 時にもう一度確認します"),
 		desk.Cover: named("「%s」の対応を始めました"), desk.Hold: named("「%s」を一時停止しました"), desk.TurnOff: named("「%s」の対応を終了しました"), desk.Leave: named("「%s」の担当を終了しました"),
 		desk.Unwatch: fixed("このメールを待つのをやめました"), desk.MailStart: fixed("新着メールの確認を始めました"),
 		desk.Reopen: named("「%s」のセッションを開き直しました"), desk.Forget: fixed("すべて忘れました"),

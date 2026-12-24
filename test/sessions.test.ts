@@ -259,3 +259,12 @@ test("Codex: its own titles, no subagents, resumed its own way", async () => {
   expect((await held.list()).items[0]).toMatchObject({ state: "idle" });
   expect(held.closing(U(1)).why).toBe("unknown");
 });
+
+test("one that stands at a question is told apart from one that works, and from one with a command left running", async () => {
+  for (const [n, status] of [[1, "waiting"], [2, "busy"], [3, "shell"], [4, "idle"]] as const) { talk(U(n), said("user", "第" + n)); runs(n, U(n), { status }); }
+  const s = new Sessions(deps); s.refresh();
+  const by = Object.fromEntries((await s.list("", true)).items.map((p) => [p.id[0], [p.state, p.waits, p.background]]));
+  expect(by).toEqual({ 1: ["working", true, false], 2: ["working", false, false], 3: ["idle", false, true], 4: ["idle", false, false] });
+  // Closing any of the first three would lose something.
+  expect([1, 2, 3, 4].map((n) => s.closing(U(n)).why)).toEqual(["working", "working", "working", undefined]);
+});

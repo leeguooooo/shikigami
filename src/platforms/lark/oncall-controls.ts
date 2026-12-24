@@ -2,7 +2,8 @@
 import type { Desk } from "./oncall.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
-import { decide, letGo, recall } from "./oncall-ask.ts";
+import { decide, letGo, postpone, recall } from "./oncall-ask.ts";
+import { morning, soon } from "./oncall-later.ts";
 import { end } from "./oncall-mandate.ts";
 import { EVERYBODY } from "./trust.ts";
 import { cancel, followList, move, otherTimes } from "./followup.ts";
@@ -24,6 +25,8 @@ export type Act =
   | { do: "leave"; chat: string; name: string; owner: string; direct?: boolean }
   /** The user's answer to a session's request. */
   | { do: "answer"; id: string; yes: boolean; always?: boolean }
+  /** Ask the user again in an hour, or in the morning. */
+  | { do: "later"; id: string; to: "hour" | "morning" }
   /** Read-only work of this session is asked about again. */
   | { do: "recall"; owner: string }
   /** A mandate for a kind of work ends. */
@@ -142,6 +145,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "fact":
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
       return panel?.kind === "duty" && act.ok ? edit(act.id) : panel?.kind === "know" || panel?.kind === "duty" ? list() : panel;
+    case "later": if (!postpone(desk, act.id, act.to === "hour" ? soon(now) : morning(now))) throw Error("Already answered"); return undefined;
     case "recall": recall(desk, act.owner); return undefined;
     case "end": end(desk, act.id, now); return undefined;
     case "free":

@@ -35,9 +35,9 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 		return s
 	}
 	s.Asks = []desk.Ask{
-		{ID: "a1", From: n["s2"], At: ago(6), CanOpen: true,
+		{ID: "a1", From: n["s2"], At: ago(6), CanOpen: true, CanLater: true,
 			Text: n["a1"]},
-		{ID: "a2", From: n["s1"], At: ago(23), CanOpen: true, To: n["c2"],
+		{ID: "a2", From: n["s1"], At: ago(23), CanOpen: true, CanLater: true, To: n["c2"],
 			Text: n["a2"]},
 	}
 	s.Chats = []desk.Chat{
@@ -116,7 +116,7 @@ func threads(scene Scene, now time.Time, n names) []desk.Thread {
 		open(t("s2", n["s2"], "starmap", "starmap", 6), desk.Working, "Rex", n["c3"]),
 		open(t("s3", n["s3"], "ledger", "ledger", 38), desk.Idle, "Rex", ""),
 		t("s4", n["s4"], "starmap", "starmap-login", 54),
-		open(t("s5", n["s5"], "starmap", "starmap", 60*3), desk.Idle, "iTerm", ""),
+		open(t("s5", n["s5"], "starmap", "starmap", 60*3), desk.Waiting, "iTerm", ""),
 		t("s6", n["s6"], "notes", "notes", 60*20),
 		t("s7", n["s7"], "starmap", "starmap", 2*day),
 		t("s8", n["s8"], "ledger", "ledger", 3*day),

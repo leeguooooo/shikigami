@@ -100,8 +100,8 @@ func (m *Model) sidebar(vibrant ui.Reader[bool]) {
 		ui.Box().Style(s.Height(barHeight), s.NoShrink(true)).DragWindow()
 		ui.Sidebar(m.page, func() {
 			ui.SidebarItem(pageHome, icons.House, t.Home).Children(func() {
-				ui.Show(func() bool { return m.phase.Get() == ready && len(m.snap.Get().Asks) > 0 }, func() {
-					ui.Badge(func() string { return fmt.Sprint(len(m.snap.Get().Asks)) }).
+				ui.Show(func() bool { return m.phase.Get() == ready && len(due(m.snap.Get().Asks)) > 0 }, func() {
+					ui.Badge(func() string { return fmt.Sprint(len(due(m.snap.Get().Asks))) }).
 						Style(s.Background(s.LightDark(s.Hex("#d0453e"), s.Hex("#d0453e"))), s.TextColor(s.RGB(255, 255, 255)), s.FontWeight(s.Semibold))
 				})
 			})

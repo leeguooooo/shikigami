@@ -12,6 +12,8 @@ shikigami open 5d9ec432         # go back to one
 
 You can also ask any agent session: "open the one from yesterday where we changed the login". The [Mac app](../app/README.md) has the same list with buttons.
 
+Sessions that stand at a permission prompt or a question of the agent come first, under "waits for you". One whose turn is over while a command of it still runs says so. Claude Code reports both; Codex does not.
+
 ## What `open` does
 
 | The session | What happens |

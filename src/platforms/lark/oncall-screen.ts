@@ -13,7 +13,7 @@ import { fresh, LINES, ROWS, pausedChats, perform, shownItems, type Act, type By
 import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
-import { askWords, marks } from "./oncall-ask.ts";
+import { askWords, laterTime, laterWords, marks } from "./oncall-ask.ts";
 import { freeWords, mandateWords } from "./oncall-mandate.ts";
 import { order, type Fact, type Rule } from "./know.ts";
 import { clockText, timeText, words as followText, type Followed } from "./followup.ts";
@@ -157,8 +157,8 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   if (s.asks.length > 0) lines.push("", w.asks);
   for (const a of s.asks) {
     const block = links.pane(a.owner);
-    lines.push("  " + time(a.at, lang) + "  " + safe(a.owner), ...whole(a.text), ...marks(a, lang).map((x) => "    " + x));
-    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [askWords[lang].button, a.offer ? act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true, always: true } }) : undefined], [w.noDo, act({ do: "answer", id: a.id, yes: false })], [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
+    lines.push("  " + time(a.at, lang) + "  " + safe(a.owner), ...whole(a.text), ...marks(a, lang).map((x) => "    " + x), ...(a.later ? ["    " + laterWords[lang].at(laterTime(a.later, lang))] : []));
+    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [askWords[lang].button, a.offer ? act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true, always: true } }) : undefined], [w.noDo, act({ do: "answer", id: a.id, yes: false })], ...(a.later || a.follow ? [] : (["hour", "morning"] as const).map((to): To[number] => [laterWords[lang][to], act({ do: "later", id: a.id, to })])), [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
   }
   if (s.reads.length > 0) lines.push("", askWords[lang].list);
   for (const r of s.reads) {

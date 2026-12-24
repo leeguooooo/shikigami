@@ -569,6 +569,11 @@ func (c *Client) Sessions(ctx context.Context, query string, all bool) (h desk.H
 	if err == nil {
 		err = json.Unmarshal(got.OK, &h)
 	}
+	for i := range h.Items {
+		if h.Items[i].Waits {
+			h.Items[i].State = desk.Waiting
+		}
+	}
 	return h, err
 }
 
