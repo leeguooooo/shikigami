@@ -332,7 +332,7 @@ test("a request says when the session's own check stopped it, before and in the 
 test("what on-call wrote around a request is in the app's language; the message itself stays as it is", async () => {
   desk.set("locale", "zh");
   updateState(process.env, (x) => { (x as unknown as { party: object }).party = { members: [{ chat: "oc_g", owner: "claude-a", title: "联调群" }] }; });
-  const f = note(desk, { target: lin, time: "in 30 minutes", wish: "接口好了没", owner: "claude-a" });
+  const f = note(desk, { target: lin, time: "in 30 minutes", wish: "接口好了没", owner: "claude-a" }, new Date(now).setHours(12, 0, 0, 0)); // at night it would ask back
   const put = (id: string, more: object) => desk.set("ask:" + id, { id, owner: "claude-a", at: now, state: "open", ...more });
   put("m1", { text: toChat("联调群", "zh") + "\n\n你好\n\n先给你看：图", message_for: { chat: "oc_g", hash: "h" } });
   put("f1", { text: words.zh.show("小林") + "\n\n好了没\n\n" + words.zh.because + "有图", follow: "lark:" + f.id });

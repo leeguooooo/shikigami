@@ -63,6 +63,11 @@ func fake(kind string) {
 		_ = json.Unmarshal(in.Bytes(), &m)
 		switch m.Do {
 		case "hello":
+			if kind == "phone" && strings.Contains(in.Text(), `"phones":true`) {
+				say(`{"id":%d,"ok":{"protocol":1,"can":["pause"]}}`, m.ID)
+				say(`{"event":"phone","want":true}`)
+				continue
+			}
 			if kind == "language" {
 				say(`{"id":%d,"ok":{"protocol":1,"can":["chat"]}}`, m.ID)
 				say(`{"event":"state","state":{"version":%q}}`, m.Locale)
@@ -108,6 +113,11 @@ func fake(kind string) {
 			} else {
 				say(`{"id":%d,"error":"expired","message":""}`, m.ID)
 			}
+		case "phones":
+			say(`{"id":%d,"ok":{}}`, m.ID)
+			if strings.Contains(in.Text(), `"error":"no network"`) {
+				say(`{"event":"phone","answer":{"key":"k","yes":true}}`)
+			}
 		case "sessions":
 			say(`{"event":"sessions"}`)
 			say(`{"id":%d,"ok":{"hidden":3,"more":0,"reading":true,"items":[{"id":"s1","name":%q,"agent":"claude","dir":"/a","project":"a","state":"idle","app":"Rex","chat":"","last":"2026-01-02T03:04:05Z","pinned":true,"missing":false,"command":"cd /a"}]}}`, m.ID, m.Query)
@@ -148,6 +158,31 @@ func TestState(t *testing.T) {
 	x := s.Chats[0]
 	if s.ReadOnly || s.Version != "1.2.3" || s.Healthy != -1 || !s.WeChatAll || !s.Checked.IsZero() || s.Started.IsZero() || x.Name != "小林" || x.Reason != desk.ReasonLimit || x.State != desk.Stuck || !s.Trusts[0].Group {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// Shikigami asks for a link, hears what came of it, and passes on the answer.
+func TestPairing(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, got := New(), make(chan string, 1)
+	c.Locate = func() (Command, error) { return Command{Args: []string{self}, Env: env("FAKE", "phone")}, nil }
+	c.Pairing = &Pairing{
+		Now:    func() Pair { return Pair{Asking: &Asking{Key: "k"}} },
+		Open:   func() error { return errors.New("no network") },
+		Answer: func(key string, yes bool) { got <- fmt.Sprint(key, yes) },
+	}
+	c.Start()
+	t.Cleanup(c.Close)
+	select {
+	case x := <-got:
+		if x != "ktrue" {
+			t.Error(x)
+		}
+	case <-within(t).Done():
+		t.Fatal("no answer")
 	}
 }
 

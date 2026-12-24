@@ -16,6 +16,7 @@ import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
 import { ask, asked } from "./oncall-ask.ts";
+import { phone } from "./oncall-phone.ts";
 import { byMessage, followup } from "./followup.ts";
 import { know } from "./know.ts";
 import { app } from "./oncall-app.ts";
@@ -181,6 +182,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "note") return note(desk, rest);
   if (op === "trusted") return trusted(desk, rest);
   if (op === "asked") return asked(desk, rest);
+  if (op === "phone") return phone(desk, rest, { now: Date.now, sleep: Bun.sleep, start: () => desk.exec("open", "-g", "-b", "com.leeguooooo.shikigami.app"), running: receiverRunning });
   if (op === "followup") return followup(desk, rest, receiverRunning, session);
   if (op === "know") return know(desk, rest);
   if (op === "ask") {

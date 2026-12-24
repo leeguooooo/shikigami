@@ -105,6 +105,7 @@ type Text struct {
 	ScanCode, PasteLink, NotALink, NoCamera, Connecting string
 	CompareTitle, CompareSub, TurnedAway, NoAnswer      string
 	MacSection, Unpair, UnpairSub, PairAgain            string
+	AlreadyPaired                                       func(mac string) string
 
 	// Questions: the title, what it means, and the button that does it.
 	Ask    map[desk.Verb]Question

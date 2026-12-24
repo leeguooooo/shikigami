@@ -71,6 +71,8 @@ func main() {
 		client.Speak(i18n.Base(t.Locale))
 		m.Speak(t)
 	})
+	// A link from a mail, a chat or the camera. It may also be what starts the app.
+	mygo.App.OnOpenURL(m.Invite)
 	mygo.App.WhenReady(func() {
 		var win *mygo.Window
 		remote := view.Remote{
@@ -95,6 +97,7 @@ func main() {
 	})
 	mygo.Power.OnResume(func() {
 		m.Tick()
+		mac.Wake()
 		client.Wake()
 	})
 	if err := mygo.App.Run(); err != nil {

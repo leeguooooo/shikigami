@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -21,12 +22,16 @@ type Mac struct {
 	// dial is replaced in tests.
 	dial func(ctx context.Context, address, node string) (net.Conn, error)
 	mu   sync.Mutex
+	// waits is the connection on which an answer is due.
+	waits net.Conn
 }
 
 type known struct {
 	Node    string `json:"node"`
 	Address string `json:"address"`
 	Name    string `json:"name"`
+	// Next is a Mac that has not agreed yet.
+	Next *known `json:"next,omitempty"`
 }
 
 func NewMac(store Store) *Mac { return &Mac{Store: store, dial: dial} }
@@ -54,53 +59,144 @@ func (m *Mac) Forget() error {
 	return m.Store.Save(nil)
 }
 
-// IsLink says whether a code that was scanned is one of ours.
-func IsLink(s string) bool {
-	s, ok := strings.CutPrefix(strings.TrimSpace(s), scheme)
+// IsLink says whether what was scanned, opened or pasted is one of ours.
+func IsLink(s string) bool { _, ok := addressIn(s); return ok }
+
+func addressIn(link string) (string, bool) {
+	link = strings.TrimSpace(link)
+	a, ok := strings.CutPrefix(link, scheme)
 	if !ok {
-		return false
+		a, ok = strings.CutPrefix(link, page)
 	}
-	_, err := tailcat.ParseAddr(tailcat.Addr(s))
-	return err == nil
+	if !ok {
+		return "", false
+	}
+	_, err := tailcat.ParseAddr(tailcat.Addr(a))
+	return a, err == nil
 }
 
 // Pair asks the Mac behind a link to take this phone. It calls code with what
-// both have to show, and waits for the user's answer over there. The Mac that
-// was paired before stays until the new one agreed.
+// both have to show, and waits for the user's answer over there, also when the
+// connection ends meanwhile. The Mac that was paired before stays until the new
+// one agreed.
 func (m *Mac) Pair(ctx context.Context, link, name string, code func(string)) error {
-	if !IsLink(link) {
+	address, ok := addressIn(link)
+	if !ok {
 		return ErrLink
 	}
-	node, err := key.NewNode().MarshalText()
+	old, err := m.load()
 	if err != nil {
 		return err
 	}
-	k := known{Node: string(node), Address: strings.TrimPrefix(strings.TrimSpace(link), scheme)}
-	c, in, v, err := m.greet(ctx, k, name)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	if v.Code != "" {
-		code(v.Code)
-		stop := context.AfterFunc(ctx, func() { _ = c.Close() })
-		defer stop()
-		_ = c.SetReadDeadline(time.Now().Add(openFor))
-		v = verdict{}
-		if !in.Scan() {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return ErrRefused
+	// The system may have ended the app while the user agreed elsewhere: with
+	// the same key, the Mac knows it again.
+	k := known{Address: address}
+	if old.Next != nil && old.Next.Address == address {
+		k.Node = old.Next.Node
+	} else {
+		node, err := key.NewNode().MarshalText()
+		if err != nil {
+			return err
 		}
-		if err := json.Unmarshal(in.Bytes(), &v); err != nil {
+		k.Node = string(node)
+		old.Next = &k
+		if err := m.save(old); err != nil {
 			return err
 		}
 	}
-	if !v.Paired {
-		return ErrRefused
+	ctx, cancel := context.WithTimeout(ctx, openFor)
+	defer cancel()
+	shown := ""
+	for {
+		v, err := m.wait(ctx, k, name, func(c string) {
+			if c != shown {
+				shown = c
+				code(c)
+			}
+		})
+		switch {
+		case err == nil && v.Paired:
+			return m.save(known{Node: k.Node, Address: k.Address, Name: nameOf(v.Name)})
+		case err == nil:
+			old.Next = nil
+			return errors.Join(ErrRefused, m.save(old))
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case shown == "" || errors.Is(err, ErrVersion):
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
-	k.Name = nameOf(v.Name)
+}
+
+// wait is one connection to a Mac that may have to ask its user first.
+func (m *Mac) wait(ctx context.Context, k known, name string, code func(string)) (verdict, error) {
+	reach, stop := context.WithTimeout(ctx, 20*time.Second)
+	c, in, v, err := m.greet(reach, k, name)
+	stop()
+	if err != nil {
+		return v, err
+	}
+	defer c.Close()
+	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
+	m.mu.Lock()
+	m.waits = c
+	m.mu.Unlock()
+	end := make(chan struct{})
+	defer close(end)
+	if v.Beats {
+		go func() {
+			for {
+				select {
+				case <-end:
+					return
+				case <-time.After(beat):
+					_ = c.SetWriteDeadline(time.Now().Add(patience))
+					if _, err := c.Write([]byte("{}\n")); err != nil {
+						_ = c.Close()
+						return
+					}
+				}
+			}
+		}()
+	}
+	quiet := openFor
+	if v.Beats {
+		quiet = patience
+	}
+	for v.Code != "" {
+		code(v.Code)
+		_ = c.SetReadDeadline(time.Now().Add(quiet))
+		if !in.Scan() {
+			if in.Err() != nil {
+				return v, in.Err()
+			}
+			return v, io.ErrUnexpectedEOF
+		}
+		v = verdict{}
+		if err := json.Unmarshal(in.Bytes(), &v); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// Wake connects anew at once if it waits for an answer: what there was may have
+// ended while the phone slept.
+func (m *Mac) Wake() {
+	m.mu.Lock()
+	c := m.waits
+	m.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func (m *Mac) save(k known) error {
 	b, err := json.Marshal(k)
 	if err != nil {
 		return err

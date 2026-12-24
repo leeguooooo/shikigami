@@ -80,11 +80,18 @@ Only an app signed by the author of Shikigami may change anything. The signature
 
 ### On your phone
 
-The Mac app can let your iPhone switch on-call and answer requests. In its settings, choose Phone > Show code and scan it with Shikigami on the phone. Both then show the same six digits, and nothing is paired until you agree on the Mac. A code works for five minutes and for one phone.
+The Mac app can let your iPhone switch on-call and answer requests. There are two ways to connect it:
+
+- **At the Mac**: in the app's settings, choose Phone > Show code and scan it with Shikigami on the phone.
+- **From anywhere**: ask any session for the login link of your phone, also while the Mac is locked. It runs `shikigami lark oncall phone` and gives you the link. Open it on the phone.
+
+The phone then shows six digits. You get the same digits in your own Lark chat, on the on-call tab and in the Mac app, and nothing is paired until you agree in one of these places. In Lark, react with 👍 or reply with the digits. A link works for 30 minutes and for one phone. You may leave the phone's app to answer: it waits, and connects when you come back.
+
+Whoever can use your Lark account can agree there, as with [requests of sessions](#decisions-that-sessions-need-from-you). Without on-call in Lark, you agree on the Mac.
 
 The phone talks to the Mac app, and the Mac app to its own `shikigami lark oncall app`, so the rules above apply to a phone as well. The Mac has to be awake and online with the app running. A phone can pause and resume, cover and leave chats, change to a trial, and agree to or refuse requests. It cannot trust people, manage tags or what was learned, or open anything on the Mac. Remove a phone in the same settings, and its connection ends at once.
 
-The connection is [Tailcat](https://github.com/tailscale/tailcat), encrypted from the phone to the Mac and without an account. It is direct when the networks allow it. Otherwise it goes through Tailscale's free relays, which cannot read it, are limited in speed and come without a guarantee. The Mac app contacts them only while a phone is paired or a code is shown.
+The connection is [Tailcat](https://github.com/tailscale/tailcat), encrypted from the phone to the Mac and without an account. It is direct when the networks allow it. Otherwise it goes through Tailscale's free relays, which cannot read it, are limited in speed and come without a guarantee. The Mac app contacts them only while a phone is paired or a link is open. The link opens a page on GitHub that hands it to the phone's app. The secret in it is behind the `#`, which browsers do not send.
 
 There is no download of the phone's app yet. The [app's README](../app/README.md#the-phone) says how to build it.
 

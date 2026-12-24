@@ -231,17 +231,88 @@ func TestNobodyWithoutTheUser(t *testing.T) {
 	})
 }
 
-func TestAskingEndsWithThePhone(t *testing.T) {
+// To agree in Lark, the user may leave the app on the phone that asks.
+func TestAnsweredWhileThePhoneIsAway(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			h, w := setup(t)
+			open(t, h)
+			link := h.Status().Link
+			m := phone(w)
+			ctx, cancel := context.WithCancel(t.Context())
+			if err := m.Pair(ctx, link, "one", func(string) { cancel() }); err == nil {
+				t.Error("paired")
+			}
+			synctest.Wait()
+			a := h.Status().Asking
+			if a == nil {
+				t.Fatal("the question went with the phone")
+			}
+			if err := h.Answer(a.Key, yes); err != nil {
+				t.Fatal(err)
+			}
+			// It is another run of the app that comes back.
+			back := NewMac(m.Store)
+			back.dial = w.dial
+			err := back.Pair(t.Context(), link, "one", func(string) { t.Error("asked again") })
+			if yes && err != nil || !yes && !errors.Is(err, ErrRefused) {
+				t.Errorf("agreed %v: %v", yes, err)
+			}
+			if _, ok := back.Name(); ok != yes {
+				t.Errorf("agreed %v, paired %v", yes, ok)
+			}
+			h.Close()
+			synctest.Wait()
+		})
+	}
+}
+
+// Woken, the phone shows the same code and gets its answer.
+func TestWaitsThroughALostConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, w := setup(t)
+		open(t, h)
+		m, shown, done := phone(w), []string{}, make(chan error, 1)
+		go func() {
+			done <- m.Pair(t.Context(), h.Status().Link, "one", func(c string) { shown = append(shown, c) })
+		}()
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		a := h.Status().Asking
+		m.Wake()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if b := h.Status().Asking; a == nil || b == nil || *a != *b || len(shown) != 1 || shown[0] != a.Code {
+			t.Errorf("asked %+v, then %+v, shown %v", a, b, shown)
+		}
+		if err := h.Answer(a.Key, true); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		h.Close()
+		synctest.Wait()
+	})
+}
+
+// One that gave up does not keep another out.
+func TestAnotherTakesThePlace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, w := setup(t)
 		open(t, h)
 		ctx, cancel := context.WithCancel(t.Context())
-		if err := phone(w).Pair(ctx, h.Status().Link, "one", func(string) { cancel() }); err == nil {
-			t.Error("paired")
-		}
+		_ = phone(w).Pair(ctx, h.Status().Link, "one", func(string) { cancel() })
 		synctest.Wait()
-		if a := h.Status().Asking; a != nil {
-			t.Errorf("still asks: %+v", a)
+		old := h.Status().Asking
+		if err := join(t, h, phone(w), true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Answer(old.Key, true); err == nil {
+			t.Error("agreed to the one that is gone")
+		}
+		if s := h.Status(); len(s.Phones) != 1 || s.Phones[0].Key == old.Key {
+			t.Errorf("paired: %+v", s.Phones)
 		}
 		h.Close()
 		synctest.Wait()
@@ -307,7 +378,13 @@ func TestSift(t *testing.T) {
 }
 
 func TestLinks(t *testing.T) {
-	for _, bad := range []string{"", "https://example.com", scheme, scheme + "tcnonsense", "tc123"} {
+	_, w := setup(t)
+	for _, good := range []string{scheme + w.address, page + w.address, " " + page + w.address + "\n"} {
+		if a, ok := addressIn(good); !ok || a != w.address {
+			t.Errorf("%q: %q, %v", good, a, ok)
+		}
+	}
+	for _, bad := range []string{"", "https://example.com", scheme, scheme + "tcnonsense", "tc123", "https://example.com/#" + w.address} {
 		if IsLink(bad) {
 			t.Errorf("%q is no link", bad)
 		}

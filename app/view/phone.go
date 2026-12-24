@@ -89,6 +89,18 @@ func (m *Model) Phone(r Remote) {
 	})
 }
 
+// Invite takes a link that was opened outside of the app. It may come before
+// there is anything to see.
+func (m *Model) Invite(link string) {
+	m.post(func() {
+		if m.remote.Mac != nil && m.phase.Peek() != loading && m.fault.Peek() != desk.Unpaired {
+			m.say(ui.Toast{Title: m.T.AlreadyPaired(m.remote.Mac())})
+			return
+		}
+		m.invited.Set(link)
+	})
+}
+
 func (m *Model) unreached(why desk.Fault) {
 	w, known := m.T.Failures[why]
 	if !known || why == desk.Silent {
@@ -162,6 +174,16 @@ func (m *Model) join() {
 			})
 		}()
 	}
+	invited := func(link string) {
+		if link != "" {
+			m.post(func() { // not while the page is being made
+				m.invited.Set("")
+				take(link)
+			})
+		}
+	}
+	invited(m.invited.Peek())
+	ui.Watch(m.invited.Get, func(link, _ string) { invited(link) })
 	ui.DynamicOn(now.Get, func(x joining) {
 		switch x.at {
 		case "scan":
