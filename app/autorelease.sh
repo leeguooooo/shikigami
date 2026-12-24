@@ -55,7 +55,7 @@ last=$(git tag -l 'app-v*' --sort=-v:refname | head -1)
 version=$(git show "$sha:app/mygo.json" | plutil -extract version raw -o - -)
 if [ -n "$last" ]; then
   # Not for the iPhone's app, texts about the app, tests, or scripts such as this one.
-  if git merge-base --is-ancestor "$sha" "$last" || git diff --quiet "$last" "$sha" -- app ':!app/phone' ':!app/*.md' ':!app/*.sh' ':!app/**/*_test.go' ':!app/e2e.go'; then
+  if git merge-base --is-ancestor "$sha" "$last" || git diff --quiet "$last" "$sha" -- app ':!app/phone' ':!app/*.md' ':!app/*.sh' ':(exclude,glob)app/**/*_test.go' ':!app/e2e.go'; then
     [ -z "$dry" ] || say "nothing new since $last"
     exit 0
   fi

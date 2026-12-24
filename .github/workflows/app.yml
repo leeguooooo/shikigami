@@ -1,5 +1,6 @@
 name: Mac app
-# Apart from the checks of the command line, and without any secret: packages are signed and released by hand.
+# Apart from the checks of the command line, and without any secret: packages are signed and released on the
+# author's Mac (app/autorelease.sh).
 on:
   push:
     branches: [main]
