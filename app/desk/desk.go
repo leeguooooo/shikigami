@@ -252,6 +252,8 @@ type Snapshot struct {
 	Contacts []Contact
 	Rules    []TagRule
 
+	// Free is nil when shikigami is too old to say.
+	Free     *FreeHand
 	TrustAll bool
 	Trusts   []Trusted
 	Learning Learning
@@ -285,8 +287,11 @@ const (
 	Agree  Verb = "agree"
 	Refuse Verb = "refuse"
 
-	Trust       Verb = "trust"
-	Distrust    Verb = "distrust"
+	Trust    Verb = "trust"
+	Distrust Verb = "distrust"
+	// Sessions do what can be undone without asking.
+	Free        Verb = "free"
+	Unfree      Verb = "unfree"
 	TrustAll    Verb = "trustall"
 	DistrustAll Verb = "distrustall"
 

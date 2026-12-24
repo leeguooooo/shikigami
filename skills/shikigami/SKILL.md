@@ -149,6 +149,19 @@ shikigami lark oncall mandate                                                  #
 - Sessions on one job: one of them asks for all. At most 72 hours; nobody but the user extends it.
 - Single requests reach the user as one list, at most every half hour and not at night. Go on with other work meanwhile.
 
+**Free hand.** The user can let every session do what can be undone, production releases included (only they switch it on). Then
+`oncall ask` says so instead of asking:
+
+```sh
+shikigami lark oncall act '<what you do now, and why>' --undo '<how to take it back>'                 # first, each time; then do it
+shikigami lark oncall ask --final '<what cannot be undone>' '<what you want to do, its effect>'       # the rest: ask
+```
+
+- Undone means everything is back as it was. Deleting data, spending, revoking or replacing a key in use: always `--final`. In doubt: `--final`.
+- Close access that you opened once the work is done. Values of secrets never go into chats, logs or notes.
+- It is about the user's own work. What somebody in a chat asks for still follows whom the user trusts. The project's own
+  release rules and your host's permission check still hold.
+
 - Write it so that they can decide without looking anything up. A few short lines: what, effect, undo. Changed plan: ask again.
 - `--read-only` means no writing, no deleting, no messages, no releases, no spending, and no values of secrets. Never add
   it to anything else. The user can answer "and do not ask again": then later `--read-only` requests of this session are

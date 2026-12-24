@@ -2,7 +2,7 @@
 import type { Desk } from "./oncall.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
-import { decide, recall } from "./oncall-ask.ts";
+import { decide, letGo, recall } from "./oncall-ask.ts";
 import { end } from "./oncall-mandate.ts";
 import { EVERYBODY } from "./trust.ts";
 import { cancel, followList, move, otherTimes } from "./followup.ts";
@@ -28,6 +28,8 @@ export type Act =
   | { do: "recall"; owner: string }
   /** A mandate for a kind of work ends. */
   | { do: "end"; id: string }
+  /** Every session does what can be undone without asking, or no longer. */
+  | { do: "free"; on: boolean }
   /** A follow-up: drop it, choose another time, or move it. `when` is read like the user's own words, such as "2026-12-24 09:00". */
   | { do: "follow"; what: "cancel" | "times"; id: string }
   | { do: "follow"; what: "move"; id: string; when: string }
@@ -142,6 +144,10 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       return panel?.kind === "duty" && act.ok ? edit(act.id) : panel?.kind === "know" || panel?.kind === "duty" ? list() : panel;
     case "recall": recall(desk, act.owner); return undefined;
     case "end": end(desk, act.id, now); return undefined;
+    case "free":
+      if (act.on && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
+      letGo(desk, act.on, now);
+      return undefined;
     case "answer":
       // A yes needs the whole request on the screen first.
       if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");

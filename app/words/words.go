@@ -94,6 +94,8 @@ type Text struct {
 	// Settings.
 	Scope, AllLark, AllLarkSub, AllWeChat, AllWeChatSub, TrialMode, TrialModeSub  string
 	TrustSection, TrustAll, TrustAllSub, TrustedList, NobodyTrusted               string
+	FreeHand, FreeSub                                                             string
+	FreeDone                                                                      func(n int) string
 	LearnSection, KeepLearning, LearnOff, LearnSoon, ForgetAll, ForgetSub, Forget string
 	Learned                                                                       func(ago string) string
 	Reading                                                                       func(done, total int) string

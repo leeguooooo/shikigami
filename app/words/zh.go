@@ -159,6 +159,10 @@ var zh = Text{
 	Scope: "接管范围", AllLark: "接管整个飞书", AllLarkSub: "所有私聊和群的新消息都自动回复",
 	AllWeChat: "接管微信私聊", AllWeChatSub: "只回你说过话的人，公众号和陌生人不回，群要单独接管",
 	TrialMode: "试写", TrialModeSub: "只写草稿，不发出去",
+	FreeHand: "放手做", FreeSub: "能撤回的事，会话直接做，不再问你",
+	FreeDone: func(n int) string {
+		return "开着，已经做了 " + fmt.Sprint(n) + " 件。撤不回的仍然先问你"
+	},
 	TrustSection: "信任", TrustAll: "信任所有同事", TrustAllSub: "飞书里本公司的同事，不含外部的人",
 	TrustedList: "单独信任", NobodyTrusted: "还没有。没信任的人要你答应什么，都会先问你",
 	LearnSection: "熟悉分工", KeepLearning: "从飞书聊天里学习", LearnOff: "没有在学习。记住的会保留", LearnSoon: "马上开始",
@@ -215,6 +219,7 @@ var zh = Text{
 		desk.Unwatch:  {Title: named("不再为「%s」等这封邮件？"), Body: body("来了回信也不会叫醒它。要接着等，得让会话重新盯。邮件本身不动。"), Yes: "不等了"},
 		desk.Leave:    {Title: named("不再跟进「%s」？"), Body: body("你仍在群里，会话也不会关。"), Yes: "不再跟进", Danger: true},
 		desk.Trust:    {Title: named("信任「%s」？"), Body: body("对方托的事，AI 可以直接替你答应、直接做。" + stillAsks), Yes: "信任"},
+		desk.Free:     {Title: fixed("打开「放手做」？"), Body: body("所有会话，能撤回的事都直接做，不再问你，包括发生产、改测试环境、临时放开权限。每件先记下怎么撤回，9 点和 21 点汇总给你。删数据、花钱、作废正在用的密钥，还有别的撤不回的事，仍然先问你。能不能撤回由会话自己判断。现在等你决定的请示会退回给会话，按这个规则重来。"), Yes: "打开"},
 		desk.TrustAll: {Title: fixed("信任所有同事？"), Body: body("飞书里本公司的同事托的事，AI 可以直接替你答应、直接做，外部的人除外。" + stillAsks), Yes: "信任所有同事"},
 		desk.Learn:    {Title: fixed("从飞书聊天里学习？"), Body: body("会读你最近 30 天说过话的聊天，最多 40 个。内容交给写草稿的模型处理，结果只存在这台 Mac。"), Yes: "开始学习"},
 		desk.Forget:   {Title: fixed("忘掉所有分工？"), Body: body("记住的内容会删掉，学习也会停。这一步不能撤销。"), Yes: "全部忘掉", Danger: true},

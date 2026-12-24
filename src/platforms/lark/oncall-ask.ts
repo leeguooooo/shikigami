@@ -9,7 +9,7 @@ import { selfCommand } from "../../idle.ts";
 import { dmWake } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
 import { textHash } from "./sent-log.ts";
-import { active, digest, end, grant, isStop, mandateWords } from "./oncall-mandate.ts";
+import { active, digest, end, freeWords, grant, isFree, isStop, mandateWords, setFree } from "./oncall-mandate.ts";
 
 export type Ask = {
   id: string;
@@ -38,6 +38,8 @@ export type Ask = {
   via?: "lark" | "tab" | "standing";
   /** The session says that it only looks. */
   readOnly?: boolean;
+  /** What of it cannot be undone, in the session's words. */
+  final?: string;
   /** The permission check of the session's own host stopped it. */
   blocked?: boolean;
   /** The user can answer it with "and do not ask again for read-only work". */
@@ -98,13 +100,13 @@ const phoneWords: Record<Locale, { title: string; text: (name: string, code: str
   es: { title: "📱 Un teléfono quiere conectarse a tu Mac", text: (n, c) => "«" + n + "» quiere conectarse a tu Mac. Debería mostrar: " + c + "\nPodrá controlar la guardia y aceptar solicitudes por ti. Puedes quitarlo después en Shikigami en el Mac, en Ajustes > Teléfono.", how: "Si el teléfono muestra el mismo número, 👍 o responde con los seis dígitos. Si no, o si no eres tú, 👎. Vale 30 minutos.", told: "Un teléfono quiere conectarse a tu Mac" },
 };
 /** What the user should know about a request besides its text. */
-export const marks = (a: Pick<Ask, "readOnly" | "blocked" | "mandate"> & { owner?: string }, l: Locale): string[] => [...(a.mandate ? [mandateWords[l].terms(a.mandate.hours, [...(a.owner ? [a.owner] : []), ...a.mandate.with])] : []), ...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
+export const marks = (a: Pick<Ask, "readOnly" | "blocked" | "mandate" | "final"> & { owner?: string }, l: Locale): string[] => [...(a.mandate ? [mandateWords[l].terms(a.mandate.hours, [...(a.owner ? [a.owner] : []), ...a.mandate.with])] : []), ...(a.final ? [freeWords[l].final + a.final] : []), ...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
 /** What comes before a message that waits for a yes. */
 export const toChat = (title: string, l: Locale): string => words[l].message(title);
 const lang = (desk: Desk): Locale => localeOf(desk.get("locale"));
 
 /** `relayed`: another session asks for the owner. Then what the user allowed the owner does not answer it, and it cannot be allowed for good. */
-export type About = { readOnly?: boolean; blocked?: boolean; relayed?: boolean; follow?: string; phone?: Ask["phone"]; mandate?: Ask["mandate"] };
+export type About = { readOnly?: boolean; final?: string; blocked?: boolean; relayed?: boolean; follow?: string; phone?: Ask["phone"]; mandate?: Ask["mandate"] };
 /** Put a request to the user. The same open request of the same session is not sent twice. */
 export async function ask(desk: Desk, owner: string, text: string, at = Date.now(), to?: Ask["message_for"], about: About = {}): Promise<Ask> {
   const p = about.phone && phoneWords[lang(desk)], body = p ? p.text(about.phone!.name, about.phone!.code.slice(0, 3) + " " + about.phone!.code.slice(3)) : text.trim();
@@ -112,10 +114,10 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   if (!desk.plan()) throw Error("On-call is not set up: ask the user in this session");
   const same = openAsks(desk).find((a) => a.owner === owner && a.text === body && a.follow === about.follow);
   if (same) return same;
-  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(about.follow ? { follow: about.follow } : {}), ...(about.phone ? { phone: about.phone } : {}), ...(about.mandate ? { mandate: about.mandate } : {}), ...(about.readOnly ? { readOnly: true } : {}), ...(about.blocked ? { blocked: true } : {}) }, w = words[lang(desk)];
+  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(about.follow ? { follow: about.follow } : {}), ...(about.phone ? { phone: about.phone } : {}), ...(about.mandate ? { mandate: about.mandate } : {}), ...(about.final ? { final: about.final } : {}), ...(about.readOnly ? { readOnly: true } : {}), ...(about.blocked ? { blocked: true } : {}) }, w = words[lang(desk)];
   // A yes from here does not lift a check of the host, so what the host stopped always goes to the user.
   const own = about.readOnly === true && !about.blocked && !about.relayed && to === undefined;
-  if (own && reads(desk, owner, at)) {
+  if ((own && reads(desk, owner, at)) || (about.readOnly === true && !about.blocked && to === undefined && isFree(desk, at))) {
     const done: Ask = { ...a, state: "yes", via: "standing", decided: at, told: true };
     save(desk, done);
     return done;
@@ -292,10 +294,17 @@ async function endings(desk: Desk, me: string, at: number): Promise<void> {
   }
 }
 
+/** The user's switch: what can be undone is done without asking. What waits for an answer goes back to its session, to be done or asked anew under that rule. */
+export function letGo(desk: Desk, on: boolean, at = Date.now()): void {
+  setFree(desk, on, at);
+  if (on) for (const a of openAsks(desk)) if (listed(a) || a.offer || a.mandate) decide(desk, a.id, "words", "tab", freeWords[lang(desk)].back, at);
+}
+
 /** Why a single request should not go to the user like this. Sessions tend to ask for each step of one job. */
-export function instead(desk: Desk, owner: string, text: string, flags: { readOnly?: boolean; changes?: boolean; single?: boolean; blocked?: boolean }, at = Date.now()): string | undefined {
+export function instead(desk: Desk, owner: string, text: string, flags: { readOnly?: boolean; changes?: boolean; single?: boolean; blocked?: boolean; final?: boolean; mandate?: boolean }, at = Date.now()): string | undefined {
   if (!flags.readOnly && !flags.changes && /只读|只跑 ?SELECT|\bread[- ]only\b/i.test(text)) return "Not asked: this says that it only reads. Add --read-only, which the user can allow once for a week. If it changes something as well, add --changes.";
-  if (flags.readOnly || flags.blocked || flags.single) return undefined;
+  if (isFree(desk, at) && !flags.readOnly && !flags.blocked && !flags.final) return "Not asked: the user lets every session do what can be undone, production included. Run oncall act '<what and why>' --undo '<how to take it back>' and do it. Only what cannot be undone, such as deleting data, spending or revoking a key in use, goes to the user: oncall ask --final '<what cannot be undone>' '<request>'.";
+  if (flags.readOnly || flags.blocked || flags.single || flags.final || flags.mandate) return undefined;
   const mine = active(desk, at).filter((m) => m.owner === owner || m.with.includes(owner));
   if (mine.length > 0) return "Not asked: the user gave a mandate (" + mine.map((m) => m.id).join(", ") + "). If it covers this and it can be undone, run oncall act '<what and why>' --undo '<how>' and do it. If not, add --single.";
   if (all(desk).filter((a) => a.owner === owner && listed(a) && at - a.at < 86_400_000).length >= 3) return "Not asked: this session has asked the user 3 times within a day. Ask once for the kind of work instead: oncall ask --for <hours> [--with <other sessions>] '<what is in the scope, what is not>'. If this really stands alone, such as deleting data, spending or a secret, add --single.";

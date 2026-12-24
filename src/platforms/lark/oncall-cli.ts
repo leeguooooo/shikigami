@@ -16,7 +16,7 @@ import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
 import { ask, asked, instead } from "./oncall-ask.ts";
-import { covers, end, given, HOURS, note as noteStep } from "./oncall-mandate.ts";
+import { covers, end, FREE, given, HOURS, isFree, note as noteStep } from "./oncall-mandate.ts";
 import { phone } from "./oncall-phone.ts";
 import { byMessage, followup } from "./followup.ts";
 import { know } from "./know.ts";
@@ -187,21 +187,22 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "followup") return followup(desk, rest, receiverRunning, session);
   if (op === "know") return know(desk, rest);
   if (op === "ask") {
-    const usage = "ask [--read-only] [--blocked] [--single] [--changes] <text> [<session>], or for a kind of work: ask --for <hours, at most " + HOURS + "> [--with <session,session>] <scope>";
+    const usage = "ask [--read-only] [--blocked] [--single] [--changes] [--final <what cannot be undone>] <text> [<session>], or for a kind of work: ask --for <hours, at most " + HOURS + "> [--with <session,session>] <scope>";
     const left = [...rest], value = (flag: string) => { const i = left.indexOf(flag); return i < 0 ? undefined : (left.splice(i, 2)[1] ?? ""); };
-    const hours = value("--for"), others = value("--with"), flag = (x: string) => rest.includes(x);
+    const hours = value("--for"), others = value("--with"), final = value("--final"), flag = (x: string) => rest.includes(x);
     const plain = left.filter((x) => !["--read-only", "--blocked", "--single", "--changes"].includes(x));
     if (plain.length < 1 || plain.length > 2 || plain.some((x) => /^--[a-z-]+$/.test(x)) || !session) throw Error(usage);
     if (hours !== undefined ? !(Number(hours) > 0 && Number(hours) <= HOURS) || plain.length > 1 || left.length > 1 : others !== undefined) throw Error(usage);
+    if (final !== undefined && (!final.trim() || final.length > 300 || hours !== undefined)) throw Error(usage);
     if (!receiverRunning()) throw Error(t.asking);
     const owner = session(plain[1]);
+    const why = instead(desk, owner, plain[0]!, { readOnly: flag("--read-only"), changes: flag("--changes"), single: flag("--single"), blocked: flag("--blocked"), final: final !== undefined, mandate: hours !== undefined });
+    if (why) throw Error(why);
     if (hours !== undefined) {
       const a = await ask(desk, owner, plain[0]!, undefined, undefined, { mandate: { hours: Number(hours), with: [...new Set((others ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => session(x)))].filter((x) => x !== owner) } });
       return console.log("Asked the user for a mandate (" + a.id + "). The answer wakes " + a.owner + " and the other sessions. Until then it allows nothing. Go on with work that needs no yes.");
     }
-    const why = instead(desk, owner, plain[0]!, { readOnly: flag("--read-only"), changes: flag("--changes"), single: flag("--single"), blocked: flag("--blocked") });
-    if (why) throw Error(why);
-    const a = await ask(desk, owner, plain[0]!, undefined, undefined, { readOnly: flag("--read-only"), blocked: flag("--blocked"), relayed: plain[1] !== undefined });
+    const a = await ask(desk, owner, plain[0]!, undefined, undefined, { ...(final !== undefined ? { final: final.trim() } : {}), readOnly: flag("--read-only"), blocked: flag("--blocked"), relayed: plain[1] !== undefined });
     if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
     return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes." + (a.pooled ? " It is listed with others in the next message, not at night. Go on with other work." : ""));
   }
@@ -210,12 +211,14 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     const undo = value("--undo"), under = value("--under");
     if (left.length !== 1 || !session) throw Error("act '<what you do now, and why>' --undo '<how to take it back>' [--under <id>]");
     const m = noteStep(desk, session(), left[0]!, undo ?? "", under);
+    if (m.id === FREE) return console.log("Noted; the user reads it. They let every session do what can be undone, production included. Go ahead if your undo brings everything back. If it deletes data, spends money, revokes or replaces a key in use, or cannot be undone in another way: do not, use oncall ask --final. Close access that you open once the work is done. Values of secrets never go into chats, logs or notes. The project's own release rules and the checks of your host still hold.");
     return console.log("Noted under " + m.id + ", until " + new Date(m.until).toLocaleString("sv-SE") + ". Go ahead if this is inside the scope below, can be undone, and does not delete data, spend, give access, read or change secrets, or affect normal users. Otherwise do not: oncall ask --single. It lifts no check of your host.\n" + m.text);
   }
   if (op === "mandate") {
     if (rest[0] === "end" && rest.length === 2) { if (!end(desk, rest[1]!)) throw Error("No such mandate, or it is over"); return console.log("Ended"); }
     if (rest.length > 0) throw Error("mandate [end <id>]");
     const me = (() => { try { return session?.(); } catch { return undefined; } })(), mine = new Set(me ? covers(desk, me).map((m) => m.id) : []);
+    if (isFree(desk)) return console.log(JSON.stringify([{ id: FREE, yours: true, text: "The user lets every session do what can be undone. Before each step: oncall act. What cannot be undone: oncall ask --final." }]));
     return console.log(JSON.stringify(given(desk).map((m) => ({ ...m, until: new Date(m.until).toLocaleString("sv-SE"), yours: mine.has(m.id) }))));
   }
   if (op === "trial") {

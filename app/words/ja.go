@@ -157,6 +157,10 @@ var ja = Text{
 	Scope: "対応する範囲", AllLark: "Lark 全体に対応", AllLarkSub: "すべての個人チャットとグループの新着に自動で返信します",
 	AllWeChat: "WeChat の個人チャットに対応", AllWeChatSub: "発言したことのある相手だけに返信します。公式アカウントと知らない人には返信せず、グループは個別に選びます",
 	TrialMode: "試し書き", TrialModeSub: "下書きだけで送信しません",
+	FreeHand: "おまかせ", FreeSub: "元に戻せる作業は、確認なしで進めます",
+	FreeDone: func(n int) string {
+		return "オン、" + fmt.Sprint(n) + " 件実行。元に戻せないことは引き続き確認します"
+	},
 	TrustSection: "信頼", TrustAll: "同僚全員を信頼", TrustAllSub: "Lark の自社の同僚全員。社外の人は含みません",
 	TrustedList: "信頼する人とグループ", NobodyTrusted: "まだいません。ほかの人への約束は先に確認します",
 	LearnSection: "誰が何を担当", KeepLearning: "Lark のチャットから学ぶ", LearnOff: "学習は停止中。記録は残っています", LearnSoon: "まもなく始まります",
@@ -215,6 +219,7 @@ var ja = Text{
 		desk.Unwatch:  {Title: named("「%s」のためにこのメールを待つのをやめますか？"), Body: body("返信が届いてもセッションは再開しません。もう一度待つには、セッションに頼み直してください。メール自体は変わりません。"), Yes: "やめる"},
 		desk.Leave:    {Title: named("「%s」の担当を終了しますか？"), Body: body("グループには残り、セッションも閉じません。"), Yes: "担当を終了", Danger: true},
 		desk.Trust:    {Title: named("「%s」を信頼しますか？"), Body: body("頼まれたことを、AI が確認なしで引き受けて実行できます。" + stillAsksJa), Yes: "信頼する"},
+		desk.Free:     {Title: fixed("「おまかせ」をオンにしますか？"), Body: body("すべてのセッションが、元に戻せる作業を確認なしで行います。本番リリース、テスト環境の変更、一時的な権限の開放も含みます。戻し方を先に記録し、9 時と 21 時にまとめて知らせます。データ削除、支払い、使用中の鍵の無効化など、元に戻せないことは引き続き確認します。戻せるかどうかはセッションが判断します。いま判断待ちの依頼は差し戻し、この規則でやり直させます。"), Yes: "オンにする"},
 		desk.TrustAll: {Title: fixed("同僚全員を信頼しますか？"), Body: body("Lark の自社の同僚から頼まれたことを、AI が確認なしで引き受けて実行できます。社外の人は含みません。" + stillAsksJa), Yes: "同僚全員を信頼"},
 		desk.Learn:    {Title: fixed("Lark のチャットから学びますか？"), Body: body("直近 30 日に発言したチャットを、最大 40 件読みます。内容は下書きを書くモデルに渡され、結果はこの Mac だけに保存します。"), Yes: "学習を始める"},
 		desk.Forget:   {Title: fixed("担当の記録をすべて忘れますか？"), Body: body("記録をすべて消し、学習を停止します。元に戻せません。"), Yes: "すべて忘れる", Danger: true},

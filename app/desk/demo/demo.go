@@ -180,7 +180,7 @@ func (d *Service) needs(a desk.Action) (detail string, yes bool) {
 			}
 		}
 		return "", true
-	case desk.CoverAll, desk.GoLive, desk.Leave, desk.Trust, desk.TrustAll, desk.Learn, desk.Forget:
+	case desk.CoverAll, desk.GoLive, desk.Leave, desk.Trust, desk.TrustAll, desk.Free, desk.Learn, desk.Forget:
 		return "", true
 	case desk.Unwatch:
 		for _, x := range d.s.Mail.Items {
@@ -370,6 +370,10 @@ func (d *Service) apply(a desk.Action) error {
 		} else {
 			return errGone
 		}
+	case desk.Free:
+		s.Free = &desk.FreeHand{On: true}
+	case desk.Unfree:
+		s.Free = &desk.FreeHand{}
 	case desk.TrustAll:
 		s.TrustAll = true
 	case desk.DistrustAll:

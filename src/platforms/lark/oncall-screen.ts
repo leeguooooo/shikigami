@@ -14,7 +14,7 @@ import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
 import { askWords, marks } from "./oncall-ask.ts";
-import { mandateWords } from "./oncall-mandate.ts";
+import { freeWords, mandateWords } from "./oncall-mandate.ts";
 import { order, type Fact, type Rule } from "./know.ts";
 import { clockText, timeText, words as followText, type Followed } from "./followup.ts";
 import { AREAS, areaName, clean, key, phrase, projectKey, type Duty, type Part } from "./duty.ts";
@@ -195,7 +195,7 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   ]);
   if (panel?.kind === "ask") {
     const name = panel.name === "" ? w.everything : safe(panel.name);
-    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? (panel.then.always ? askWords[lang].confirm : w.askYes) : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
+    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "free" ? freeWords[lang].confirm : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? (panel.then.always ? askWords[lang].confirm : w.askYes) : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
     if (panel.then.do === "answer") lines.push(...whole(panel.name));
     put("  ", [[w.yes, act(panel.then)], [w.no, act({ do: "close" })]]);
   } else if (panel?.kind === "times") {
@@ -289,6 +289,13 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   list(c.group, v.groups.map(covered(true)));
   list(w.followed + "   " + w.legend, party.filter((x) => x.scope !== "person").map(followed));
   lines.push("");
+  if (!app) {
+    const h = freeWords[lang];
+    put(h.title, [s.free ? [h.off, act({ do: "free", on: false })] : [h.on, act({ do: "ask", name: "", then: { do: "free", on: true } })]]);
+    lines.push("  " + (s.free ? h.state(s.free.count) : h.hint));
+    for (const x of s.free?.last ?? []) lines.push("    " + time(x.at, lang) + "  " + safe(x.text).slice(0, 60) + (x.text.length > 60 ? "…" : ""));
+    lines.push("");
+  }
   put(w.trusted, [app ? ["", undefined] : s.trustAll ? [w.distrustAll, act({ do: "distrust", id: EVERYBODY, name: "" })] : [w.trustAll, act({ do: "ask", name: "", then: { do: "trust", id: EVERYBODY, name: "" } })], [w.addTrust, act({ do: "pick", scope: "person", trust: true })]]);
   if (s.trustAll) lines.push("  " + w.everybody);
   else if (s.trusted.length === 0) lines.push("  " + w.nobody);
