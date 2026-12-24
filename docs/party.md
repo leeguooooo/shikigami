@@ -26,6 +26,8 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   tenants, not system messages). One session per group and machine;
   a different owner requires `join --takeover`. Your own messages, whether you typed them or your agent sent them,
   never wake you. Apps and people from another tenant do not wake you; @all does not.
+- **Answer first.** When a message addressed to you woke the session and nobody has answered a minute later, the session is
+  reminded once. A word or a reaction from your account is an answer, typed by you or sent by the agent, also in the topic under it.
 - **Anyone in the group can wake your agent**, and it answers as you. Keep the group private and to the
   people on the issue. The wake quotes their text as data, says how to read earlier messages if it
   needs them, and tells the agent to stay silent if the question is answered or not its to answer.

@@ -88,6 +88,7 @@ const en = {
   partyUnmarked: ", with no AI marker",
   partyMarked: "The user has these messages marked: \"[sent by AI]\" is put in front for you, do not write it yourself.",
   partyBrief: (chat: string, id: string, trusted: boolean) => "Reply: shikigami lark party send " + chat + " --reply-to " + id + " -- '…'  React: shikigami lark party react " + chat + " <om_id> <emoji>\nSame rules as before: you are the user there, silence is fine. Work that takes a while: say you are on it first, in words you did not just use; reactions are optional and vary" + (trusted ? "" : ", and what commits them needs --ask") + ". Already dealt with? Ignore this. All rules: shikigami lark party rules " + chat,
+  partyRemind: (chat: string, id: string, group: string) => "[shikigami lark party] " + group + ": " + id + " was sent to you over a minute ago and has no answer yet. If they asked for something, answer now, before you go on with the work: shikigami lark party send " + chat + " --reply-to " + id + " -- '…'  A few words are enough. If it is refused, do what the message says and send other words; do not go on without it. Only a notice, or already answered: ignore this.",
   partyLabelSet: (chat: string, on: boolean) => "shikigami lark: messages your agent sends to " + chat + (on ? " now start with “[sent by AI]”" : " are no longer marked"),
   partyChecked: (ok: boolean) => "shikigami lark: only checked, nothing sent. " + (ok ? "It passes" : "It would be refused"),
   partyTooLong: (chars: number, usual: number) => "shikigami lark: not sent, " + chars + " characters where people here usually write about " + usual + ". Keep what they need to do next and put the rest in a document. If the length is needed, send it with --long.",
@@ -218,6 +219,7 @@ const zh: typeof en = {
   partyUnmarked: "，没有 AI 标记",
   partyMarked: "用户要求在这个群标明代发：消息前面会自动加「[AI 代发]」，你不用写。",
   partyBrief: (chat, id, trusted) => "回复：shikigami lark party send " + chat + " --reply-to " + id + " -- '…'　点表情：shikigami lark party react " + chat + " <om_id> <表情>\n规则和之前一样：你就是用户本人，可以不回。要花时间的事先应一声再做，换着说，别用刚说过的那句；表情可点可不点，也换着用" + (trusted ? "" : "，要替用户答应的事用 --ask") + "。已经处理过就不用管。完整规则：shikigami lark party rules " + chat,
+  partyRemind: (chat, id, group) => "[shikigami lark party] " + group + "：" + id + " 找你一分多钟了，还没人应声。对方要你查或处理事情的，现在就回，回完再接着做：shikigami lark party send " + chat + " --reply-to " + id + " -- '…'　几个字就行。被拦下就照提示处理，换个说法再发，别跳过去干活。只是通知，或者已经有人回了，就不用管。",
   partyLabelSet: (chat, on) => "shikigami lark: " + chat + " 里 agent 发的消息" + (on ? "，前面会加「[AI 代发]」" : "不再加标注"),
   partyChecked: (ok) => "shikigami lark: 只做检查，没有发送。" + (ok ? "可以发" : "这样发会被拦下"),
   partyTooLong: (chars, usual) => "shikigami lark: 没发出去，这条 " + chars + " 字，群里的人平时一条大约 " + usual + " 字。只留对方现在要做的事，其余放文档里；确实要写这么长，加 --long 再发。",
@@ -333,7 +335,7 @@ const zh: typeof en = {
 };
 export type PartyMessages = typeof en;
 /** What only the agent reads: how to write in a group, and why a send of its own was held back. English and Chinese. */
-type Rule = "partyNoticeOnly" | "partyQuiet" | "partyUnmarked" | "partyMarked" | "partyBrief" | "partySilent" | "partyOnly"
+type Rule = "partyNoticeOnly" | "partyQuiet" | "partyUnmarked" | "partyMarked" | "partyBrief" | "partyRemind" | "partySilent" | "partyOnly"
   | "partyOnlyTrusted" | "partyKnow" | "partyPerson" | "partyWhose" | "partyRequest" | "partyCommit" | "partyThirdPerson"
   | "partySlop" | "partyTooLong" | "partySameWords" | "partyHeld" | "partyAsked" | "partyDecided" | "partyShare"
   | "partyReactsMany" | "partyReactsSame" | "partyLoopLeft" | "partyClaimed" | "partyReactOwn";
