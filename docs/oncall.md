@@ -72,7 +72,7 @@ Switching to a tab in another Rex session needs Remote Control, in Rex Settings 
 
 ## The Mac app
 
-The [app](../app/README.md) has the switches of the on-call tab in a window and in the menu bar. It is a second way in: the service and the tab work without it. It needs macOS 13.
+The [app](../app/README.md) has the switches of the on-call tab in a window and in the menu bar. It is a second way in: the service and the tab work without it. It needs macOS 13. [Install it](../app/README.md#install-and-update) apart from `shikigami`; it then updates itself.
 
 The app starts `shikigami lark oncall app` and talks to it over a pipe, one JSON per line. Shikigami decides what needs your yes. It hands the app a question with an ID, and does nothing until the app returns that ID. The ID works once and for two minutes. It is void when anything else changes the coverage, when another question is asked, or when Shikigami is upgraded. The app also says which language it speaks, and what Shikigami tells it follows that; the on-call tab and Lark keep their own.
 

@@ -52,7 +52,7 @@ xcrun stapler validate -q "$app"
 spctl --assess --type execute "$app"
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 set --
-for f in "$out"/*.dmg "$out"/*.tar.gz "$out"/*.delta "$out"/update-*.json "$out"/install.sh "$out"/SHA256SUMS; do
+for f in "$out"/*.dmg "$out"/*.tar.gz "$out"/*.delta "$out"/update-*.json "$out"/install.sh build/SHA256SUMS; do
   [ -f "$f" ] && set -- "$@" "$f"
 done
 ls -l "$@"
