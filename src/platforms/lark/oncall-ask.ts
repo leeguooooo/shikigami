@@ -9,6 +9,7 @@ import { selfCommand } from "../../idle.ts";
 import { dmWake } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
 import { textHash } from "./sent-log.ts";
+import { postponed } from "./oncall-later.ts";
 import { active, digest, end, freeWords, grant, isFree, isStop, mandateWords, setFree } from "./oncall-mandate.ts";
 
 export type Ask = {
@@ -46,6 +47,12 @@ export type Ask = {
   offer?: boolean;
   /** They did. */
   always?: boolean;
+  /** The user wants to be asked again then. Until then it waits, without a yes or a no. */
+  later?: number;
+  /** When it was put to them again. */
+  again?: number;
+  /** Their replies that only said "later". */
+  heard?: string[];
   decided?: number;
   told?: boolean;
   tries?: number;
@@ -82,10 +89,10 @@ export const phoneAsks = (desk: Desk) => all(desk).filter((a): a is Ask & { phon
 export const openAsks = (desk: Desk): Ask[] => all(desk).filter((a) => a.state === "open");
 
 const words = {
-  zh: { title: (o: string) => "🙋 等你决定（" + o + "）", how: "👍 同意，👎 不同意，也可以直接回复这条消息。只对这一件事有效。", told: "有会话在等你决定", message: (t: string) => "要发到「" + t + "」：" },
-  en: { title: (o: string) => "🙋 Waiting for you (" + o + ")", how: "👍 yes, 👎 no, or reply to this message. It holds for this one request.", told: "A session is waiting for your decision", message: (t: string) => "To send in " + t + ":" },
-  ja: { title: (o: string) => "🙋 判断待ち（" + o + "）", how: "👍 承認、👎 却下。このメッセージへの返信でも構いません。この件だけに有効です。", told: "セッションが判断を待っています", message: (t: string) => "「" + t + "」に送る内容:" },
-  es: { title: (o: string) => "🙋 Esperan tu decisión (" + o + ")", how: "👍 sí, 👎 no, o responde a este mensaje. Vale solo para esta petición.", told: "Una sesión espera tu decisión", message: (t: string) => "Para enviar en " + t + ":" },
+  zh: { title: (o: string) => "🙋 等你决定（" + o + "）", how: "👍 同意，👎 不同意，也可以直接回复这条消息。只对这一件事有效。不急就回「明早再说」。", told: "有会话在等你决定", message: (t: string) => "要发到「" + t + "」：" },
+  en: { title: (o: string) => "🙋 Waiting for you (" + o + ")", how: "👍 yes, 👎 no, or reply to this message. It holds for this one request. Not now? Reply “ask me tomorrow”.", told: "A session is waiting for your decision", message: (t: string) => "To send in " + t + ":" },
+  ja: { title: (o: string) => "🙋 判断待ち（" + o + "）", how: "👍 承認、👎 却下。このメッセージへの返信でも構いません。この件だけに有効です。急がないときは「明日また聞いて」と返信してください。", told: "セッションが判断を待っています", message: (t: string) => "「" + t + "」に送る内容:" },
+  es: { title: (o: string) => "🙋 Esperan tu decisión (" + o + ")", how: "👍 sí, 👎 no, o responde a este mensaje. Vale solo para esta petición. ¿Ahora no? Responde «pregúntame mañana».", told: "Una sesión espera tu decisión", message: (t: string) => "Para enviar en " + t + ":" },
 } satisfies Record<Locale, unknown>;
 export const askWords: Record<Locale, { readOnly: string; blocked: string; always: string; button: string; confirm: string; list: string; until: (t: string, n: number) => string; recall: string }> = {
   zh: { readOnly: "🔍 会话说明这件事只读：不写、不删、不发消息、不发布、不花钱、不读密钥的值。", blocked: "⛔ 那个会话自己的权限检查拦下了这一步，所以来问。你同意后它再试一次，还是不行，就要你到那个会话里点同意或者说一句。", always: "📌 同意，而且这个会话 7 天内的只读操作不用再问。", button: "这个会话的只读操作，以后不用问", confirm: "同意下面这件事，而且这个会话 7 天内的只读操作都不用再问？只读是指不写、不删、不发消息、不发布、不花钱、不读密钥的值。随时可以在这个标签上收回。", list: "只读操作不用问的会话", until: (t, n) => "到 " + t + "，用了 " + n + " 次", recall: "收回" },
@@ -93,6 +100,13 @@ export const askWords: Record<Locale, { readOnly: string; blocked: string; alway
   ja: { readOnly: "🔍 セッションの説明では読み取りだけです。書き込み、削除、メッセージ送信、リリース、支払い、秘密情報の値の読み取りはしません。", blocked: "⛔ セッション自身の権限チェックで止まったため、確認しています。承認するともう一度試します。それでも止まる場合は、そのセッションで承認するか、ひと言伝えてください。", always: "📌 承認し、このセッションの読み取りは 7 日間確認しない。", button: "このセッションの読み取りは今後確認しない", confirm: "次のことを承認し、このセッションの読み取りは 7 日間確認なしにしますか？読み取りとは、書き込み、削除、メッセージ送信、リリース、支払い、秘密情報の値の読み取りをしないことです。このタブでいつでも取り消せます。", list: "読み取りの確認が不要なセッション", until: (t, n) => t + " まで、" + n + " 回使用", recall: "取り消す" },
   es: { readOnly: "🔍 La sesión dice que solo lee: no escribe, borra, envía mensajes, publica, gasta ni lee valores secretos.", blocked: "⛔ El control de permisos de la propia sesión lo paró, por eso pregunta. Con tu sí lo intenta otra vez. Si se vuelve a parar, apruébalo o dilo en esa sesión.", always: "📌 sí, y no preguntar más por lecturas de esta sesión durante 7 días.", button: "No preguntar más por lecturas de esta sesión", confirm: "¿Aceptar esto y todas las lecturas de esta sesión durante 7 días sin preguntar? Solo leer significa no escribir, borrar, enviar mensajes, publicar, gastar ni leer valores secretos. Puedes retirarlo en esta pestaña cuando quieras.", list: "Sesiones que no preguntan por lecturas", until: (t, n) => "hasta " + t + ", usado " + n + (n === 1 ? " vez" : " veces"), recall: "Retirar" },
 };
+export const laterWords: Record<Locale, { hour: string; morning: string; at: (t: string) => string; ok: (t: string, n: number) => string }> = {
+  zh: { hour: "1 小时后再问", morning: "明早再问", at: (t) => "⏰ " + t + " 再问你", ok: (t, n) => "好，" + (n > 1 ? "这 " + n + " 件" : "") + t + " 再问你。想提前决定，随时点 👍 或 👎。" },
+  en: { hour: "Ask in an hour", morning: "Ask tomorrow", at: (t) => "⏰ Asks you again " + t, ok: (t, n) => "OK, " + (n > 1 ? "these " + n + " come" : "it comes") + " up again " + t + ". 👍 or 👎 still works before that." },
+  ja: { hour: "1 時間後に聞く", morning: "明日の朝に聞く", at: (t) => "⏰ " + t + " にもう一度確認します", ok: (t, n) => "わかりました。" + (n > 1 ? "この " + n + " 件は" : "") + t + " にもう一度確認します。それまでも 👍 か 👎 で答えられます。" },
+  es: { hour: "En una hora", morning: "Mañana por la mañana", at: (t) => "⏰ Vuelve a preguntar: " + t, ok: (t, n) => "Vale, " + (n > 1 ? "estas " + n + " vuelven" : "vuelve") + " a salir: " + t + ". Hasta entonces 👍 o 👎 también valen." },
+};
+export const laterTime = (at: number, l: Locale): string => new Date(at).toLocaleString(l, { month: l === "zh" || l === "ja" ? "numeric" : "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const phoneWords: Record<Locale, { title: string; text: (name: string, code: string) => string; how: string; told: string }> = {
   zh: { title: "📱 有手机要连接你的 Mac", text: (n, c) => "「" + n + "」要连接你的 Mac，它显示的数字应该是：" + c + "\n连上以后，它可以开关值班、替你同意请示。以后可以在 Mac 上式神的「设置 > 手机」里移除。", how: "数字和手机上一样，👍 同意，或者直接回复这 6 位数字。不一样，或者不是你在连，就 👎。30 分钟内有效。", told: "有手机要连接你的 Mac" },
   en: { title: "📱 A phone wants to connect to your Mac", text: (n, c) => "“" + n + "” wants to connect to your Mac. It should show: " + c + "\nIt can then switch on-call and agree to requests for you. Remove it later in Shikigami on the Mac, under Settings > Phone.", how: "If the phone shows the same number, 👍 or reply with the six digits. If not, or if this is not you, 👎. Valid for 30 minutes.", told: "A phone wants to connect to your Mac" },
@@ -114,7 +128,7 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   if (!desk.plan()) throw Error("On-call is not set up: ask the user in this session");
   const same = openAsks(desk).find((a) => a.owner === owner && a.text === body && a.follow === about.follow);
   if (same) return same;
-  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(about.follow ? { follow: about.follow } : {}), ...(about.phone ? { phone: about.phone } : {}), ...(about.mandate ? { mandate: about.mandate } : {}), ...(about.final ? { final: about.final } : {}), ...(about.readOnly ? { readOnly: true } : {}), ...(about.blocked ? { blocked: true } : {}) }, w = words[lang(desk)];
+  const a: Ask = { id: randomUUID().slice(0, 8), owner, text: body, at, state: "open", ...(to ? { message_for: to } : {}), ...(about.follow ? { follow: about.follow } : {}), ...(about.phone ? { phone: about.phone } : {}), ...(about.mandate ? { mandate: about.mandate } : {}), ...(about.final ? { final: about.final } : {}), ...(about.readOnly ? { readOnly: true } : {}), ...(about.blocked ? { blocked: true } : {}) };
   // A yes from here does not lift a check of the host, so what the host stopped always goes to the user.
   const own = about.readOnly === true && !about.blocked && !about.relayed && to === undefined;
   if ((own && reads(desk, owner, at)) || (about.readOnly === true && !about.blocked && to === undefined && isFree(desk, at))) {
@@ -125,13 +139,11 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   if (own) a.offer = true;
   const single = !p && !to && !about.follow && !about.mandate && !about.blocked && !own;
   if (single && (!due(desk, at) || asleep(at))) { save(desk, { ...a, pooled: true }); return { ...a, pooled: true }; }
-  const m = about.mandate && mandateWords[lang(desk)];
-  const extra = marks(a, lang(desk));
   save(desk, a); // on the tab from here on, also when Lark is out of reach
   try {
     const me = desk.plan().owner;
     if (desk.api.identity() !== me) throw Error("Lark login changed");
-    const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", [p ? p.title : (m ?? w).title(owner), "", body, "", ...extra, p ? p.how : (m ?? w).how, ...(a.offer ? [askWords[lang(desk)].always] : [])].join("\n"), "--idempotency-key", randomUUID());
+    const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", alone(a, lang(desk)), "--idempotency-key", randomUUID());
     if (typeof sent?.message_id === "string") {
       a.message = sent.message_id;
       const now = desk.get<Ask>("ask:" + a.id);
@@ -139,40 +151,73 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
       if (single) desk.set("asked-at", at);
     }
   } catch { /* the tab shows it */ }
-  // A message to oneself makes no sound.
-  if (process.platform === "darwin") void desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", body.replace(/\s+/g, " ").slice(0, 180), p ? p.told : (m ?? w).told);
+  ring(desk, a);
   return a;
+}
+/** A message to oneself makes no sound. */
+function ring(desk: Desk, a: Ask): void {
+  const l = lang(desk);
+  if (process.platform === "darwin") void desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", a.text.replace(/\s+/g, " ").slice(0, 180), (a.phone ? phoneWords[l] : a.mandate ? mandateWords[l] : words[l]).told);
+}
+/** The message for one request. */
+function alone(a: Ask, l: Locale): string {
+  const w = a.phone ? undefined : a.mandate ? mandateWords[l] : words[l];
+  return [w ? w.title(a.owner) : phoneWords[l].title, "", a.text, "", ...marks(a, l), w ? w.how : phoneWords[l].how, ...(a.offer ? [askWords[l].always] : [])].join("\n");
 }
 
 /** Requests that are listed together: not those with an answer of their own kind. */
 const listed = (a: Ask) => !a.phone && !a.message_for && !a.follow && !a.mandate && !a.blocked && !a.offer;
 /** What can wait does not ring at night. A request for a mandate does: with it the work goes on. */
 const asleep = (at: number): boolean => { const h = new Date(at).getHours(); return h >= 23 || h < 8; };
-const due = (desk: Desk, at: number): boolean => at - (desk.get<number>("asked-at") ?? 0) >= (openAsks(desk).some((a) => listed(a) && a.message) ? UNANSWERED_MS : POOL_MS);
+const due = (desk: Desk, at: number): boolean => at - (desk.get<number>("asked-at") ?? 0) >= (openAsks(desk).some((a) => listed(a) && a.message && !a.later) ? UNANSWERED_MS : POOL_MS);
 const pool: Record<Locale, { title: (n: number) => string; how: string; part: (n: number) => string }> = {
-  zh: { title: (n) => "🙋 有 " + n + " 件事等你决定", how: "👍 全部同意，👎 全部不同意。只同意几件，就回复编号，比如「1 3」，没写到的算不同意。", part: (n) => "（用户回复的是一条汇总，你的是第 " + n + " 件）" },
-  en: { title: (n) => "🙋 " + n + " things wait for you", how: "👍 yes to all, 👎 no to all. To agree to some, reply with their numbers, such as “1 3”; the others count as a no.", part: (n) => "(The user replied to a list; yours is number " + n + ")" },
-  ja: { title: (n) => "🙋 判断待ちが " + n + " 件あります", how: "👍 すべて承認、👎 すべて却下。一部だけ承認するときは「1 3」のように番号を返信してください。書かなかったものは却下になります。", part: (n) => "（一覧への返信です。あなたの件は " + n + " 番）" },
-  es: { title: (n) => "🙋 " + n + " cosas esperan tu decisión", how: "👍 sí a todo, 👎 no a todo. Para aceptar algunas, responde con sus números, como «1 3»; las demás cuentan como un no.", part: (n) => "(El usuario respondió a una lista; lo tuyo es el número " + n + ")" },
+  zh: { title: (n) => "🙋 有 " + n + " 件事等你决定", how: "👍 全部同意，👎 全部不同意。只同意几件，就回复编号，比如「1 3」，没写到的算不同意。都不急就回「明早再说」。", part: (n) => "（用户回复的是一条汇总，你的是第 " + n + " 件）" },
+  en: { title: (n) => "🙋 " + n + " things wait for you", how: "👍 yes to all, 👎 no to all. To agree to some, reply with their numbers, such as “1 3”; the others count as a no. Not now? Reply “ask me tomorrow”.", part: (n) => "(The user replied to a list; yours is number " + n + ")" },
+  ja: { title: (n) => "🙋 判断待ちが " + n + " 件あります", how: "👍 すべて承認、👎 すべて却下。一部だけ承認するときは「1 3」のように番号を返信してください。書かなかったものは却下になります。急がないときは「明日また聞いて」と返信してください。", part: (n) => "（一覧への返信です。あなたの件は " + n + " 番）" },
+  es: { title: (n) => "🙋 " + n + " cosas esperan tu decisión", how: "👍 sí a todo, 👎 no a todo. Para aceptar algunas, responde con sus números, como «1 3»; las demás cuentan como un no. ¿Ahora no? Responde «pregúntame mañana».", part: (n) => "(El usuario respondió a una lista; lo tuyo es el número " + n + ")" },
 };
 /** Lists what waits in one message, with what an earlier one showed and nobody answered. */
 async function sendPool(desk: Desk, at: number): Promise<void> {
-  const waits = openAsks(desk).filter(listed), l = lang(desk), me = desk.plan().owner;
+  const waits = openAsks(desk).filter((a) => listed(a) && !a.later), me = desk.plan().owner;
   if (!waits.some((a) => a.pooled) || !due(desk, at) || asleep(at) || at - (desk.get<number>("pool-tried") ?? 0) < 5 * 60_000 || desk.api.identity() !== me) return;
   desk.set("pool-tried", at); // a send that failed may have arrived
   // Those that nobody has seen come first, should there be too many.
-  const now = [...waits.filter((a) => a.pooled), ...waits.filter((a) => !a.pooled)].slice(0, LISTED).sort((a, b) => a.at - b.at), one = now.length === 1;
-  const text = one ? [words[l].title(now[0]!.owner), "", now[0]!.text, "", ...marks(now[0]!, l), words[l].how]
+  await sendList(desk, [...waits.filter((a) => a.pooled), ...waits.filter((a) => !a.pooled)].slice(0, LISTED).sort((a, b) => a.at - b.at), at);
+}
+/** One message for these; true when it went out. */
+async function sendList(desk: Desk, now: Ask[], at: number, again = false): Promise<boolean> {
+  const l = lang(desk), me = desk.plan().owner, one = now.length === 1;
+  const text = one ? [alone(now[0]!, l)]
     : [pool[l].title(now.length), ...now.flatMap((a, i) => ["", "【" + (i + 1) + "】" + a.owner, a.text, ...marks(a, l)]), "", pool[l].how];
   const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", text.join("\n"), "--idempotency-key", randomUUID());
-  if (typeof sent?.message_id !== "string") return;
-  desk.set("asked-at", at);
+  if (typeof sent?.message_id !== "string") return false;
+  if (now.some(listed)) desk.set("asked-at", at);
   desk.db.transaction(() => {
     for (const [i, { id }] of now.entries()) {
       const a = desk.get<Ask>("ask:" + id)!; // may have been answered on the tab meanwhile
-      save(desk, { ...a, pooled: false, message: sent.message_id, shown: [...(a.shown ?? (a.message ? [{ id: a.message }] : [])), { id: sent.message_id, ...(one ? {} : { n: i + 1 }) }] });
+      save(desk, { ...a, ...(again ? { later: undefined, again: at } : {}), pooled: false, message: sent.message_id, shown: [...(a.shown ?? (a.message ? [{ id: a.message }] : [])), { id: sent.message_id, ...(one ? {} : { n: i + 1 }) }] });
     }
   }).immediate();
+  return true;
+}
+
+/** The user wants to decide later. A phone is there now, and a follow-up has times of its own. */
+export function postpone(desk: Desk, id: string, later: number, heard?: string): boolean {
+  return desk.db.transaction(() => {
+    const a = desk.get<Ask | null>("ask:" + id);
+    if (!a || a.state !== "open" || a.phone || a.follow) return false;
+    save(desk, { ...a, later, pooled: false, ...(heard ? { heard: [...(a.heard ?? []), heard].slice(-20) } : {}) });
+    return true;
+  }).immediate();
+}
+/** Puts to the user again what they put off until now. */
+async function askAgain(desk: Desk, at: number): Promise<void> {
+  const due = openAsks(desk).filter((a) => a.later !== undefined && a.later <= at);
+  if (due.length === 0 || at - (desk.get<number>("again-tried") ?? 0) < 5 * 60_000 || desk.api.identity() !== desk.plan().owner) return;
+  desk.set("again-tried", at); // a send that failed may have arrived
+  const lists = due.filter(listed).slice(0, LISTED);
+  for (const some of [...(lists.length > 0 ? [lists] : []), ...due.filter((a) => !listed(a)).map((a) => [a])]) if (await sendList(desk, some, at, true)) ring(desk, some[0]!);
+  if (!openAsks(desk).some((a) => a.later !== undefined && a.later <= at)) desk.set("again-tried", 0);
 }
 /** The numbers in a reply that is nothing but numbers and a yes. */
 function numbers(said: string): number[] | undefined {
@@ -234,24 +279,30 @@ export function answerNote(a: Ask, l: Locale): string {
 /** One look: read the user's answers in Lark, and pass on what was decided there or on the tab. */
 export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   const me = desk.plan()?.owner, open = openAsks(desk);
-  const over = (a: Ask) => (a.phone ? at > a.phone.until : at - a.at > OPEN_MS);
+  const over = (a: Ask) => (a.phone ? at > a.phone.until : at - Math.max(a.at, a.again ?? 0, a.later ?? 0) > OPEN_MS);
   for (const a of open) if (over(a)) decide(desk, a.id, "expired", undefined, undefined, at);
   if (me) await sendPool(desk, at).catch(() => {}); // next look
+  if (me) await askAgain(desk, at).catch(() => {});
   await digest(desk, at).catch(() => {});
   const waiting = openAsks(desk).filter((a) => a.message !== undefined && !over(a));
   if (me) await endings(desk, me, at);
   if (me && waiting.length > 0) {
     const mine: LarkMessage[] = await desk.api.self(me).catch(() => []);
-    const seen = new Map<string, Promise<unknown>>();
+    const seen = new Map<string, Promise<unknown>>(), put = new Map<string, { at: number; n: number }>();
     const reactions = (id: string) => { // a list has one message for all of them
       if (!seen.has(id)) seen.set(id, desk.api.get("im", "reactions", "list", "--params", JSON.stringify({ message_id: id, page_size: 50 })));
       return seen.get(id)! as Promise<{ items?: unknown[] }>;
     };
     for (const a of waiting.slice(0, 40)) {
       const places = a.shown ?? [{ id: a.message! }], place = (m: LarkMessage) => places.find((s) => s.id === (m as { reply_to?: string }).reply_to);
-      const reply = mine.find((m) => place(m) && m.sender?.id === me && !m.deleted && m.msg_type === "text" && m.content?.trim());
+      const reply = mine.find((m) => place(m) && !a.heard?.includes(m.message_id!) && m.sender?.id === me && !m.deleted && m.msg_type === "text" && m.content?.trim());
       // Six digits that differ are a no, as is anything else that is not the number.
       if (reply && a.phone) { decide(desk, a.id, reply.content!.replace(/\s/g, "") === a.phone.code ? "yes" : "no", "lark", undefined, at); continue; }
+      const later = reply && !a.follow ? put.get(reply.message_id!)?.at ?? postponed(reply.content!, at) : undefined;
+      if (reply && later !== undefined) {
+        if (postpone(desk, a.id, later, reply.message_id)) put.set(reply.message_id!, { at: later, n: (put.get(reply.message_id!)?.n ?? 0) + 1 });
+        continue;
+      }
       if (reply) {
         const n = place(reply)!.n, some = n === undefined ? undefined : numbers(reply.content!);
         if (some) decide(desk, a.id, some.includes(n!) ? "yes" : "no", "lark", undefined, at);
@@ -266,6 +317,7 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
         if (v !== null) decide(desk, a.id, v, "lark", undefined, at, always && v === "yes");
       } catch { /* next look */ }
     }
+    for (const x of put.values()) await tell(desk, laterWords[lang(desk)].ok(laterTime(x.at, lang(desk)), x.n));
   }
   for (const a of all(desk)) {
     if (a.state === "open") continue;
@@ -314,7 +366,7 @@ export function instead(desk: Desk, owner: string, text: string, flags: { readOn
 /** `oncall asked [<id>]`: what the user said, for the session that asked. */
 export function asked(desk: Desk, args: string[]): void {
   if (args.length > 1) throw Error("asked [<id>]");
-  const show = (a: Ask) => ({ id: a.id, session: a.owner, answer: a.state === "open" ? null : a.state, words: a.words, via: a.via, ...(a.readOnly ? { readOnly: true } : {}), ...(a.blocked ? { blocked: true } : {}), ...(a.always ? { always: true } : {}), request: a.text });
+  const show = (a: Ask) => ({ id: a.id, session: a.owner, answer: a.state === "open" ? null : a.state, words: a.words, via: a.via, ...(a.state === "open" && a.later ? { askedAgain: new Date(a.later).toISOString() } : {}), ...(a.readOnly ? { readOnly: true } : {}), ...(a.blocked ? { blocked: true } : {}), ...(a.always ? { always: true } : {}), request: a.text });
   if (args[0] === undefined) return console.log(JSON.stringify(openAsks(desk).map(show)));
   const a = desk.get<Ask | null>("ask:" + args[0]);
   if (!a) throw Error("No such request");

@@ -1,6 +1,8 @@
 package view
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -97,13 +99,18 @@ func (m *Model) hero() {
 	})
 }
 
+// due is the requests that wait for an answer now, without those put off.
+func due(asks []desk.Ask) []desk.Ask {
+	return slices.DeleteFunc(slices.Clone(asks), func(a desk.Ask) bool { return !a.Later.IsZero() })
+}
+
 // forYou is the requests of the sessions, a line each. Agreeing shows the
 // whole request first.
 func (m *Model) forYou() {
 	t := m.T
 	of := func() []desk.Ask { return m.snap.Get().Asks }
 	section(t.ForYou, func() {
-		ui.For(of, func(a desk.Ask) string { return a.ID }, func(a desk.Ask) {
+		ui.For(of, func(a desk.Ask) string { return fmt.Sprint(a.ID, a.Later.Unix(), a.CanLater) }, func(a desk.Ask) {
 			between(func() bool { l := of(); return len(l) == 0 || l[0].ID == a.ID })
 			m.ask(a)
 		})
@@ -126,7 +133,13 @@ func (m *Model) ask(a desk.Ask) {
 		icon, title = icons.Send, t.WantsToSend(a.From, a.To)
 	}
 	first, _, _ := strings.Cut(a.Text, "\n")
+	if !a.Later.IsZero() {
+		first = t.AsksAgain(a.Later) + " · " + first
+	}
 	answers := func() {
+		if a.CanLater {
+			iconButton(icons.Clock, t.AskTomorrow, func() { m.Do(desk.Action{Do: desk.Later, ID: a.ID}) }).Disabled(m.locked)
+		}
 		button(t.Refuse, nil, plain, func() { m.Do(desk.Action{Do: desk.Refuse, ID: a.ID}) }).Disabled(m.locked)
 		button(t.AgreeDots, nil, primary, func() { m.Do(desk.Action{Do: desk.Agree, ID: a.ID, Name: a.From}) }).Disabled(m.locked)
 	}

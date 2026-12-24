@@ -46,7 +46,7 @@ class Refused extends Error { constructor(public code: Code, message: string = c
 
 /** Opens something on this Mac and changes nothing about on-call. */
 const LOOKING = ["chat", "session", "open", "pin", "unpin"] as const;
-const ACTING = ["pause", "resume", "all", "unall", "trial", "live", "cover", "hold", "off", "leave", "review", "direct", "reopen", "agree", "refuse",
+const ACTING = ["pause", "resume", "all", "unall", "trial", "live", "cover", "hold", "off", "leave", "review", "direct", "reopen", "agree", "refuse", "later",
   "trust", "distrust", "trustall", "distrustall", "free", "unfree", "tag", "rule", "right", "wrong", "learn", "stoplearn", "forget", "retry", "close", "unwatch", "mailstart"] as const;
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
 /** What the app asks for. It names things by ID only: everything else is looked up here. */
@@ -320,6 +320,10 @@ export class AppSession {
         if (!a) throw new Refused("gone", "Already answered");
         return { parts: [{ desk: lark, act: { do: "answer", id: a.id, yes: w.do === "agree" } }], name: this.sessionName(a.owner), detail: this.request(a, a.message_for ? toChat(this.nameOf(lark, a.message_for.chat), this.locale ?? localeOf(lark.get("locale"))) + "\n\n" + this.message(a) : a.text) };
       }
+      case "later": {
+        if (!sessionAsks(lark).some((x) => x.id === w.id)) throw new Refused("gone", "Already answered");
+        return { parts: [{ desk: lark, act: { do: "later", id: w.id, to: "morning" } }] };
+      }
       case "right": case "wrong": return { parts: [{ desk: lark, act: { do: "fact", id: w.id, ok: w.do === "right" } }] };
       case "rule":
         if (w.tag === "" || !["off", "asks", "all"].includes(w.rule)) throw new Refused("unknown");
@@ -500,7 +504,7 @@ export class AppSession {
       weChatReady: wechat !== undefined, weChatAll: wechat !== undefined && (wechat.plan().allSince > 0 || wechat.get<Paused | null>("paused")?.all === true),
       // While one app sends for real, this must not claim that nothing goes out.
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : lark.trial(),
-      asks: sessionAsks(lark).map((a) => ({ id: a.id, from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
+      asks: sessionAsks(lark).sort((a, b) => (a.later ?? 0) - (b.later ?? 0)).map((a) => ({ id: a.id, ...(a.later ? { later: iso(a.later) } : a.follow ? {} : { canLater: true }), from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
         ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: this.request(a, this.message(a)) } : { text: this.request(a, a.text) }) })),
       chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(), mail: this.mail(),
       free: { on: s.free !== null, done: s.free?.count ?? 0 }, trustAll: s.trustAll, trusts: this.desks.flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
@@ -589,7 +593,7 @@ export async function app(make: () => Desk): Promise<void> {
   let ran = "";
   every(RUN_MS, () => {
     if (past === undefined) return;
-    const next = running(sys).map((r) => r.id + r.busy).sort().join() + past.reading();
+    const next = running(sys).map((r) => r.id + r.busy + r.waits + r.background).sort().join() + past.reading();
     if (next !== ran) { ran = next; say({ event: "sessions" }); }
   });
   every(NAMES_MS, () => greeted && s.lookAtNames());

@@ -342,7 +342,7 @@ type Glance struct {
 
 func (m *Model) Glance() Glance {
 	x := m.snap.Get()
-	return Glance{Ready: m.phase.Get() == ready, Paused: x.Paused, Trouble: m.phase.Get() == failed || x.Fault != desk.NoFault, Asks: len(x.Asks)}
+	return Glance{Ready: m.phase.Get() == ready, Paused: x.Paused, Trouble: m.phase.Get() == failed || x.Fault != desk.NoFault, Asks: len(due(x.Asks))}
 }
 
 func (m *Model) covered() int {

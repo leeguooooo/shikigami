@@ -116,8 +116,9 @@ var zh = Text{
 	ForYou: "等你决定", NothingWaits: "没有事等你决定", NothingWaitsSub: "会话要发版、删数据这类事，会先来这里问你",
 	WantsTo:     named("%s 想做一件事"),
 	WantsToSend: func(who, chat string) string { return fmt.Sprintf("%s 想在「%s」发消息", who, chat) },
-	Refuse:      "不同意", AgreeDots: "同意…",
-	Look: "需要你看一下",
+	Refuse:      "不同意", AgreeDots: "同意…", AskTomorrow: "明早再问我", WaitForYou: "等你回答的会话", InBackground: "后台还有命令在跑",
+	AsksAgain: func(t time.Time) string { return since("zh-Hans", t) + " 再问你" },
+	Look:      "需要你看一下",
 
 	CoverChat: "去选对话", SearchChats: "搜索人或群", Searching: "正在找其他对话", NoMatch: "没有找到",
 
@@ -130,7 +131,7 @@ var zh = Text{
 		desk.ReasonOpen: "没有回，对方可能还在等", desk.ReasonLook: "已经应了一声，要你去处理", desk.ReasonTag: "按标签要你先看，请你来回",
 	},
 
-	Sessions: map[desk.Session]string{desk.NoSession: "没有开会话", desk.Idle: "空闲", desk.Working: "正在忙", desk.Closed: "已关闭"},
+	Sessions: map[desk.Session]string{desk.NoSession: "没有开会话", desk.Idle: "空闲", desk.Waiting: "等你回答", desk.Working: "正在忙", desk.Closed: "已关闭"},
 
 	Kind: func(app desk.App, scope desk.Scope) string {
 		return map[desk.App]string{desk.Lark: "飞书", desk.WeChat: "微信"}[app] + map[desk.Scope]string{desk.Person: "私聊", desk.Group: "群"}[scope]
@@ -227,7 +228,7 @@ var zh = Text{
 	},
 	Done: map[desk.Verb]func(string) string{
 		desk.Open: named("已打开「%s」"), desk.Close: named("已关闭「%s」，随时能开回来"),
-		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"),
+		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"), desk.Later: fixed("明早 9 点再问你"),
 		desk.Cover: named("已接管「%s」"), desk.Hold: named("已暂停「%s」"), desk.TurnOff: named("已关闭「%s」"), desk.Leave: named("不再跟进「%s」"),
 		desk.Unwatch: fixed("不等这封邮件了"), desk.MailStart: fixed("开始查新邮件了"),
 		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),

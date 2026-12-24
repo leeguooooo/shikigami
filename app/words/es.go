@@ -122,8 +122,9 @@ var es = Text{
 	ForYou: "Esperan tu decisión", NothingWaits: "Nada espera tu decisión", NothingWaitsSub: "Las sesiones preguntan aquí antes de publicar, borrar datos y cosas así",
 	WantsTo:     named("%s quiere hacer algo"),
 	WantsToSend: func(who, chat string) string { return fmt.Sprintf("%s quiere escribir en «%s»", who, chat) },
-	Refuse:      "Rechazar", AgreeDots: "Aceptar…",
-	Look: "Por revisar",
+	Refuse:      "Rechazar", AgreeDots: "Aceptar…", AskTomorrow: "Preguntar mañana por la mañana", WaitForYou: "Sesiones que esperan tu respuesta", InBackground: "un comando sigue en marcha",
+	AsksAgain: func(t time.Time) string { return "vuelve a preguntar: " + since("es", t) },
+	Look:      "Por revisar",
 
 	CoverChat: "Elegir chats", SearchChats: "Buscar personas y grupos", Searching: "Buscando otros chats", NoMatch: "Sin resultados",
 
@@ -136,7 +137,7 @@ var es = Text{
 		desk.ReasonOpen: "Sin responder, quizá esperan tu respuesta", desk.ReasonLook: "Se contestó que lo estás mirando, échale un vistazo", desk.ReasonTag: "No se envió por una etiqueta, contesta tú",
 	},
 
-	Sessions: map[desk.Session]string{desk.NoSession: "sin sesión", desk.Idle: "libre", desk.Working: "trabajando", desk.Closed: "cerrada"},
+	Sessions: map[desk.Session]string{desk.NoSession: "sin sesión", desk.Idle: "libre", desk.Waiting: "te espera", desk.Working: "trabajando", desk.Closed: "cerrada"},
 
 	Kind: func(app desk.App, scope desk.Scope) string {
 		return map[desk.Scope]string{desk.Person: "Chat directo de ", desk.Group: "Grupo de "}[scope] + map[desk.App]string{desk.Lark: "Lark", desk.WeChat: "WeChat"}[app]
@@ -233,7 +234,7 @@ var es = Text{
 	},
 	Done: map[desk.Verb]func(string) string{
 		desk.Open: named("«%s» está abierta"), desk.Close: named("«%s» está cerrada. Puedes reabrirla cuando quieras"),
-		desk.Agree: fixed("Aceptado. La sesión sigue adelante"), desk.Refuse: fixed("Se avisó a la sesión de que no lo haga"),
+		desk.Agree: fixed("Aceptado. La sesión sigue adelante"), desk.Refuse: fixed("Se avisó a la sesión de que no lo haga"), desk.Later: fixed("Se te vuelve a preguntar a las 9:00"),
 		desk.Cover: named("Cubriendo «%s»"), desk.Hold: named("«%s» en pausa"), desk.TurnOff: named("«%s» desactivado"), desk.Leave: named("Ya no se sigue «%s»"),
 		desk.Unwatch: fixed("Ya no se espera ese correo"), desk.MailStart: fixed("Buscando correo nuevo"),
 		desk.Reopen: named("La sesión de «%s» está abierta otra vez"), desk.Forget: fixed("Todo olvidado"),

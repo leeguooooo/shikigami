@@ -347,6 +347,15 @@ func (d *Service) apply(a desk.Action) error {
 			return nil
 		}
 		return errGone
+	case desk.Later:
+		i := slices.IndexFunc(s.Asks, func(x desk.Ask) bool { return x.ID == a.ID })
+		if i < 0 {
+			return errGone
+		}
+		y, mo, day := d.Now().Date()
+		x := s.Asks[i]
+		x.CanLater, x.Later = false, time.Date(y, mo, day+1, 9, 0, 0, 0, d.Now().Location())
+		s.Asks = append(slices.Delete(s.Asks, i, i+1), x)
 	case desk.Agree, desk.Refuse:
 		n := len(s.Asks)
 		s.Asks = slices.DeleteFunc(s.Asks, func(x desk.Ask) bool { return x.ID == a.ID })

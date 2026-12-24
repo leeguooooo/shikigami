@@ -62,7 +62,8 @@ const (
 	NoSession Session = ""
 	Idle      Session = "idle"
 	Working   Session = "working"
-	Closed    Session = "closed" // can be opened again as it was
+	Waiting   Session = "waiting" // stands at a question or a permission prompt
+	Closed    Session = "closed"  // can be opened again as it was
 )
 
 type Chat struct {
@@ -92,6 +93,10 @@ type Ask struct {
 	To string
 	// CanOpen: the session's tab can be shown.
 	CanOpen bool
+	// CanLater: the user can put it off until the morning.
+	CanLater bool
+	// Later is when a request that was put off comes up again.
+	Later time.Time
 }
 
 // Rule is what a tag does to messages for the people who have it.
@@ -127,6 +132,11 @@ type Thread struct {
 	Chat   string
 	Last   time.Time
 	Pinned bool
+	// Waits: nothing goes on until the user answers in its tab. The service
+	// calls such a session working, for apps that do not know this.
+	Waits bool
+	// Background: its turn is over, and a command of it still runs.
+	Background bool
 	// Missing: its directory is gone, and it can only be opened there.
 	Missing bool
 	// Command opens it by hand.
@@ -286,6 +296,7 @@ const (
 
 	Agree  Verb = "agree"
 	Refuse Verb = "refuse"
+	Later  Verb = "later" // asks again in the morning
 
 	Trust    Verb = "trust"
 	Distrust Verb = "distrust"

@@ -17,7 +17,7 @@ const (
 	// few is how many sessions of a project show before it is unfolded.
 	few = 5
 	// The groups that are not a project's; no directory is called that.
-	pinnedGroup, olderGroup = "/pinned", "/older"
+	waitingGroup, pinnedGroup, olderGroup = "/waiting", "/pinned", "/older"
 )
 
 // group is the sessions of a project, newest first.
@@ -38,13 +38,18 @@ func fold(items []desk.Thread, now time.Time, whole bool, open map[string]bool) 
 		if x.Pinned {
 			name = pinnedGroup
 		}
+		if x.State == desk.Waiting {
+			name = waitingGroup
+		}
 		if by[name] == nil {
 			order = append(order, name)
 		}
 		by[name] = append(by[name], x)
 	}
-	if i := slices.Index(order, pinnedGroup); i > 0 {
-		order = slices.Insert(slices.Delete(order, i, i+1), 0, pinnedGroup)
+	for _, first := range []string{pinnedGroup, waitingGroup} {
+		if i := slices.Index(order, first); i > 0 {
+			order = slices.Insert(slices.Delete(order, i, i+1), 0, first)
+		}
 	}
 	var recent, older []group
 	for _, name := range order {
@@ -124,8 +129,11 @@ func (m *Model) sessions() {
 			}
 			name := g.name
 			title := name
-			if name == pinnedGroup {
+			switch name {
+			case pinnedGroup:
 				title = t.Pinned
+			case waitingGroup:
+				title = t.WaitForYou
 			}
 			section(title, func() {
 				ui.For(func() []desk.Thread { return at(name).shown }, threadKey, func(x desk.Thread) {
@@ -173,14 +181,16 @@ func (m *Model) sessions() {
 
 // threadKey changes with what a row shows.
 func threadKey(x desk.Thread) string {
-	return fmt.Sprint(x.ID, x.Name, x.State, x.In, x.Chat, x.Last.Unix(), x.Pinned, x.Missing)
+	return fmt.Sprint(x.ID, x.Name, x.State, x.In, x.Chat, x.Last.Unix(), x.Pinned, x.Missing, x.Background)
 }
 
 func (m *Model) thread(x desk.Thread) {
-	t, on := m.T, x.State == desk.Idle || x.State == desk.Working
+	t, on := m.T, x.State == desk.Idle || x.State == desk.Working || x.State == desk.Waiting
 	ui.Row().Style(row, s.Padding(9, 16)).Children(func() {
 		look := toneQuiet
 		switch x.State {
+		case desk.Waiting:
+			look = toneWait
 		case desk.Working:
 			look = toneAccent
 		case desk.Idle:
@@ -193,6 +203,9 @@ func (m *Model) thread(x desk.Thread) {
 				var parts []string
 				if on {
 					parts = append(parts, t.Sessions[x.State])
+					if x.Background {
+						parts = append(parts, t.InBackground)
+					}
 					if x.In != "" && x.In != "Rex" {
 						parts = append(parts, t.In(x.In))
 					}

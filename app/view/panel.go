@@ -80,11 +80,11 @@ func (m *Model) panelBody(open func()) {
 			b.Style(s.Width(s.Fill), s.Height(34)).Disabled(m.locked)
 		})
 	})
-	ui.Show(func() bool { return len(m.snap.Get().Asks) > 0 }, func() {
+	ui.Show(func() bool { return len(due(m.snap.Get().Asks)) > 0 }, func() {
 		line()
 		ui.Column().Style(s.Padding(10, 8), s.Gap(2)).Children(func() {
 			ui.Box().Style(s.Padding(0, 8, 4, 8)).Children(func() { caption(t.ForYou) })
-			ui.For(func() []desk.Ask { a := m.snap.Get().Asks; return a[:min(3, len(a))] }, func(a desk.Ask) string { return a.ID }, func(a desk.Ask) {
+			ui.For(func() []desk.Ask { a := due(m.snap.Get().Asks); return a[:min(3, len(a))] }, func(a desk.Ask) string { return a.ID }, func(a desk.Ask) {
 				first, _, _ := strings.Cut(a.Text, "\n")
 				ui.ButtonBase().Label(a.From+" "+first).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(8), s.Radius(8),
 					s.Hover(s.Background(quiet)), s.FocusVisible(s.Background(quiet))).

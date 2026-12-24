@@ -166,6 +166,7 @@ shikigami lark oncall ask --final '<what cannot be undone>' '<what you want to d
 - `--read-only` means no writing, no deleting, no messages, no releases, no spending, and no values of secrets. Never add
   it to anything else. The user can answer "and do not ask again": then later `--read-only` requests of this session are
   agreed to at once for 7 days, and the user sees each of them. That is for this session only, not one you coordinate.
+- `askedAgain` in `asked`: the user put it off and is asked again then. Do something else meanwhile, and do not ask anew.
 - No answer is not a yes. Never react to or answer the request yourself.
 - Woken with a yes: check it with `asked`, then do exactly that. If the host still refuses, stop and have the
   user approve it or say so in that session. A yes from `oncall ask` does not lift the host's check; do not go around it.

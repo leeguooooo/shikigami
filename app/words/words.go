@@ -62,8 +62,11 @@ type Text struct {
 	ForYou, NothingWaits, NothingWaitsSub string
 	WantsTo                               func(who string) string
 	WantsToSend                           func(who, chat string) string
-	Refuse, AgreeDots                     string
-	Look                                  string
+	Refuse, AgreeDots, AskTomorrow        string
+	AsksAgain                             func(t time.Time) string
+	// Sessions that stand at a question or a permission prompt, and those with a command left running.
+	WaitForYou, InBackground string
+	Look                     string
 
 	// Chats.
 	CoverChat, SearchChats, Searching, NoMatch string
