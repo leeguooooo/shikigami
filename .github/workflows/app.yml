@@ -9,7 +9,8 @@ on:
     paths: ['app/**', '.github/workflows/app.yml']
   workflow_dispatch:
 concurrency:
-  group: app-${{ github.event.pull_request.number || github.ref }}
+  # On main every merge is checked to the end: autorelease.sh waits for the checks of the very commit it releases.
+  group: app-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
