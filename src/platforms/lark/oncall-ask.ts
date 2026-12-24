@@ -281,10 +281,14 @@ async function endings(desk: Desk, me: string, at: number): Promise<void> {
   if (now.length === 0 || at - (desk.get<number>("stops-at") ?? 0) < 20_000) return;
   desk.set("stops-at", at);
   const mine: LarkMessage[] = await desk.api.self(me).catch(() => []), summary = desk.get<string | null>("digest-message");
+  const done = desk.get<string[]>("stops-done") ?? []; // an old "stop" must not end what the user allows later
   for (const x of mine) {
+    if (!x.message_id || done.includes(x.message_id)) continue;
     const to = (x as { reply_to?: string }).reply_to;
     if (!to || x.sender?.id !== me || x.deleted || x.msg_type !== "text" || !isStop(x.content ?? "")) continue;
     for (const m of now) if (to === summary || desk.get<Ask | null>("ask:" + m.id)?.shown?.some((s) => s.id === to)) end(desk, m.id, at);
+    done.push(x.message_id);
+    desk.set("stops-done", done.slice(-20));
   }
 }
 

@@ -244,6 +244,17 @@ test("the user ends a mandate with a reply, on the tab, or by changing the login
   await pollAsks(desk, t + 2 * MIN);
   expect(active(desk, t + 2 * MIN)).toEqual([]);
   mine = [];
+  desk.set("digest-message", "om_sum");
+  await give(SCOPE + "0", t + 2 * MIN);
+  const old = reply("om_sum", "停");
+  mine = [old];
+  await pollAsks(desk, t + 3 * MIN);
+  expect(active(desk, t + 3 * MIN)).toEqual([]);
+  const later = await give(SCOPE + "1", t + 4 * MIN); // the old reply is still among the latest messages
+  await pollAsks(desk, t + 5 * MIN);
+  expect(active(desk, t + 5 * MIN).map((m) => m.id)).toEqual([later.id]);
+  mine = [];
+  await perform(desk, acts().find((x) => x.do === "end" && x.id === later.id)!, undefined);
   const b = await give(SCOPE + "2", t + 3 * MIN);
   await perform(desk, acts().find((x) => x.do === "end" && x.id === b.id)!, undefined);
   expect(active(desk, t + 3 * MIN)).toEqual([]);
