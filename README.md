@@ -21,6 +21,8 @@
 
 A teammate messages you at 2 a.m. “Login is returning 500 again.” If the request ID is missing, a useful reply is “Can you send the request ID?” If they follow up with “Found it, wrong environment,” the best reply is silence.
 
+**Try one conversation first.** After [setup](#quick-start), send `Shikigami` to yourself in Lark. Pick a test chat in the menu and confirm the name. Ask a teammate to send a question, then reply in that same chat to take over. Check the [controls](#controls-and-safety) before extending coverage to a group or all of Lark.
+
 ## You and it, interchangeably
 
 You go into a meeting, to bed or on to something else, and Shikigami steps in. When you come back, you carry on from where it stopped.
