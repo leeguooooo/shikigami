@@ -76,6 +76,8 @@ The [app](../app/README.md) has the switches of the on-call tab in a window and 
 
 The app starts `shikigami lark oncall app` and talks to it over a pipe, one JSON per line. Shikigami decides what needs your yes. It hands the app a question with an ID, and does nothing until the app returns that ID. The ID works once and for two minutes. It is void when anything else changes the coverage, when another question is asked, or when Shikigami is upgraded. The app also says which language it speaks, and what Shikigami tells it follows that; the on-call tab and Lark keep their own.
 
+Its **Mail** page lists the mails that [sessions wait for](platforms.md#mail): the subject, the other side, the session that is woken, how long it still waits and when the last answer came. You can stop waiting there, and start the check for new mail when it does not run. The mails themselves are not shown. The page needs a Shikigami from after 0.35 and is hidden until then. Phones do not have it.
+
 Only an app signed by the author of Shikigami may change anything. The signature of the program that started the command is checked again before every change. Any other program sees the state and may open a chat or go back to a [session](sessions.md), as every program of yours can. The exception is a home for trying things: when `SHIKIGAMI_HOME` and `OCS_HOME` are both set and lie outside your real ones, any build may use the switches there.
 
 ### On your phone

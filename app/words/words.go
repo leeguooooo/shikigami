@@ -30,6 +30,14 @@ type Text struct {
 	CloseWhy                                                 func(why, chat string) string
 	Follows                                                  func(chat string) string
 
+	// Mails that sessions wait for.
+	Mail, MailWaits, MailSub, NoMail, NoMailSub, NoSubject             string
+	MailStopped, MailStart, MailUnread, MailNone, MailNotYet, MailStop string
+	NewMail                                                            func(from, subject string) string
+	MailWith, MailWakes, MailOnce                                      func(string) string
+	MailCame                                                           func(n int, ago string) string
+	MailLeft                                                           func(d time.Duration) string
+
 	// Pages.
 	Home, Chats, People, Settings string
 

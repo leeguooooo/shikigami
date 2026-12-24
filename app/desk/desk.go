@@ -143,6 +143,30 @@ type History struct {
 	Reading bool
 }
 
+// Mail is a mail that a session waits for: an answer to one, or with New any
+// new one that fits.
+type Mail struct {
+	ID  string
+	New bool
+	// Subject and Who, a sender or an addressee, may be empty. Both were
+	// written by somebody else, or are what a new mail has to fit.
+	Subject, Who string
+	// Owner is the session's address, From its name.
+	Owner, From string
+	CanOpen     bool
+	Until, Last time.Time
+	Answers     int
+	Once        bool // the first answer ends it
+}
+
+// Mailbox is all of them.
+type Mailbox struct {
+	// Trouble is why none would be noticed: "stopped", nothing looks for new
+	// mail, or "unread", the mailbox cannot be read.
+	Trouble string
+	Items   []Mail
+}
+
 // Elsewhere says that a session is open already, in a program that cannot be
 // told to show it.
 type Elsewhere struct{ App, TTY string }
@@ -232,6 +256,9 @@ type Snapshot struct {
 	Trusts   []Trusted
 	Learning Learning
 
+	// Mail is nil when shikigami is too old to say.
+	Mail *Mailbox
+
 	// ReadOnly: the service shows everything and takes no orders.
 	ReadOnly bool
 }
@@ -275,6 +302,9 @@ const (
 	Close Verb = "close" // ends a session; it can be opened again
 	Pin   Verb = "pin"
 	Unpin Verb = "unpin"
+
+	Unwatch   Verb = "unwatch"   // stops waiting for a mail
+	MailStart Verb = "mailstart" // looks for new mail again
 
 	OpenSession Verb = "session" // shows the tab of the session behind a chat
 	OpenChat    Verb = "chat"    // opens the chat in its app

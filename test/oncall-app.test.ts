@@ -13,7 +13,8 @@ import { Desk } from "../src/platforms/lark/oncall.ts";
 import { held } from "../src/platforms/lark/routing.ts";
 import { Trouble, type Sessions } from "../src/sessions/index.ts";
 import { meets, OUR_APP } from "../src/signed-parent.ts";
-import { readState, updateState } from "../src/wake.ts";
+import { readState, registerWatch, updateState } from "../src/wake.ts";
+import { chatPlatform } from "../src/platforms/index.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
@@ -65,7 +66,7 @@ test("a program that is not ours can look, and change nothing, not even with a q
   expect((await send({ id: 1, do: "hello", protocol: PROTOCOL })).ok.can).toEqual(LOOK);
   expect(await confirm(open.question)).toMatchObject({ error: "readonly" });
   ask("a1", "发布");
-  for (const [verb, id] of [["pause"], ["all"], ["trial"], ["cover", "oc_lin"], ["hold", "oc_lin"], ["off", "oc_lin"], ["leave", "oc_g"], ["review", "oc_g"], ["agree", "a1"], ["refuse", "a1"], ["trust", "oc_lin"], ["trustall"], ["learn"], ["forget"], ["retry"], ["reopen", "claude-a"], ["close", "x"]])
+  for (const [verb, id] of [["pause"], ["all"], ["trial"], ["cover", "oc_lin"], ["hold", "oc_lin"], ["off", "oc_lin"], ["leave", "oc_g"], ["review", "oc_g"], ["agree", "a1"], ["refuse", "a1"], ["trust", "oc_lin"], ["trustall"], ["learn"], ["forget"], ["retry"], ["reopen", "claude-a"], ["close", "x"], ["unwatch", "m1@example.com"], ["mailstart"]])
     expect(await act(verb!, { id })).toMatchObject({ error: "readonly" });
   // Opening the session of a covered chat would start one.
   expect(await act("session", { id: "oc_lin" })).toMatchObject({ error: "readonly" });
@@ -377,3 +378,24 @@ test("the command on the user's own home only looks, for anything but our signed
   expect(await c.send({ do: "act", act: { do: "refuse", id: "a1" } })).toMatchObject({ error: "readonly" });
   c.p.kill();
 }, 20_000);
+
+test("the mails that sessions wait for are listed, and stopping one takes a yes", async () => {
+  const mail = chatPlatform("mail"), hour = 3_600_000, common = { chat: "work", as: "user" as const, owner: "claude-a", chatWide: false };
+  expect((s.state() as any).mail).toEqual({ trouble: "", items: [] });
+  registerWatch({ ...common, id: "m1@example.com", ttlMs: hour, about: { subject: "Quote", who: "ann@example.org" } }, process.env, now, mail);
+  registerWatch({ ...common, id: "filter-1", ttlMs: hour, match: { from: "@example.org" }, once: true }, process.env, now - 1000, mail);
+  registerWatch({ ...common, id: "over@example.com", ttlMs: 1 }, process.env, now - 1000, mail);
+  // Nothing looks for new mail here.
+  expect((s.state() as any).mail).toEqual({ trouble: "stopped", items: [
+    { id: "m1@example.com", new: false, subject: "Quote", who: "ann@example.org", owner: "claude-a", from: "claude-a", canOpen: false, until: new Date(now + hour).toISOString(), last: undefined, answers: 0, once: false },
+    { id: "filter-1", new: true, subject: "", who: "@example.org", owner: "claude-a", from: "claude-a", canOpen: false, until: new Date(now - 1000 + hour).toISOString(), last: undefined, answers: 0, once: true },
+  ] });
+  const { ask: q } = await act("unwatch", { id: "m1@example.com" });
+  expect(q).toMatchObject({ detail: "Quote" });
+  expect(readState(process.env, mail).watches).toHaveLength(3);
+  expect(await confirm(q!.question)).toMatchObject({ ok: {} });
+  expect((s.state() as any).mail.items.map((x: any) => x.id)).toEqual(["filter-1"]);
+  expect(await act("unwatch", { id: "m1@example.com" })).toMatchObject({ error: "gone" });
+  await act("mailstart");
+  expect(ran.at(-1)!.slice(-2)).toEqual(["mail", "start"]);
+});

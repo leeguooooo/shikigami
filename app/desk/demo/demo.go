@@ -148,6 +148,9 @@ func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	c := d.s
 	c.Asks, c.Chats, c.Rules = slices.Clone(c.Asks), slices.Clone(c.Chats), slices.Clone(c.Rules)
 	c.Contacts = slices.Clone(c.Contacts)
+	if c.Mail != nil {
+		c.Mail = &desk.Mailbox{Trouble: c.Mail.Trouble, Items: slices.Clone(c.Mail.Items)}
+	}
 	for i := range c.Contacts {
 		c.Contacts[i].Tags = slices.Clone(c.Contacts[i].Tags)
 	}
@@ -179,6 +182,12 @@ func (d *Service) needs(a desk.Action) (detail string, yes bool) {
 		return "", true
 	case desk.CoverAll, desk.GoLive, desk.Leave, desk.Trust, desk.TrustAll, desk.Learn, desk.Forget:
 		return "", true
+	case desk.Unwatch:
+		for _, x := range d.s.Mail.Items {
+			if x.ID == a.ID {
+				return x.Subject, true
+			}
+		}
 	case desk.Cover:
 		// Going on after a pause needs no question; a new chat does.
 		c := d.chat(a.ID)
@@ -344,6 +353,14 @@ func (d *Service) apply(a desk.Action) error {
 		if len(s.Asks) == n {
 			return errGone
 		}
+	case desk.Unwatch:
+		n := len(s.Mail.Items)
+		s.Mail.Items = slices.DeleteFunc(s.Mail.Items, func(x desk.Mail) bool { return x.ID == a.ID })
+		if len(s.Mail.Items) == n {
+			return errGone
+		}
+	case desk.MailStart:
+		s.Mail.Trouble = ""
 	case desk.Trust, desk.Distrust:
 		on := a.Do == desk.Trust
 		if c := d.chat(a.ID); c != nil {

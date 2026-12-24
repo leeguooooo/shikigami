@@ -29,6 +29,7 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 	s := desk.Snapshot{
 		Version: "0.27.0", Started: ago(3*24*60 + 75), Checked: now.Add(-12 * time.Second), Healthy: 0.992, WeChatReady: true,
 	}
+	s.Mail = &desk.Mailbox{}
 	if scene == Empty {
 		s.Healthy, s.Started, s.WeChatReady = 1, ago(4), false
 		return s
@@ -61,6 +62,17 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 		{ID: "p5", Name: n["p5"], App: desk.Lark, Tags: []desk.Tag{{ID: "t6", Text: tags[2]}}},
 		{ID: "p6", Name: n["c6"], App: desk.WeChat, Tags: []desk.Tag{{ID: "t7", Text: tags[5], Sure: true}}},
 		{ID: "p7", Name: n["p7"], App: desk.Lark},
+	}
+	left := func(h int) time.Time { return now.Add(time.Duration(h)*time.Hour + time.Minute) }
+	s.Mail.Items = []desk.Mail{
+		{ID: "m1", Subject: n["m1"], Who: "nora@example.com", Owner: "s1", From: n["s1"], CanOpen: true, Until: left(21), Last: ago(14), Answers: 2},
+		{ID: "m2", Subject: n["m2"], Who: "venue@example.org", Owner: "s6", From: n["s6"], Until: left(24 * 5), Once: true},
+		{ID: "m3", New: true, Subject: n["m3"], Who: "@example.net", Owner: "s3", From: n["s3"], CanOpen: true, Until: left(24 * 3)},
+	}
+	if scene == Offline {
+		s.Mail.Trouble = "unread"
+	} else if scene == Paused {
+		s.Mail.Trouble = "stopped"
 	}
 	s.Rules = []desk.TagRule{
 		{Tag: tags[0], People: 1, Rule: desk.RuleAsks},

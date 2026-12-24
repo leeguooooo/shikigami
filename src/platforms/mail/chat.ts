@@ -24,7 +24,7 @@ export type Json = Record<string, unknown>;
 export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 /** One line, no control characters, at most n characters. */
-const line = (v: unknown, n: number): string => { const s = text(v).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim(); return s.length > n ? s.slice(0, n) + "…" : s; };
+export const line = (v: unknown, n: number): string => { const s = text(v).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim(); return s.length > n ? s.slice(0, n) + "…" : s; };
 
 export function mailCliPath(env: NodeJS.ProcessEnv = process.env): string | null {
   const explicit = env.OCS_MAIL_CLI;

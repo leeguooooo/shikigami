@@ -134,7 +134,7 @@ test("mail · the adapter never runs a command that changes the mailbox", async 
 test("mail · send registers the Message-ID of the copy in the Sent folder", async () => {
   const f = fake([mail(10), mail(500, { folder: "Sent Messages", subject: "Quote", message_id: "<older@example.com>", date: at(Date.now()) })]);
   const args = ["--to", "ann@example.org", "--subject", "Quote", "--body-file", "-", "--confirm"];
-  expect(await send(f.run, "send", args, { waits: [0], stdin: () => "two\nlines" })).toEqual({ id: "sent-1@example.com", chat: "work", as: "user", position: 10, thread: "sent-1@example.com" });
+  expect(await send(f.run, "send", args, { waits: [0], stdin: () => "two\nlines" })).toEqual({ id: "sent-1@example.com", chat: "work", as: "user", position: 10, thread: "sent-1@example.com", about: { subject: "Quote", who: "ann@example.org" } });
   expect(f.read().sent).toEqual([{ subject: "Quote", body: "two\nlines" }]);
 });
 
@@ -142,14 +142,14 @@ test("mail · without a copy in Sent, the watch falls back to sender and subject
   const f = fake([mail(10)], { keepsCopy: false });
   const match = { from: "ann@example.org", subject: "Quote" };
   expect(await send(f.run, "send", ["--to", "Ann <ann@example.org>", "--subject", "Quote", "--body", "x", "--confirm"], { waits: [0] }))
-    .toEqual({ id: filterId("work", match), chat: "work", as: "user", position: 10, thread: null, match });
+    .toEqual({ id: filterId("work", match), chat: "work", as: "user", position: 10, thread: null, match, about: { subject: "Quote", who: "Ann <ann@example.org>" } });
   expect(f.read().sent).toHaveLength(1);
 });
 
 test("mail · reply watches the whole thread of the mail it answers", async () => {
   const f = fake([answer]);
   expect(await send(f.run, "reply", ["work:INBOX:12", "--body", "thanks", "--confirm"], { waits: [0] }))
-    .toEqual({ id: "m12@example.org", chat: "work", as: "user", position: 12, thread: question });
+    .toMatchObject({ id: "m12@example.org", chat: "work", as: "user", position: 12, thread: question, about: { who: expect.stringContaining("ann@example.org") } });
 });
 
 test("mail · without --confirm it is a preview; nothing is sent, added or registered", async () => {
@@ -210,6 +210,7 @@ test("mail · from the command line: send, answer, wake, unwatch", async () => {
     expect(log).toContain("dm --json --as mail -- claude-0a1b2c3d [mail] Ann Example <ann@example.org> answered the mail you watch, sent-1@example.com");
     expect(log).toContain("> Five.");
     expect(log).not.toContain("body 12");
+    expect(JSON.parse((await mailCommand("list", "--json")).out)[0]).toMatchObject({ about: { subject: "Quote", who: "ann@example.org" }, answered: expect.any(Number) });
     expect((await mailCommand("unwatch", "sent-1@example.com")).out).toContain("no longer watching");
   } finally { await mailCommand("stop"); }
 }, 60_000);

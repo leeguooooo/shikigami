@@ -2,7 +2,7 @@
 // a child and talks over the pipe, one JSON per line. What a switch does, and what has to be confirmed first, is
 // decided by perform(), as on the on-call tab. The app only gets a question and hands its ID back.
 import { randomUUID } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,6 +10,9 @@ import { version } from "../../../package.json";
 import { running, Sessions, systemDeps, Trouble, typed } from "../../sessions/index.ts";
 import { ocsHome } from "../../store.ts";
 import { meets, OUR_APP } from "../../signed-parent.ts";
+import { selfCommand } from "../../idle.ts";
+import { pollerPath, readState, removeWatch } from "../../wake.ts";
+import { chatPlatform } from "../index.ts";
 import { home, receiverRunning, type Desk } from "./oncall.ts";
 import { localeOf } from "../../i18n.ts";
 import { marks, toChat, type Ask } from "./oncall-ask.ts";
@@ -44,7 +47,7 @@ class Refused extends Error { constructor(public code: Code, message: string = c
 /** Opens something on this Mac and changes nothing about on-call. */
 const LOOKING = ["chat", "session", "open", "pin", "unpin"] as const;
 const ACTING = ["pause", "resume", "all", "unall", "trial", "live", "cover", "hold", "off", "leave", "review", "direct", "reopen", "agree", "refuse",
-  "trust", "distrust", "trustall", "distrustall", "tag", "rule", "right", "wrong", "learn", "stoplearn", "forget", "retry", "close"] as const;
+  "trust", "distrust", "trustall", "distrustall", "tag", "rule", "right", "wrong", "learn", "stoplearn", "forget", "retry", "close", "unwatch", "mailstart"] as const;
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
 /** What the app asks for. It names things by ID only: everything else is looked up here. */
 type Wish = { do: Verb; id: string; app: Desk["app"]; tag: string; rule: string };
@@ -156,6 +159,12 @@ export class AppSession {
       if (verb === "reopen") return this.open(wish);
       if (verb === "retry") return this.retry();
       if (verb === "close") return this.close(wish.id);
+      if (verb === "unwatch") return this.unwatch(wish.id);
+      if (verb === "mailstart") {
+        if ((await this.deps.run(...(selfCommand() as [string, ...string[]]), "mail", "start")) === null) throw new Refused("failed");
+        this.changed();
+        return undefined;
+      }
       const { parts, name, detail } = this.parts(wish);
       return this.carryOut(parts, name, detail);
     });
@@ -223,6 +232,30 @@ export class AppSession {
     const work = async () => { await this.allowed(); await s.close(id); this.changed(); };
     if (why === undefined) { await work(); return undefined; }
     return this.wonder(name, why, work, chat && this.chatName(chat));
+  }
+  /** Mails that sessions wait for. The mails themselves are never read here. */
+  private mail() {
+    const now = this.deps.now(), watches = readState(process.env, chatPlatform("mail")).watches.filter((w) => w.expires > now), tabs = this.deps.tabs();
+    let poller: { pid?: unknown; lastError?: unknown } | null = null;
+    try { poller = JSON.parse(readFileSync(pollerPath(process.env, "mail"), "utf8")); process.kill(Number(poller!.pid), 0); } catch { poller = null; }
+    return {
+      trouble: watches.length === 0 ? "" : poller === null ? "stopped" : poller.lastError ? "unread" : "",
+      items: watches.sort((a, b) => (b.answered ?? b.created) - (a.answered ?? a.created)).map((w) => ({
+        id: w.id, new: w.match !== undefined, subject: w.match ? w.match.subject ?? "" : w.about?.subject ?? "", who: w.match ? w.match.from ?? "" : w.about?.who ?? "",
+        owner: w.owner, from: this.sessionName(w.owner), canOpen: this.deps.hasRex() && (tabs[w.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(w.owner.toLowerCase()))),
+        until: iso(w.expires), last: iso(w.answered), answers: w.replies.length, once: w.once === true,
+      })),
+    };
+  }
+  /** The session is not told: it only is not woken any more. */
+  private unwatch(id: string): Asked {
+    const mail = chatPlatform("mail"), w = readState(process.env, mail).watches.find((x) => x.id === id);
+    if (!w) throw new Refused("gone");
+    return this.wonder(this.sessionName(w.owner), "", async () => {
+      await this.allowed();
+      if (!removeWatch(id, process.env, mail)) throw new Refused("gone");
+      this.changed();
+    }, w.about?.subject || [w.match?.from, w.match?.subject].filter(Boolean).join(", "));
   }
   /** A request with what else the user should know before they agree, such as that the session's own check stopped it. */
   private request(a: Ask, text: string): string { const l = this.locale ?? localeOf(this.desk.get("locale")); return [this.follow(a, text, l), ...marks(a, l)].join("\n\n"); }
@@ -468,7 +501,7 @@ export class AppSession {
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : lark.trial(),
       asks: sessionAsks(lark).map((a) => ({ id: a.id, from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
         ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: this.request(a, this.message(a)) } : { text: this.request(a, a.text) }) })),
-      chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(),
+      chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(), mail: this.mail(),
       trustAll: s.trustAll, trusts: this.desks.flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
       learning: { known: k?.noted ?? 0, on: k?.on ?? false, last: iso(k?.at), ...(k?.on && k.left > 0 ? { done: k.total - k.left + 1, total: k.total } : {}) },
     };

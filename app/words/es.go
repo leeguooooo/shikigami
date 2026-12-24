@@ -58,6 +58,35 @@ var es = Text{
 		return why
 	},
 	Open: "Abrir", OpenAgain: "Reabrir", Follows: named("sigue «%s»"),
+	Mail: "Correo", MailWaits: "A la espera de", MailSub: "La sesión se reactiva cuando llega una respuesta. Aquí no se muestran los correos.",
+	NoMail: "No se espera ningún correo", NoMailSub: "Dile a una sesión «pregúntale por correo y sigue cuando responda»,\no «avísame cuando escriba», y aparecerá aquí",
+	NoSubject: "Un correo", MailStopped: "Ahora nadie busca correo nuevo, así que una respuesta no reactivaría ninguna sesión.", MailStart: "Empezar",
+	MailUnread: "No se puede leer el buzón; quizá caducó la contraseña. Pide a una sesión que revise el acceso de mail-use.", MailNone: "sin respuesta aún", MailNotYet: "aún no llegó ninguno", MailStop: "Dejar de esperar…",
+	NewMail: func(from, subject string) string {
+		switch {
+		case subject == "":
+			return "Correo nuevo de " + from
+		case from == "":
+			return "Correo nuevo con asunto «" + subject + "»"
+		}
+		return "Correo nuevo de " + from + " con asunto «" + subject + "»"
+	},
+	MailWith: named("con %s"), MailWakes: named("reactiva «%s»"), MailOnce: named("%s o hasta que llegue uno"),
+	MailCame: func(n int, ago string) string {
+		if n == 1 {
+			return "llegó 1, " + ago
+		}
+		return fmt.Sprintf("llegaron %d, el último %s", n, ago)
+	},
+	MailLeft: func(d time.Duration) string {
+		switch h := int(d.Hours()); {
+		case h >= 48:
+			return fmt.Sprintf("%d días más", h/24)
+		case h >= 1:
+			return fmt.Sprintf("%d h más", h)
+		}
+		return "menos de una hora más"
+	},
 	Home: "Resumen", Chats: "Chats", People: "Personas y etiquetas", Settings: "Ajustes",
 
 	OnDuty: "De guardia", PausedAll: "Todo en pausa", Standby: "En espera", FaultTitle: "La guardia se ha parado", Trying: "Prueba",
@@ -189,6 +218,7 @@ var es = Text{
 			return "Desde ahora, los mensajes nuevos de todos los chats directos y grupos de Lark se responderán desde tu cuenta."
 		}, Yes: "Cubrir"},
 		desk.GoLive:   {Title: fixed("¿Responder de verdad?"), Body: body("Desde ahora, los mensajes nuevos se responderán desde tu cuenta."), Yes: "Responder de verdad"},
+		desk.Unwatch:  {Title: named("¿Dejar de esperar este correo para «%s»?"), Body: body("Una respuesta ya no reactivará la sesión. Para volver a esperar, la sesión tiene que vigilarlo de nuevo. El correo no cambia."), Yes: "Dejar de esperar"},
 		desk.Leave:    {Title: named("¿Dejar de seguir «%s»?"), Body: body("Sigues en el grupo y la sesión no se cierra."), Yes: "Dejar de seguir", Danger: true},
 		desk.Trust:    {Title: named("¿Confiar en «%s»?"), Body: body("La IA podrá aceptar lo que pida y hacerlo sin preguntarte." + stillAsksEs), Yes: "Confiar"},
 		desk.TrustAll: {Title: fixed("¿Confiar en todos los colegas?"), Body: body("La IA podrá aceptar lo que pidan los de tu organización en Lark y hacerlo sin preguntarte. Los de fuera no cuentan." + stillAsksEs), Yes: "Confiar en todos"},
@@ -200,6 +230,7 @@ var es = Text{
 		desk.Open: named("«%s» está abierta"), desk.Close: named("«%s» está cerrada. Puedes reabrirla cuando quieras"),
 		desk.Agree: fixed("Aceptado. La sesión sigue adelante"), desk.Refuse: fixed("Se avisó a la sesión de que no lo haga"),
 		desk.Cover: named("Cubriendo «%s»"), desk.Hold: named("«%s» en pausa"), desk.TurnOff: named("«%s» desactivado"), desk.Leave: named("Ya no se sigue «%s»"),
+		desk.Unwatch: fixed("Ya no se espera ese correo"), desk.MailStart: fixed("Buscando correo nuevo"),
 		desk.Reopen: named("La sesión de «%s» está abierta otra vez"), desk.Forget: fixed("Todo olvidado"),
 	},
 
