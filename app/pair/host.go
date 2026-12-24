@@ -403,7 +403,7 @@ func (h *Host) serve(c net.Conn, key string) {
 			h.left(w)
 			return
 		}
-		_ = c.SetReadDeadline(time.Now().Add(openFor))
+		_ = c.SetReadDeadline(time.Now().Add(openFor + patience)) // the link ends before
 		left := make(chan struct{})
 		go func() {
 			defer close(left)

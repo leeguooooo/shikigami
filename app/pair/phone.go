@@ -104,7 +104,7 @@ func (m *Mac) Pair(ctx context.Context, link, name string, code func(string)) er
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, openFor)
+	ctx, cancel := context.WithTimeout(ctx, openFor+patience) // the Mac's no comes first
 	defer cancel()
 	shown := ""
 	for {
@@ -164,7 +164,7 @@ func (m *Mac) wait(ctx context.Context, k known, name string, code func(string))
 			}
 		}()
 	}
-	quiet := openFor
+	quiet := openFor + patience
 	if v.Beats {
 		quiet = patience
 	}
