@@ -14,6 +14,7 @@ import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
 import { askWords, marks } from "./oncall-ask.ts";
+import { mandateWords } from "./oncall-mandate.ts";
 import { order, type Fact, type Rule } from "./know.ts";
 import { clockText, timeText, words as followText, type Followed } from "./followup.ts";
 import { AREAS, areaName, clean, key, phrase, projectKey, type Duty, type Part } from "./duty.ts";
@@ -164,7 +165,13 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
     put("  " + safe(r.owner) + "  " + askWords[lang].until(time(r.until, lang), r.count), [[askWords[lang].recall, act({ do: "recall", owner: r.owner })]]);
     for (const x of r.last) lines.push("    " + time(x.at, lang) + "  " + safe(x.text).slice(0, 60) + (x.text.length > 60 ? "…" : ""));
   }
-  if (s.asks.length > 0 || s.reads.length > 0) lines.push("");
+  if (s.mandates.length > 0) lines.push("", mandateWords[lang].list);
+  for (const m of s.mandates) {
+    put("  " + m.who.map(safe).join(", ") + "  " + mandateWords[lang].until(time(m.until, lang), m.count), [[mandateWords[lang].recall, act({ do: "end", id: m.id })]]);
+    lines.push("    " + safe(m.text).replace(/\s+/g, " ").slice(0, 80));
+    for (const x of m.last) lines.push("    " + time(x.at, lang) + "  " + safe(x.text).slice(0, 60) + (x.text.length > 60 ? "…" : ""));
+  }
+  if (s.asks.length > 0 || s.reads.length > 0 || s.mandates.length > 0) lines.push("");
   const v = s.coverage;
   // One line per reply: only the last thing that happened to it.
   const runs = new Set<string>();

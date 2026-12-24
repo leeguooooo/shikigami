@@ -1,8 +1,9 @@
 // A session asks the user to decide: only the user's own answer counts, for that one request, and it goes back to that session.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
-import { answerNote, ask, askWords, decide, openAsks, pollAsks, recall, standing, type Ask } from "../src/platforms/lark/oncall-ask.ts";
+import { answerNote, ask, askWords, decide, instead, openAsks, pollAsks, recall, standing, type Ask } from "../src/platforms/lark/oncall-ask.ts";
+import { active, covers, note } from "../src/platforms/lark/oncall-mandate.ts";
 import { perform, type Act, type Panel } from "../src/platforms/lark/oncall-controls.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
@@ -15,6 +16,7 @@ let desk: Desk, reactions: { reaction_type: { emoji_type: string }; operator: { 
 const react = (emoji: string, by: string) => reactions.push({ reaction_type: { emoji_type: emoji }, operator: { operator_id: by } });
 const stored = (id: string) => desk.get<Ask>("ask:" + id)!;
 beforeEach(() => {
+  setSystemTime(new Date(2026, 11, 24, 12)); // by day: at night what can wait is held back
   process.env.OCS_HOME = tempDir("ask-ocs-");
   reactions = []; mine = []; sent = []; woken = []; lark = true; wake = '{"stored":true,"wake":"delivered","exit":0}';
   const api = new OncallApi(ME);
@@ -31,7 +33,7 @@ beforeEach(() => {
   desk.set("locale", "zh");
   desk.exec = async (...c) => { if (c[0] === "ocs") { woken.push(c); return wake; } return ""; };
 });
-afterEach(() => { desk.db.close(); if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
+afterEach(() => { setSystemTime(); desk.db.close(); if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
 
 test("the user's thumb goes back to the session that asked, once; other people's do not count", async () => {
   const a = await ask(desk, S, TEXT);
@@ -59,8 +61,8 @@ test("a written answer is passed on as words, not as a yes; no answer lapses", a
   expect(stored(a.id)).toMatchObject({ state: "words", words: "等周五再发" });
   expect(woken[0]!.at(-1)).toContain("没说同意就别做");
   mine = [];
-  const b = await ask(desk, S, "删掉测试表", 1_000);
-  await pollAsks(desk, 1_000 + 4 * 86_400_000);
+  const b = await ask(desk, S, "删掉测试表");
+  await pollAsks(desk, Date.now() + 4 * 86_400_000);
   expect(stored(b.id).state).toBe("expired");
   expect(answerNote(stored(b.id), "en")).toContain("do not do it");
 });
@@ -121,7 +123,7 @@ test("the user can let a session look things up for a week; it is recorded, and 
   // Not for what is not marked, what the host stopped, a request by somebody else, another session, or a message to send.
   for (const [owner, to, about] of [[S, undefined, {}], [S, undefined, { ...only, blocked: true }], [S, undefined, { ...only, relayed: true }], ["claude-bbbb0002", undefined, only], [S, { chat: "oc_a", hash: "h" }, only]] as const)
     expect((await ask(desk, owner, "别的 " + JSON.stringify([owner, to, about]), t + DAY, to, about)).state).toBe("open");
-  expect(sent).toHaveLength(6);
+  expect(sent).toHaveLength(6 - 1); // the relayed one waits for the next list
   expect((await ask(desk, S, "一周以后", t + 7 * DAY + 1, undefined, only)).state).toBe("open");
 });
 
@@ -162,4 +164,114 @@ test("another Lark login does not inherit it", async () => {
   desk.set("plan", { ...desk.plan(), owner: "ou_new" });
   expect((await ask(desk, S, "再看", Date.now(), undefined, only)).state).toBe("open");
   recall(desk, S);
+});
+
+const reply = (to: string, content: string) => ({ message_id: "om_r" + Math.random(), reply_to: to, msg_type: "text", content, sender: { id: ME } });
+const MIN = 60_000, HOUR = 60 * MIN;
+
+test("single requests come as one list: numbers agree to some, a thumb to all", async () => {
+  const t = Date.now(), first = await ask(desk, S, "第一件", t);
+  expect(sent).toHaveLength(1);
+  const b = await ask(desk, S, "第二件", t + MIN), c = await ask(desk, "claude-bbbb0002", "第三件", t + 2 * MIN);
+  await pollAsks(desk, t + 31 * MIN);
+  expect(sent).toHaveLength(1); // the first one is still unanswered: not every half hour
+  await pollAsks(desk, t + 2 * HOUR);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toContain("有 3 件事等你决定");
+  expect(sent[1]).toContain("【3】claude-bbbb0002\n第三件");
+  await pollAsks(desk, t + 5 * HOUR);
+  expect(sent).toHaveLength(2); // nothing new: not repeated
+  mine = [reply("om_ask2", "同意 1、3")];
+  await pollAsks(desk, t + 5 * HOUR);
+  expect([first, b, c].map((a) => stored(a.id).state)).toEqual(["yes", "no", "yes"]);
+  mine = [];
+  const d = await ask(desk, S, "第四件", t + 6 * HOUR), e = await ask(desk, S, "第五件", t + 6 * HOUR + 1), f = await ask(desk, S, "第六件", t + 6 * HOUR + 2);
+  await pollAsks(desk, t + 8 * HOUR);
+  expect(sent.at(-1)).toContain("有 3 件事");
+  mine = [reply("om_ask" + sent.length, "第 1 件先等等")]; // words, no numbers alone
+  await pollAsks(desk, t + 8 * HOUR);
+  for (const x of [d, e, f]) expect(stored(x.id)).toMatchObject({ state: "words" });
+  expect(stored(e.id).words).toContain("你的是第 2 件");
+});
+
+test("what can wait does not ring at night; a mandate does", async () => {
+  const night = new Date(2026, 11, 25, 2).getTime(), a = await ask(desk, S, TEXT, night);
+  await pollAsks(desk, night + 5 * HOUR);
+  expect(sent).toHaveLength(0);
+  await ask(desk, S, "关掉旧入口，可以撤回", night, undefined, { mandate: { hours: 10, with: [] } });
+  expect(sent).toHaveLength(1);
+  await pollAsks(desk, night + 6 * HOUR + MIN);
+  expect(sent[1]).toContain(TEXT);
+  react("THUMBSUP", ME);
+  await pollAsks(desk, night + 6 * HOUR + 2 * MIN);
+  expect(stored(a.id).state).toBe("yes");
+});
+
+const SCOPE = "这次事故里关入口、加拦截。不碰玩家数据。", B = "claude-bbbb0002";
+test("one yes covers a kind of work for its sessions and hours; each step is noted, then summed up", async () => {
+  const t = Date.now(), a = await ask(desk, S, SCOPE, t, undefined, { mandate: { hours: 24, with: [B] } });
+  expect(sent[0]).toContain("24 小时内，" + S + "、" + B);
+  expect(() => note(desk, S, "关入口", "打开", undefined, t)).toThrow("No mandate"); // asked is not agreed
+  react("THUMBSUP", ME);
+  await pollAsks(desk, t);
+  reactions = [];
+  expect(woken.map((w) => w.at(-2))).toEqual([S, B]);
+  expect(woken[1]!.at(-1)).toContain("oncall act");
+  note(desk, S, "关掉旧入口", "重新打开开关", undefined, t + 1);
+  note(desk, B, "加一条拦截", "删掉这条规则", undefined, t + 2);
+  expect(() => note(desk, "claude-cccc0003", "关入口", "打开", undefined, t + 3)).toThrow("No mandate");
+  expect(() => note(desk, S, "关入口", " ", undefined, t + 3)).toThrow("--undo");
+  expect(instead(desk, S, "再关一个", {}, t)).toContain(a.id);
+  expect(instead(desk, S, "删数据", { single: true }, t)).toBeUndefined();
+  expect(view().text).toContain("做了 2 件");
+  await pollAsks(desk, t + HOUR);
+  expect(sent).toHaveLength(1);
+  await pollAsks(desk, t + 9 * HOUR + MIN); // after 21:00
+  expect(sent[1]).toContain("做了 2 件，不用你答复");
+  expect(sent[1]).toContain("撤回：删掉这条规则");
+  await pollAsks(desk, t + 10 * HOUR);
+  expect(sent).toHaveLength(2);
+  expect(covers(desk, S, t + 24 * HOUR + 1)).toEqual([]);
+});
+
+test("the user ends a mandate with a reply, on the tab, or by changing the login; a no gives none", async () => {
+  const t = Date.now(), give = async (text: string, at: number) => { const a = await ask(desk, S, text, at, undefined, { mandate: { hours: 5, with: [] } }); decide(desk, a.id, "yes", "tab", undefined, at); return a; };
+  const a = await give(SCOPE, t);
+  mine = [{ ...reply(stored(a.id).message!, "收回"), sender: { id: "ou_other" } }];
+  await pollAsks(desk, t + MIN);
+  expect(active(desk, t + MIN)).toHaveLength(1);
+  mine = [reply(stored(a.id).message!, "收回")];
+  await pollAsks(desk, t + 2 * MIN);
+  expect(active(desk, t + 2 * MIN)).toEqual([]);
+  mine = [];
+  desk.set("digest-message", "om_sum");
+  await give(SCOPE + "0", t + 2 * MIN);
+  const old = reply("om_sum", "停");
+  mine = [old];
+  await pollAsks(desk, t + 3 * MIN);
+  expect(active(desk, t + 3 * MIN)).toEqual([]);
+  const later = await give(SCOPE + "1", t + 4 * MIN); // the old reply is still among the latest messages
+  await pollAsks(desk, t + 5 * MIN);
+  expect(active(desk, t + 5 * MIN).map((m) => m.id)).toEqual([later.id]);
+  mine = [];
+  await perform(desk, acts().find((x) => x.do === "end" && x.id === later.id)!, undefined);
+  const b = await give(SCOPE + "2", t + 3 * MIN);
+  await perform(desk, acts().find((x) => x.do === "end" && x.id === b.id)!, undefined);
+  expect(active(desk, t + 3 * MIN)).toEqual([]);
+  await give(SCOPE + "3", t + 4 * MIN);
+  desk.set("plan", { ...desk.plan(), owner: "ou_new" });
+  expect(active(desk, t + 4 * MIN)).toEqual([]);
+  desk.set("plan", { ...desk.plan(), owner: ME });
+  const c = await ask(desk, B, SCOPE, t, undefined, { mandate: { hours: 5, with: [] } });
+  decide(desk, c.id, "no", "tab");
+  expect(covers(desk, B, t)).toEqual([]);
+});
+
+test("a session that asks for step after step is pointed to one mandate, and read-only work to its flag", async () => {
+  const t = Date.now();
+  for (const x of ["一", "二", "三"]) { expect(instead(desk, S, x, {}, t)).toBeUndefined(); await ask(desk, S, x, t); }
+  expect(instead(desk, S, "四", {}, t)).toContain("--for <hours>");
+  expect(instead(desk, B, "四", {}, t)).toBeUndefined();
+  expect(instead(desk, B, "【只读】看表", {}, t)).toContain("--read-only");
+  expect(instead(desk, B, "【只读】看表", { readOnly: true }, t)).toBeUndefined();
 });

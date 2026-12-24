@@ -147,7 +147,11 @@ shikigami lark oncall ask 'Release v1.2 to production. Restarts for 10 s. Undo: 
 
 The request goes to your own Lark chat and appears at the top of the on-call tab, with a notification on the Mac. Answer with 👍 or 👎, reply to the message in your own words, or use the buttons on the tab. The answer wakes that session.
 
-- An answer holds for exactly that request. If the plan changes, the session has to ask again. After three days without an answer the request lapses.
+- **One yes for a kind of work.** For an incident or a rollout a session asks once: `oncall ask --for 24 --with <sessions> '<scope>'`. After your 👍 the named sessions do what is in the scope for those hours (72 at most) without asking, if it can be undone. Before each step they note what they do and how to undo it. You get a summary at 9:00 and 21:00, only if something was done. Reply "stop" to the request or to the summary, or use **Take back** on the tab, and it ends at once.
+- Deleting data, spending, access, reading or changing secrets, what cannot be undone and what affects normal users are not part of it and still come to you. Shikigami tells the sessions so and keeps their notes, but it cannot check what they really do.
+- **Single requests come as one list**, at most every half hour, every two hours while the last one is unanswered, and not between 23:00 and 8:00. The tab shows them at once. 👍 agrees to all, 👎 to none, and a reply such as `1 3` agrees to those and refuses the others.
+- A session that asks a fourth time within a day is told to ask for the kind of work instead.
+- An answer to a single request holds for exactly that request. If the plan changes, the session has to ask again. After three days without an answer the request lapses.
 - A session that coordinates others can ask for one of them: add its address after the text. The answer goes to that session.
 - `shikigami lark oncall asked <id>` shows the recorded answer, so a session need not take another agent's word for it.
 - **No more questions about read-only work.** A request that the session marks with `--read-only` has one more answer: 📌 in Lark, or **Stop asking for this session's read-only work** on the tab. It agrees to this request, and for 7 days further read-only requests of that session are agreed to at once, without a message in Lark. The tab shows how often it was used and the latest ones. **Take back** ends it. Another session does not inherit it, and it does not cover requests that another session makes for this one.

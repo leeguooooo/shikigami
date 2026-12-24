@@ -3,6 +3,7 @@ import type { Desk } from "./oncall.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide, recall } from "./oncall-ask.ts";
+import { end } from "./oncall-mandate.ts";
 import { EVERYBODY } from "./trust.ts";
 import { cancel, followList, move, otherTimes } from "./followup.ts";
 import { amend, facts, forget, judge, noted, projectNames, projects, sameProject, setReview, setRule, setTag, start, stop, type Fact, type Rule } from "./know.ts";
@@ -25,6 +26,8 @@ export type Act =
   | { do: "answer"; id: string; yes: boolean; always?: boolean }
   /** Read-only work of this session is asked about again. */
   | { do: "recall"; owner: string }
+  /** A mandate for a kind of work ends. */
+  | { do: "end"; id: string }
   /** A follow-up: drop it, choose another time, or move it. `when` is read like the user's own words, such as "2026-12-24 09:00". */
   | { do: "follow"; what: "cancel" | "times"; id: string }
   | { do: "follow"; what: "move"; id: string; when: string }
@@ -138,6 +141,7 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
       if (!judge(desk, act.id, act.ok, now)) throw Error("Changed");
       return panel?.kind === "duty" && act.ok ? edit(act.id) : panel?.kind === "know" || panel?.kind === "duty" ? list() : panel;
     case "recall": recall(desk, act.owner); return undefined;
+    case "end": end(desk, act.id, now); return undefined;
     case "answer":
       // A yes needs the whole request on the screen first.
       if (act.yes && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
