@@ -36,6 +36,7 @@ const QUOTE_MS = 3 * 60_000;
 /** Topics: how often they are looked at, how long a quiet one is still followed, and how many beyond the newest messages. */
 const TOPIC_MS = 30_000, TOPIC_LIVE_MS = 3 * 86_400_000, TOPICS = 5;
 const KEEP = 2000;
+const PAUSED_POLL_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 /** lark-cli gives message times to the minute. */
 const LATE_MS = 90_000;
@@ -415,11 +416,13 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
   const snapshot = party(readState(env));
   report.members = snapshot.members.length;
   if (deps.selfUser === undefined) { if (snapshot.members.length > 0) report.errors.push("party: own open_id unknown (lark-cli auth status)"); return report; }
-  const self = deps.selfUser;
+  const self = deps.selfUser, rests = new Set<string>();
   await Promise.all([deps.full === false ? undefined : pollAsks(deps, self, report), each(snapshot.members, async (member) => {
     const chat = member.chat;
     const cursor = snapshot.cursors[chat];
     if (cursor === undefined) return;
+    // The user paused it: nothing there wakes anybody, so it is only kept up to date.
+    if (heldBy(readState(env), chat, self, now()) === "paused" && now() - (snapshot.polled[chat] ?? 0) < PAUSED_POLL_MS) { rests.add(chat); return; }
     const from = Math.max(member.joined, snapshot.polled[chat] ?? 0) - 10 * 60_000;
     const listedAt = now();
     const parsed = parseLarkJson(await deps.run(["im", "+chat-messages-list", "--chat-id", chat, "--start", new Date(from).toISOString(),
@@ -492,7 +495,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       if (complete && p.cursors[chat] !== undefined) p.polled[chat] = Math.max(p.polled[chat] ?? 0, partial ? lastRead : listedAt);
     });
   })]);
-  await each(snapshot.members.filter((m) => !report.unread.includes(m.chat)), (member) => pollTopics(deps, self, member.chat, report));
+  await each(snapshot.members.filter((m) => !report.unread.includes(m.chat) && !rests.has(m.chat)), (member) => pollTopics(deps, self, member.chat, report));
   return report;
 }
 

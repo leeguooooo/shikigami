@@ -1,7 +1,7 @@
 // Lark / Feishu messages through lark-cli: the ChatSource the wake poller reads (src/wake.ts), and the
 // Lark-only pieces of `shikigami lark …` (reactions, the external-send plugin, the PostToolUse hook).
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, realpathSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import type { ChatError, ChatPlatform, ChatResult, ChatSource, CliResult, CliRun, Identity, Message } from "../types.ts";
@@ -154,6 +154,24 @@ export function larkChildEnv(bin: string, env: NodeJS.ProcessEnv): NodeJS.Proces
   return { ...env, PATH: [...new Set(dirs.filter((d) => d !== ""))].join(delimiter) };
 }
 
+/** The program that does the work, behind the scripts that may stand in front of it: lark-cli-ext's shim and npm's node
+ * script. Each of them starts one more process, and on-call reads every few seconds. A plain send keeps the way through
+ * the shim, which resends to external groups. */
+export function larkCliDirect(bin: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string {
+  if (process.platform === "win32" || (args[0] === "im" && args[1] === "+messages-send")) return bin;
+  try {
+    let real: string | undefined = bin;
+    if (isShim(bin)) real = (larkChildEnv(bin, env).PATH ?? "").split(delimiter).map((d) => join(d, "lark-cli")).find((p) => existsSync(p) && !isShim(p));
+    if (real === undefined) return bin;
+    const script = realpathSync(real), native = join(dirname(script), "..", "bin", "lark-cli");
+    return script.endsWith(join("@larksuite", "cli", "scripts", "run.js")) && existsSync(native) ? native : real;
+  } catch { return bin; }
+}
+function isShim(path: string): boolean {
+  const fd = openSync(path, "r"), head = Buffer.alloc(256);
+  try { return head.toString("utf8", 0, readSync(fd, head)).includes("# lark-cli-ext shim"); } finally { closeSync(fd); }
+}
+
 export function larkCliRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 60_000): LarkRun {
   const childEnv = larkChildEnv(bin, env);
   return (args) => new Promise((resolve) => {
@@ -165,7 +183,7 @@ export function larkCliRunner(bin: string, env: NodeJS.ProcessEnv, timeoutMs = 6
     let stdout = "";
     let stderr = "";
     let settled = false;
-    const child = spawn(bin, [...args], { windowsHide:true, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(larkCliDirect(bin, args, env), [...args], { windowsHide:true, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => { child.kill("SIGTERM"); finish(null); }, timeoutMs);
     const finish = (code: number | null) => {
       if (settled) return;

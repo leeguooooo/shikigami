@@ -3,6 +3,7 @@ import { setup } from "./oncall-setup.ts";
 import { randomUUID } from "node:crypto";
 import { invoke } from "../../invoke.ts";
 import {
+  larkCliDirect,
   larkCliPath,
   larkCliRunner,
   parseLarkJson,
@@ -24,7 +25,8 @@ export class OncallApi {
   bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
   run = larkCliRunner(this.bin, process.env, 18000);
   identity(): string {
-    const user = invoke(this.bin, ["auth", "status", "--json"]).identities
+    const args = ["auth", "status", "--json"];
+    const user = invoke(larkCliDirect(this.bin, args), args).identities
       ?.user;
     if (!user?.openId || user.status !== "ready")
       throw Error(setup[detectLang()].login);
