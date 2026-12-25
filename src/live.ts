@@ -55,13 +55,13 @@ function keep(env: NodeJS.ProcessEnv, shared: Shared): void {
 }
 
 /** `ask` runs `ocs who --json`; null when it failed. `shared`: an earlier answer will do while nothing has changed, and
- * these addresses matter. Without it ocs is asked: before anything that depends on it, such as opening a session again. */
-export async function who(env: NodeJS.ProcessEnv, ask: () => Promise<string | null>, shared?: { need: readonly string[] }, now = Date.now()): Promise<{ entries: Entry[] } | null> {
+ * these addresses matter. `sure`: one that is missing without a sure sign is asked for now, as its chats go to somebody else. Without it ocs is asked: before anything that depends on it, such as opening a session again. */
+export async function who(env: NodeJS.ProcessEnv, ask: () => Promise<string | null>, shared?: { need: readonly string[]; sure?: boolean }, now = Date.now()): Promise<{ entries: Entry[] } | null> {
   const { signs, status } = look(env, now), old = shared && read(env), age = old ? now - old.at : Infinity;
   if (old && age >= 0 && age < WHO_MS && old.signs === signs && old.data.entries.every((e) => [e.pid, e.livePid].every((p) => typeof p !== "number" || p <= 0 || alive(p)))) {
     const known = new Set(old.data.entries.flatMap((e) => ADDRESS_KEYS.flatMap((k) => (typeof e[k] === "string" ? [(e[k] as string).toLowerCase()] : []))));
     // A Claude session by its id is in the signs. Of the others a new one may have been missed.
-    if (age < MISSING_MS || shared!.need.every((a) => known.has(a.toLowerCase()) || /^claude-[0-9a-f]{8}$/i.test(a)))
+    if ((!shared!.sure && age < MISSING_MS) || shared!.need.every((a) => known.has(a.toLowerCase()) || /^claude-[0-9a-f]{8}$/i.test(a)))
       return { entries: old.data.entries.map((e) => (e.kind === "claude" && status.has(e.pid as number) ? { ...e, status: status.get(e.pid as number) } : e)) };
   }
   const out = await ask();

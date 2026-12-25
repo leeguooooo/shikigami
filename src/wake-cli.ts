@@ -165,7 +165,7 @@ export function askOcs(env: NodeJS.ProcessEnv): Promise<string | null> {
 }
 
 /** Lower-cased addresses `ocs who` lists as live (ids, names, workspace aliases); null when it could not tell. `shared`: see who(). */
-export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>, pids?: Map<string, number>, shared?: { need: readonly string[] }): Promise<Map<string, string> | null> {
+export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>, pids?: Map<string, number>, shared?: { need: readonly string[]; sure?: boolean }): Promise<Map<string, string> | null> {
   const data = await who(env, () => askOcs(env), shared);
   if (data === null) return null;
   // Every address a live session answers to → its id (claude-<8hex>, codex-<8hex>, …).

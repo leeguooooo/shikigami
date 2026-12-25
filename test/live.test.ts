@@ -64,6 +64,11 @@ test("an address that leaves no sign here is asked for every 20 seconds while it
   await look(["pi-aaaa0001"]);
   await look(["pi-aaaa0001"]); expect(asked).toBe(1);
   await look(["pi-aaaa0001"], 20_000); expect(asked).toBe(2);
+  // Its chats are about to go to somebody else: asked now.
+  const sure = (id: string) => who(env, async () => { asked++; return answer; }, { need: [id], sure: true }, ++now);
+  await sure("pi-aaaa0001"); expect(asked).toBe(3);
+  await sure("claude-dead0001"); expect(asked).toBe(3);
+  asked = 2;
   says({ kind: "pi", target: "pi-aaaa0001" });
   await look(["PI-aaaa0001"], 20_000); await look(["PI-aaaa0001"], 20_000); expect(asked).toBe(3);
 });

@@ -92,8 +92,20 @@ export class WechatApi implements DeskApi {
     if (!r.ok) throw Error("WeChat " + args[0] + " failed (" + (codeOf(r.error.message) ?? (r.error.type === "timeout" ? "timeout" : "exit " + r.error.exit)) + ")");
     const rows = Array.isArray(r.value) ? r.value : isObject(r.value) ? r.value.rows : undefined;
     if (!Array.isArray(rows)) throw Error("Invalid WeChat response");
+    // Another account shows other chats. So the first thing in a round that differs from the last time is only used
+    // once it is certain whose it is.
+    const key = args.join(" "), is = String(Bun.hash(JSON.stringify(rows)));
+    if (!this.sure && this.last.get(key) !== is) { await this.membership(); this.sure = true; }
+    this.last.delete(key);
+    this.last.set(key, is);
+    if (this.last.size > 200) this.last.delete(this.last.keys().next().value!);
     return rows.filter(isObject);
   }
+  /** Was the account checked in this round? */
+  sure = true;
+  /** Another account was seen: the next round starts over. */
+  switched = false;
+  private last = new Map<string, string>();
   /** Recent chats with a person or a group, newest first. */
   private async sessions(scope: Target["scope"]): Promise<Session[]> {
     const rows = await this.rows("sessions", "-n", "100", "--filter", scope === "group" ? "group" : "private");
@@ -166,7 +178,7 @@ export class WechatApi implements DeskApi {
   }
   private check(chat: string): void {
     const to = this.rehearse(chat);
-    if (!WECHAT_CHAT_RE.test(chat) || !this.owner || to.expected_account !== this.owner || to.resolved_wxid !== chat) throw Error("WeChat account or recipient changed");
+    if (!WECHAT_CHAT_RE.test(chat) || !this.owner || to.expected_account !== this.owner || to.resolved_wxid !== chat) { this.switched = true; throw Error("WeChat account or recipient changed"); }
   }
   private async deliver(chat: string, text: string, id: string): Promise<void> {
     const result = await this.run(["send", "--text=" + text, "--wxid", chat, "--request-id", id, "--json"]);
@@ -199,7 +211,7 @@ export class WechatApi implements DeskApi {
   }
   /** Before a draft is written and before it is sent: still the same account? */
   async membership(): Promise<void> {
-    if (this.identity() !== this.owner) throw Error("WeChat account changed");
+    if (this.identity() !== this.owner) { this.switched = true; throw Error("WeChat account changed"); }
   }
   async get(): Promise<never> { throw Error("Not available in WeChat"); }
   async self(): Promise<never> { throw Error("Not available in WeChat"); }
@@ -217,6 +229,7 @@ export class WechatDesk extends Desk {
   ready(): void {
     const owner = this.api.identity(), p = this.plan();
     this.api.owner = owner;
+    this.api.switched = false;
     if (p?.owner === owner) return;
     for (const r of this.rooms()) if (r.run) this.set("cancel:" + r.run, true);
     this.db.exec("delete from local where k like 'room:%' or k like 'alert:%' or k like 'open:%' or k in ('paused','held-chats','selected')");
@@ -266,9 +279,12 @@ export class WechatDesk extends Desk {
   async round(main: Desk): Promise<void> {
     this.set("heartbeat", Date.now());
     try {
-      // Who is signed in is remembered for a minute, for reading. A draft and everything that sends ask WeChat again.
+      // Who is signed in is remembered for a minute, while nothing new is read. A draft and everything that sends ask WeChat again.
+      if (this.api.switched) this.account = undefined;
+      const known = this.account;
       if (this.signedIn()) this.api.owner = this.plan().owner;
       else this.ready();
+      this.api.sure = known === undefined || this.account !== known;
       this.set("locale", localeOf(main.get("locale")));
       const p = this.plan();
       const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();

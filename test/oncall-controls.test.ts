@@ -149,6 +149,14 @@ test("the name of a followed chat is looked up once in six hours, soon again whe
     follow(); await look(375);
     follow("claude-b"); // left and followed again
     expect([await look(376), asked]).toEqual(["Login", 6]);
+    const watch = (owner: string) => updateState(process.env, (s) => { (s as unknown as { party: { members: object[] } }).party.members = []; s.watches = [{ id: "om_asked", chat: "oc_x", as: "user", owner, created: Date.now(), expires: Date.now() + 86_400_000, position: 1, thread: null, chatWide: false, p2p: false, replies: [] }]; });
+    const again = (joined: number) => updateState(process.env, (s) => { (s as unknown as { party: { members: object[] } }).party.members = [{ chat: "oc_x", owner: "claude-b", joined }]; });
+    again(1); await look(377); again(2); // left and followed again between two looks
+    expect([await look(378), asked]).toEqual(["Login", 8]);
+    watch("claude-b"); await look(379); await look(380);
+    expect(asked).toBe(9);
+    watch("claude-c"); // an answer waited for, handed to another session
+    expect([await look(381), asked]).toEqual(["Login", 10]);
   } finally { setSystemTime(); }
 });
 

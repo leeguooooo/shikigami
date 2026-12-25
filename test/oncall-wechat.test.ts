@@ -81,6 +81,29 @@ test("who is signed in to WeChat is remembered for a minute of reading; drafts a
   } finally { setSystemTime(); d.db.close(); }
 });
 
+test("another WeChat account is noticed before anything it shows is used, also within the minute", async () => {
+  let me = ME, asked = 0, sessions: object[] = [];
+  const api = new WechatApi("wechat-use", async (args) => ({ code: 0, stderr: "", stdout: JSON.stringify({ rows: args[0] === "sessions" ? sessions : [] }) }),
+    (chat) => { asked++; return { expected_account: me, resolved_wxid: chat }; }, 1);
+  const d = new WechatDesk(api, tempDir("oncall-wechat-")), start = Date.now();
+  try {
+    d.set("plan", { owner: ME, epoch: "one", allSince: 1, targets: {}, excluded: [] });
+    for (let i = 0; i < 4; i++) { setSystemTime(start + i * 5000); await d.round(desk); }
+    const quiet = asked;
+    setSystemTime(start + 20_000); await d.round(desk);
+    expect(asked).toBe(quiet); // nothing new, nobody asked
+    me = "wxid_other1"; sessions = [{ username: LIN, display_name: "小林", last_timestamp: Math.floor(start / 1000) + 20, last_msg_type: 1 }];
+    setSystemTime(start + 25_000); await d.round(desk);
+    expect(d.rooms()).toEqual([]);
+    setSystemTime(start + 30_000); await d.round(desk);
+    expect(d.plan()).toMatchObject({ owner: "wxid_other1", allSince: 0, targets: {} });
+    // Seen first by the check before a send: the next round starts over too.
+    me = ME; await expect(api.membership()).rejects.toThrow("account changed");
+    setSystemTime(start + 35_000); await d.round(desk);
+    expect(d.plan()).toMatchObject({ owner: ME });
+  } finally { setSystemTime(); d.db.close(); }
+});
+
 test("only people and groups can be picked", async () => {
   wechat.ready();
   expect((await wechat.candidates("person")).items.map((t) => t.chat)).toEqual([LIN]);

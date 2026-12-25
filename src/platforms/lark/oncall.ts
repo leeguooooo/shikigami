@@ -53,7 +53,7 @@ import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
 import { binding, control, held, isAnswer, publish } from "./routing.ts";
 import { handed, UNREAD_MS } from "./absent-holder.ts";
-import { canWait, handedTo, updateState, readState } from "../../wake.ts";
+import { canWait, handedTo, updateState, readState, type WakeState } from "../../wake.ts";
 import { larkTime, type LarkMessage } from "./chat.ts";
 
 type State = {
@@ -93,7 +93,7 @@ const EARLIER = 10, EARLIER_MS = 7 * 86_400_000;
 const ACCOUNT_MS = 60_000;
 /** Names of followed chats cost a request or two each. One that was not found is looked for again soon. */
 const NAME_MS = 6 * 3_600_000, NO_NAME_MS = 5 * 60_000;
-type Named = { name: string; at: number; by: string | undefined; session: string | undefined };
+type Named = { name: string; at: number; by: string | undefined; session: string };
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const now = () => Date.now();
 const ocs = (...args: string[]) => invoke("ocs", args);
@@ -334,12 +334,15 @@ export class Desk {
   }
   async details(s = this.status()) {
     const list = s.coverage.separate, by = this.plan()?.owner;
+    const wake = this.wake() as WakeState & { party?: { members?: { chat: string; owner: string; joined?: number }[] } };
+    // Who follows it, and since when.
+    const follows = (chat: string) => JSON.stringify([(wake.party?.members ?? []).filter((m) => m.chat === chat).map((m) => [m.owner, m.joined]), [...new Set(wake.watches.filter((w) => w.chat === chat).map((w) => w.owner))].sort()]);
     // One that was left and is followed again, or by another session, is looked up at once.
     for (const { k } of this.db.query("select k from local where k like 'name:%'").all() as { k: string }[]) if (!list.some((x) => "name:" + x.chat === k)) this.db.run("delete from local where k=?", [k]);
     const pending = list.filter((x) => {
       if (x.name) return false;
       const seen = this.get<Named>("name:" + x.chat), age = now() - (seen?.at ?? 0);
-      if (!seen || seen.by !== by || seen.session !== x.owner || age < 0 || age >= (seen.name ? NAME_MS : NO_NAME_MS)) return true;
+      if (!seen || seen.by !== by || seen.session !== follows(x.chat) || age < 0 || age >= (seen.name ? NAME_MS : NO_NAME_MS)) return true;
       x.name = seen.name;
       return false;
     });
@@ -373,7 +376,7 @@ export class Desk {
           } catch {
             /* Keep the stable chat ID when access is unavailable. */
           }
-          this.set("name:" + item.chat, { name: item.name ?? "", at: now(), by, session: item.owner } satisfies Named);
+          this.set("name:" + item.chat, { name: item.name ?? "", at: now(), by, session: follows(item.chat) } satisfies Named);
         }
       };
       await Promise.all([lookup(), lookup()]);

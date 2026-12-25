@@ -92,7 +92,7 @@ export function larkWake(lang: Locale): WakeCli {
       const groupsDue=me!==undefined&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m)),holdersDue=handed(snapshot).some(w=>Date.now()-(w.sole.looked??0)>=HEALTH_MS);
       const projects=new Map<string,string>();
       const need=[...party(snapshot).members.map(m=>m.owner),...handed(snapshot).map(w=>w.owner)];
-      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects,undefined,{need}):null;
+      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects,undefined,{need,sure:true}):null;
       if(holdersDue){
         lookAtHolders(c.env,live,Date.now(),c.log);
         await passOn(c.env,me,live,Date.now(),c.deliver,handoffMessages(lang),c.log);
