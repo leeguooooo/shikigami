@@ -25,7 +25,7 @@ const en = {
   gone: (owner: string) => owner + " is not running on this computer. Nothing changed",
   noStart: (chat: string) => "it cannot be told how this session was started, so a new one might get other rights. Nothing changed. Open one yourself, then: shikigami lark party join " + chat + " --to <address> --takeover (with the flags the group has now)",
   noRex: (chat: string) => "this needs the session to run in Rex. Nothing changed. Open a new one yourself, then: shikigami lark party join " + chat + " --to <address> --takeover (with the flags the group has now)",
-  notUp: (address: string) => "the new session " + address + " did not come up within 90 seconds. Nothing changed. Look at its tab: it may ask something",
+  notUp: (address: string) => "the new session " + address + " did not come up in time. Nothing changed. Look at its tab: it may ask something",
   busy: "a message of this group is on its way right now. Nothing changed. Run the same command again in a few minutes; the new tab can be closed",
   changed: "somebody else has taken the group meanwhile. Nothing changed",
   undone: (to: string) => "the message to " + to + " could not be delivered, so the group went back to where it was",
@@ -49,7 +49,7 @@ const zh: typeof en = {
   gone: (owner) => owner + " 没有在这台电脑上运行，未改动",
   noStart: (chat) => "查不到这个会话是怎么启动的，新会话的权限可能对不上，未改动。自己开一个会话，再运行：shikigami lark party join " + chat + " --to <地址> --takeover（带上这个群现在的参数）",
   noRex: (chat) => "会话要在 Rex 里才行，未改动。自己开一个会话，再运行：shikigami lark party join " + chat + " --to <地址> --takeover（带上这个群现在的参数）",
-  notUp: (address) => "新会话 " + address + " 90 秒内没有起来，未改动。看一下它的标签，可能在等人确认",
+  notUp: (address) => "新会话 " + address + " 没有及时起来，未改动。看一下它的标签，可能在等人确认",
   busy: "这个群正好有消息在路上，未改动。过几分钟再运行一次，刚开的新标签可以关掉",
   changed: "这个群刚被别的会话接走，未改动",
   undone: (to) => "发给 " + to + " 的交接没送到，这个群已经退回原来的会话",
@@ -95,6 +95,23 @@ export interface FreshDeps {
   tell: (text: string) => Promise<void>;
   say: (line: string) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** Just before the new session starts. */
+  prepare?: () => void;
+  /** How long the new session may take to come up. */
+  patience?: number;
+}
+
+/** Opens Claude Code in a new tab. Its address once it is running, "none" when nothing opened, else that it did not come up. */
+export async function openClaude(o: { args: readonly string[]; cwd: string; tab: string; task: string; room: { session: string } | { label: string }; patience?: number }, deps: Pick<FreshDeps, "exec" | "live" | "sleep">): Promise<{ up: string } | { late: string } | "none"> {
+  const id = randomUUID(), to = addressOf(id);
+  let opened = false;
+  await inRex(["claude", ...o.args, "--session-id", id, o.task], o.cwd, o.tab, async () => o.room, deps.exec, () => { opened = true; });
+  if (!opened) return "none";
+  for (const until = Date.now() + (o.patience ?? COMES_UP_MS); Date.now() < until;) {
+    if ((await deps.live())?.has(to) === true) return { up: to };
+    await (deps.sleep ?? Bun.sleep)(2000);
+  }
+  return { late: to };
 }
 
 /** The address of the new session. Throws when nothing was changed. */
@@ -116,13 +133,12 @@ export async function fresh(chat: string, brief: string | undefined, deps: Fresh
     const block = deps.blockOf(pid), seen = block === null ? null : await deps.exec("rex", "block", "inspect", block, "-s", block, "--json");
     const session = seen === null ? undefined : (JSON.parse(seen) as { session_id?: string }).session_id;
     if (session === undefined) throw new Error(T.noRex(chat));
-    const name = (await deps.title().catch(() => null)) || chat, id = randomUUID(), to = addressOf(id);
-    let opened = false;
-    await inRex(["claude", ...start.args, "--session-id", id, T.wait(name)], start.cwd, deps.tab ?? name, async () => ({ session }), deps.exec, () => { opened = true; });
-    if (!opened) throw new Error(T.noRex(chat));
-    let up = false;
-    for (const until = Date.now() + COMES_UP_MS; !up && Date.now() < until;) { up = (await deps.live())?.has(to) === true; if (!up) await sleep(2000); }
-    if (!up) throw new Error(T.notUp(to));
+    const name = (await deps.title().catch(() => null)) || chat;
+    deps.prepare?.();
+    const made = await openClaude({ args: start.args, cwd: start.cwd, tab: deps.tab ?? name, task: T.wait(name), room: { session }, patience: deps.patience }, deps);
+    if (made === "none") throw new Error(T.noRex(chat));
+    if ("late" in made) throw new Error(T.notUp(made.late));
+    const to = made.up;
     let moved = deps.move(owner, to);
     for (const until = Date.now() + SETTLES_MS; moved === "busy" && Date.now() < until;) { await sleep(1000); moved = deps.move(owner, to); }
     if (moved === "busy") throw new Error(T.busy);

@@ -7,6 +7,7 @@ const en = {
     "       shikigami lark cover <open_id> [--for 15m] [--external <name>] [--reply-to <om_id>]\n" +
     "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
     "       shikigami lark handoff <open_id|oc_chat> --to <address> | --spawn [--brief <file>]\n" +
+    "       shikigami lark desk open <oc_chat> [--project <dir>] [--all] [--mode <mode>] [--brief <file>] [--dry-run] | auto <oc_chat> on|off\n" +
     "       shikigami lark migrate [--dry-run] | start|serve [--interval <seconds>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "       shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]\n" +
     "       shikigami lark party new <title> [--with <name|mail|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <address>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <names> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <text>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <n>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -77,6 +78,7 @@ const zh: typeof en = {
     "      shikigami lark cover <open_id> [--for 15m] [--external <名字>] [--reply-to <om_id>]\n" +
     "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
     "      shikigami lark handoff <open_id|oc_chat> --to <地址> | --spawn [--brief <文件>]\n" +
+    "      shikigami lark desk open <oc_chat> [--project <目录>] [--all] [--mode <mode>] [--brief <文件>] [--dry-run] | auto <oc_chat> on|off\n" +
     "      shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "      shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <条数>]\n" +
     "      shikigami lark party new <标题> [--with <名字|邮箱|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <地址>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <名字> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <正文>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <条数>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -163,6 +165,7 @@ const ja: typeof en = {
     "        shikigami lark cover <open_id> [--for 15m] [--external <名前>] [--reply-to <om_id>]\n" +
     "        shikigami lark watch <om_id> [--to <アドレス>] [--for <期間>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
     "        shikigami lark handoff <open_id|oc_chat> --to <アドレス> | --spawn [--brief <ファイル>]\n" +
+    "        shikigami lark desk open <oc_chat> [--project <ディレクトリ>] [--all] [--mode <mode>] [--brief <ファイル>] [--dry-run] | auto <oc_chat> on|off\n" +
     "        shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "        shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <件数>]\n" +
     "        shikigami lark party new <グループ名> [--with <名前|メール|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <アドレス>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <名前> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <本文>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <件数>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -196,6 +199,7 @@ const es: typeof en = {
     "     shikigami lark cover <open_id> [--for 15m] [--external <nombre>] [--reply-to <om_id>]\n" +
     "     shikigami lark watch <om_id> [--to <dirección>] [--for <duración>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
     "     shikigami lark handoff <open_id|oc_chat> --to <dirección> | --spawn [--brief <archivo>]\n" +
+    "     shikigami lark desk open <oc_chat> [--project <directorio>] [--all] [--mode <mode>] [--brief <archivo>] [--dry-run] | auto <oc_chat> on|off\n" +
     "     shikigami lark migrate [--dry-run] | start|serve [--interval <segundos>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "     shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]\n" +
     "     shikigami lark party new <título> [--with <nombre|correo|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <dirección>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <nombres> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <texto>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <n>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
