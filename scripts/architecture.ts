@@ -243,8 +243,8 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
     253,
     846,
     tr(
-      "&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram · mail (wake)",
-      "&lt;im&gt;　lark 飞书：任务·群聊·唤醒·群协作　dingtalk 钉钉：任务·唤醒　微信 · slack · telegram · 邮件：唤醒",
+      "&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram · mail · x (wake)",
+      "&lt;im&gt;　lark 飞书：任务·群聊·唤醒·群协作　dingtalk 钉钉：任务·唤醒　微信 · slack · telegram · 邮件 · x：唤醒",
     ),
     "body",
   );

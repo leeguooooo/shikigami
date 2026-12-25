@@ -52,7 +52,7 @@ async function main() {
   }
   if (!cmd || ["help", "--help"].includes(cmd)) {
     console.log(
-      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | sessions [" + text[detectLang()].words + "] | open <id> | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail …\n\n" +
+      "shikigami doctor | check-model | status | serve | once | upgrade [--check|--json] | sessions [" + text[detectLang()].words + "] | open <id> | report … | skill install|status|uninstall | pause | resume | stop-all | runs | attend <id> | background <id> | cancel <id> | lark … | dingtalk … | wechat … | slack … | telegram … | mail … | x …\n\n" +
         reportMessages(detectLang()).hint,
     );
     return;
