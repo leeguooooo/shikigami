@@ -129,6 +129,17 @@ test("a thread under a message from long ago is read as seldom as its chat, and 
   expect(readState(env).threads.omt_thread01).toBe(1);
 });
 
+test("how to write goes with the first answer of a session, then one line", async () => {
+  registerWatch({ id: "om_ask00001", chat: "oc_watch1", as: "user", owner: S, ttlMs: HOUR, chatWide: false, position: 0 }, env);
+  for (const n of [1, 2]) { say("om_answer0" + n, "oc_watch1", { reply_to: "om_ask00001" }); await watches(); }
+  const rules = larkMessages("en").replyStyle!;
+  const look = () => pollOnce({ ...deps(), selfIds: { user: ME }, text: { ...larkMessages("en"), styleAgain: "As told before." } });
+  expect(woken.map((t) => t.includes(rules))).toEqual([true, true]); // no short form given
+  say("om_answer03", "oc_watch1", { reply_to: "om_ask00001" }); await look();
+  expect(woken[2]).toContain("As told before.");
+  expect(woken[2]).not.toContain(rules);
+});
+
 function service() {
   const api = new OncallApi(ME), who = { id: ME, asked: 0 };
   api.run = ((args: readonly string[]) => lark.run(args)) as typeof api.run;

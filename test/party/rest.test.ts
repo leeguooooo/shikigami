@@ -70,6 +70,9 @@ test("the list says whether a group is followed, and why not", () => {
 test("telling somebody to stop or delete something needs a word on who uses it", async () => {
   for (const x of ["旧的那把密钥可以停了", "麻烦把这个 token 吊销掉", "@karl 帮忙把老接口关掉", "那个定时任务直接删掉就行", "先把 worker 下线吧", "please delete the old key", "you can turn off the cron now"]) expect(haltHits(x)).not.toEqual([]);
   for (const x of ["先别停", "这个不要删，还在用", "昨天已经关掉了", "都已撤销", "我来把它停掉", "旧接口什么时候下线？", "那边停用了", "关键是看日志", "关于这个问题我看下", "do not delete it", "I'll delete the old one", "it was removed last week"]) expect(haltHits(x)).toEqual([]);
+  // #110: on the reader's own device
+  for (const x of ["拿台 iPhone，把 App 删掉重装开一次看看", "删掉重装 App 试试", "手机上先卸载，然后删掉重装开一次", "你把浏览器缓存清掉再试", "麻烦清掉 App 缓存", "把本地文件删掉重新拉一次", "先把 node_modules 删了", "please delete the app and reinstall it", "just delete your local files"]) expect(haltHits(x)).toEqual([]);
+  for (const x of ["把服务删掉重装", "把 nginx 删掉重装", "把 redis 缓存清掉", "麻烦把缓存清掉", "把 App 的数据删掉", "把这个 App 删掉吧", "把 App 下线重装", "把 App 的账号删掉重装", "删掉重装 App，再把那个也删掉", "把本地的密钥删掉", "把本地数据库清空吧", "把手机号那条规则删掉", "please delete the service and reinstall it", "just delete the local database"]) expect(haltHits(x)).not.toEqual([]);
   const s = setup(), error = console.error, said: string[] = [];
   console.error = (x: string) => { said.push(x); };
   try { await s.send("you can turn off the cron now"); } finally { console.error = error; process.exitCode = 0; }

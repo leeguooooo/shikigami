@@ -25,9 +25,28 @@ const HALT = /(?:停|关|删|封|挡|禁|断)(?:掉|了|一下|下|住|用|除|�
 const DO_IT = /麻烦|帮|请|先|直接|把|可以|吧|就行|尽快|马上|赶紧|都|@|你|您|\b(?:please|can you|could you|go ahead|you can|you may|let's|just)\b|ください|もらえ|いいです|お願い|(?<!\p{L})(?:por favor|puedes|pod[eé]is|ya)(?!\p{L})/iu;
 /** Not to do it, already done, one's own work, somebody else's doing, or a question. */
 const NOT_THAT = /(?:别|不要|不用|不能|不可以|先不|勿|没|未|不)[^，。]{0,6}(?:停|关|删|封|挡|禁|断|下|吊销|作废|撤销|拦|清)|(?:停|关|删|封|挡|断)不得|已|刚才?|昨天|早上|(?<!(?:可以|能|该|要)[^，。]{0,12})(?:停|关|删|封|挡|断|作废|吊销|撤销|下线|禁用|拦)(?:掉|好|住|用|除)?(?:了|过|的|着)(?!吧)|我(?:们|这边)?(?:来|去|先|会|已|把|自己|在)|他|[吗么?？]\s*$|\b(?:do ?n[o']t|never|not|already|was|were|has been|have been|I(?:'ll| will|'ve| have)|did)\b|ないで|ました|(?<!\p{L})(?:no|ya no|he|hemos)(?!\p{L})/iu;
+/** Taking an app off a phone to install it again, clearing its cache, deleting a file on one's own computer: nobody else uses that. */
+const REINSTALL = /重装|重新安装|再装|卸载|再インストール|\b(?:re-?install|uninstall)|(?<!\p{L})(?:reinstal|desinstal|vuelve a instalar)/iu;
+const APP = /\bapp\b|客户端|安装包|アプリ|(?<!\p{L})aplicaci[oó]n/iu;
+const DEVICE = /手机|真机|测试机|模拟器|平板|安卓|iphone|ipad|android|スマホ|実機|\b(?:phone|simulator|emulator|tablet)\b|(?<!\p{L})(?:m[oó]vil|tel[eé]fono)(?!\p{L})/iu;
+const CACHE = /缓存|\bcaches?\b|キャッシュ|(?<!\p{L})cach[eé]/iu, CACHE_OF = /浏览器|本地|微信|飞书|页面|browser|chrome|safari|local|ブラウザ|navegador/iu;
+const LOCAL_FILE = /本地的?[^，。]{0,6}(?:文件|目录|文件夹|日志|安装包|构建产物)|node_modules|DerivedData|\blocal (?:files?|folder|build|copy|log)\b|ローカルの?(?:ファイル|フォルダ)|(?<!\p{L})archivos? local/iu;
+/** Shared by others, or not to be had back: always looked up first. */
+const SHARED = /服务|进程|后端|接口|密钥|秘钥|规则|账号|帐号|账户|用户|数据|资料|记录|聊天|群|库|表|配置|权限|线上|生产|正式|集群|节点|容器|实例|任务|网关|后台|仓库|分支|共享|证书|redis|cdn|nginx|docker|k8s|サーバ|サービス|データ|アカウント|本番|鍵|ルール|\b(?:servers?|services?|keys?|tokens?|rules?|accounts?|data|databases?|db|tables?|config\w*|prod\w*|cluster|pods?|cron|jobs?|repo\w*|branch\w*|shared|certs?|certificates?|users?|secrets?)\b|(?<!\p{L})(?:servidor|servicio|clave|regla|cuenta|datos|producci[oó]n)/iu;
+/** More than deleting: also stopped, closed, blocked, taken back. */
+const OTHER_HALT = /停|关|封|挡|禁|断|下线|下架|下掉|吊销|作废|撤销|拦|\b(?:stop|shut|turn off|switch off|disable|revoke|block|take down)\b/iu;
+function ownDevice(part: string, all: string): boolean {
+  if (SHARED.test(part) || OTHER_HALT.test(part)) return false;
+  if (LOCAL_FILE.test(part)) return true;
+  // The app or the phone may be named in another part. Then nothing shared may be named anywhere: it could be that.
+  const near = (re: RegExp) => re.test(part) || (!SHARED.test(all) && re.test(all));
+  if (CACHE.test(part)) return CACHE_OF.test(part) || near(APP) || near(DEVICE);
+  return (REINSTALL.test(part) && (near(APP) || near(DEVICE))) || (APP.test(part) && (near(REINSTALL) || DEVICE.test(part)));
+}
 /** "You can switch it off", "delete that one": wrong by a detail, it breaks something that is in use. */
 export function haltHits(text: string): string[] {
-  return [...new Set(text.normalize("NFC").split(/[，。；！？,;!?\n]+|\.(?=\s|$)/u).map((x) => x.trim()).filter((x, i, a) => HALT.test(x) && (DO_IT.test(x) || (i > 0 && /@|麻烦|帮|please/i.test(a[i - 1]!))) && !NOT_THAT.test(x)).map((x) => x.slice(0, 60)))];
+  const all = text.normalize("NFC");
+  return [...new Set(all.split(/[，。；！？,;!?\n]+|\.(?=\s|$)/u).map((x) => x.trim()).filter((x, i, a) => HALT.test(x) && (DO_IT.test(x) || (i > 0 && /@|麻烦|帮|please/i.test(a[i - 1]!))) && !NOT_THAT.test(x) && !ownDevice(x, all)).map((x) => x.slice(0, 60)))];
 }
 
 /** A person the user answers to, going by what the user confirmed about them. */

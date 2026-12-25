@@ -4,10 +4,11 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { partyCommand, partyNoteText } from "../../src/platforms/lark/party/cli.ts";
 import { outOfScale, sameWords } from "../../src/platforms/lark/party/check.ts";
-import { joinParty, knowsRules, party, pollParty, type PartyMember, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
+import { joinParty, leaveParty, party, pollParty, transferParty, type PartyMember, type PartyPollDeps } from "../../src/platforms/lark/party/party.ts";
 import { mark, unmark } from "../../src/platforms/lark/mark.ts";
 import type { LarkMessage, LarkRun } from "../../src/platforms/lark/chat.ts";
 import { readState } from "../../src/wake.ts";
+import { remembered, type Context } from "../../src/told.ts";
 import { autoCleanupTempDirs, tempDir } from "../tmp";
 autoCleanupTempDirs();
 
@@ -78,26 +79,34 @@ test("#42: no wake for what was already answered or reacted to; the lookup only 
   expect(g.woken[2]).not.toContain("om_msg5");
 });
 
-test("#43: the full rules once, then short wakes; again after the context shrank, for a new owner, or after a while", async () => {
-  let context: number | null = 100_000;
+test("#43: the full rules once, then short wakes; again after a compaction or for a new owner; without a transcript after a while", async () => {
+  let context: Context | null = { size: 100_000, compacted: 0, from: 1 };
   const g = group({ context: () => context });
   const wake = async (n: number) => { g.chat.push(said(n, "@leo q" + n, toMe)); await g.round(); return g.woken.at(-1)!; };
   const full = await wake(1);
   expect(full).toContain("stop-slop-zh");
-  context = 120_000;
+  context = { size: 120_000, compacted: 0, from: 1 };
   const short = await wake(2);
   expect(short).not.toContain("stop-slop-zh");
   expect(short).toContain("party rules " + CHAT);
   expect(short).toContain("--reply-to om_msg2");
   expect(short).toContain("> @leo q2");
   expect(short.length).toBeLessThan(full.length / 2);
-  context = 40_000; // compacted
+  expect(short.split("\n").filter((x) => x !== "" && !x.startsWith("> "))).toHaveLength(3); // who and where, how to answer, whose words follow
+  context = { size: 120_000, compacted: g.at(), from: 1 }; // compacted, and no model call since: the size is still the old one
   expect(await wake(3)).toContain("stop-slop-zh");
-  const m = party(readState(g.env)).members[0]!;
-  expect(knowsRules(m, 41_000, g.at())).toBeTrue();
-  expect(knowsRules({ ...m, owner: "claude-bbbb0002" }, null, g.at())).toBeFalse();
-  expect(knowsRules(m, null, g.at() + 13 * 3_600_000)).toBeFalse();
-  expect(knowsRules({ ...m, told: { ...m.told!, wakes: 30 } }, null, g.at())).toBeFalse();
+  context = { size: 40_000, compacted: g.at() - 1, from: 1 };
+  expect(await wake(4)).not.toContain("stop-slop-zh");
+  const t = readState(g.env).told![OWNER]!, DAY = 86_400_000;
+  expect(remembered({ ...t, wakes: 500 }, context, g.at() + DAY)).toEqual(t.said); // known to be there still
+  expect(remembered({ ...t, size: 100_000 }, { ...context, compacted: 0, from: g.at() + 1 }, g.at())).toEqual([]); // much smaller than it was
+  for (const c of [null, { ...context, compacted: 0, from: g.at() + 1 }]) { // cannot be told
+    expect(remembered({ ...t, size: null }, c, g.at())).toEqual(t.said);
+    expect(remembered(t, c, g.at() + DAY)).toEqual([]);
+    expect(remembered({ ...t, wakes: 30 }, c, g.at())).toEqual([]);
+  }
+  transferParty(CHAT, OWNER, "claude-bbbb0002", g.env);
+  expect(await wake(5)).toContain("stop-slop-zh");
 });
 
 test("#47: in an --all group a message for nobody in particular asks for no reaction", async () => {
@@ -185,4 +194,74 @@ test("the same “on it” twice in a short time is refused; another wording, fa
   for (const fine of ["行 我看下", "好", "修好了", "我看下日志，是 token 过期"]) expect(sameWords(fine, own)).toBeFalse();
   expect(sameWords("我看下", ["我看下", "a", "b", "c", "d", "e"])).toBeFalse();
   expect(sameWords("On it!", ["on it"])).toBeTrue();
+});
+
+const OTHER = "ou_other00001", toOther = { mentions: [{ id: OTHER, name: "mia" }] }, MINUTE = 60_000;
+test("#109: what people say to each other is collected and comes as one wake", async () => {
+  const g = group({ settleMs: 8_000, digestMs: 3 * MINUTE });
+  g.chat.push(said(1, "@mia got it, I will do the next part", toOther));
+  await g.round();
+  g.chat.push(said(2, "thanks"), said(3, "@mia is it done?", toOther));
+  await g.round(MINUTE);
+  g.chat.push(said(4, "never mind", { deleted: false }));
+  await g.round(MINUTE);
+  expect(g.woken).toEqual([]);
+  expect(party(readState(g.env)).cursors[CHAT]).toBe(4); // kept in the state, not read again and again
+  g.chat[3] = said(4, "never mind", { deleted: true });
+  await g.round(MINUTE);
+  expect(g.woken).toHaveLength(1);
+  expect(g.woken[0]).toContain("none of them put to you");
+  for (const id of ["om_msg1", "om_msg2", "om_msg3"]) expect(g.woken[0]).toContain(id);
+  expect(g.woken[0]).not.toContain("om_msg4");
+  await g.round(10 * MINUTE);
+  expect(g.woken).toHaveLength(1);
+});
+
+test("#109: a mention, a reply, our name, trouble, an open question or an awaited answer does not wait, and takes the rest along", async () => {
+  const cases: [string, object][] = [["@leo look", toMe], ["yes", { reply_to: "om_mine" }], ["leo knows that", {}], ["线上又报错了", {}], ["登录不了", {}], ["这个谁在管", {}], ["anyone here?", {}]];
+  for (const [text, over] of cases) {
+    const g = group({ settleMs: 8_000, digestMs: 3 * MINUTE });
+    g.chat.push(said(1, "morning", { message_id: "om_mine", sender: { id: ME, name: "leo" } }), said(2, "@mia see you there", toOther));
+    await g.round();
+    g.chat.push(said(3, text, over));
+    await g.round(5_000);
+    await g.round(9_000);
+    expect(g.woken).toHaveLength(1);
+    expect(g.woken[0]).toContain("om_msg2");
+    expect(g.woken[0]).toContain("om_msg3");
+    await g.round(10 * MINUTE);
+    expect(g.woken).toHaveLength(1);
+  }
+});
+
+test("#109: we asked something: the answer of the one we asked goes out at once, other talk still waits", async () => {
+  const g = group({ settleMs: 8_000, digestMs: 3 * MINUTE });
+  g.chat.push(said(1, "@mia which build is it?", { ...toOther, sender: { id: ME, name: "leo" } }));
+  await g.round();
+  g.chat.push(said(2, "lunch"));
+  await g.round();
+  await g.round(20_000);
+  expect(g.woken).toEqual([]);
+  g.chat.push(said(3, "the one from noon", { sender: { id: OTHER, name: "mia", sender_type: "user" } }));
+  await g.round();
+  await g.round(9_000);
+  expect(g.woken).toHaveLength(1);
+});
+
+test("#109: what was collected survives a failed wake and goes to the session that follows the group then", async () => {
+  let code = 1;
+  const to: string[] = [], g = group({ digestMs: 3 * MINUTE, deliver: async (owner) => { if (code === 0) to.push(owner); return code; } });
+  g.chat.push(said(1, "lunch"));
+  await g.round();
+  await g.round(3 * MINUTE);
+  expect(party(readState(g.env)).later![CHAT]!.items).toHaveLength(1);
+  transferParty(CHAT, OWNER, "claude-bbbb0002", g.env);
+  code = 0;
+  await g.round(5_000);
+  await g.round(5_000);
+  expect(to).toEqual(["claude-bbbb0002"]);
+  g.chat.push(said(2, "later"));
+  await g.round();
+  leaveParty(CHAT, g.env);
+  expect(party(readState(g.env)).later?.[CHAT]).toBeUndefined();
 });

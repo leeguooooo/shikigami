@@ -17,12 +17,12 @@ shikigami lark party read oc_…                                      # latest m
 shikigami lark party send oc_… --reply-to om_… -- '@karl token 格式在 auth.ts 第 40 行'
 shikigami lark party react oc_… om_…                                # a notice: a reaction if you like, no text
 shikigami lark party resume oc_… | leave oc_… | list
-shikigami lark party join oc_… --to claude-… --all --keep           # standing support group: every message wakes, never expires
+shikigami lark party join oc_… --to claude-… --all --keep           # standing support group: every message arrives, never expires
 ```
 
 - **Waking.** A real Lark @-mention of you (`mentions[].id` is your open_id) or a reply to one of your
   messages wakes the session that joined the group on this machine. With `--all` (on `new` / `join`)
-  every message in the group wakes it, under the same filters below (not your own, not apps, not other
+  every message in the group reaches it, some of them [collected](#fewer-and-shorter-wakes), under the same filters below (not your own, not apps, not other
   tenants, not system messages). One session per group and machine;
   a different owner requires `join --takeover`. Your own messages, whether you typed them or your agent sent them,
   never wake you. Apps and people from another tenant do not wake you; @all does not.
@@ -69,7 +69,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - `party send --ask -- "<plan>"`: for anything the user decides: taking on work, changing code, promising a time, setting a position, agreeing to someone's plan. Only the user's own 👍 (also OK, DONE, ✅) or 👎 (also No, ❌) on that message counts; it wakes the asking session with the answer. While it waits, ocs puts a "OneSecond" reaction on it (as the user, best effort) so the group sees it waits for the user, and takes it off once they decide or the ask is dropped. Unanswered asks are dropped after 3 days. After a 👍, one `--reply-to` that ask may commit the user (it carries out their decision); the approval is recorded before the wake goes out.
 - **The agent is the user in the group.** The wake tells it to write in the first person, never the user's name or "after X confirms", and to `--ask` before committing the user. The `--as-is` override is disabled; a trusted group (`party trust`) lifts the commitment check instead. `party send` refuses (exit 4, every reason at once): stop-slop hits on Chinese text, each with the line and the sentence; the user's own name outside an @-mention (their name in the group and, when `contact +get-user` works, name / en_name / nickname / mail prefix; ASCII names as whole words); and, without `--ask`, wording that commits the user ("我来改", "服务端来改", "今天给你", "可以，做", "I'll fix", "by tomorrow" …). The commitment list is narrow on purpose; plain facts pass. Names inside a branch, path, mail or host (`fix/leo-…`, `/Users/leo`, `leo@…`) do not count.
 - **Asking others needs a reason.** A message that asks somebody for something or gives them work ("定了发我下", "帮我看下", "could you send") is refused. Usually the agent can find the answer, decide it, or leave it empty or as a setting. If only that person can answer, it sends with `--need '<what it checked, and why this person>'`. The list is a set of phrases, so an unusual wording can slip through. When the message goes to somebody you answer to, by @-mention, `--reply-to` or in a chat with just the two of you, it waits for your yes instead. Shikigami knows them by their [tag](oncall.md#tags).
-- **Telling others to stop something needs a check.** "You can switch it off", "delete that key", "麻烦把这个关掉" is refused until the agent has looked who uses it and says so: `--checked '<where it looked, and what still uses it>'`. "Do not stop it yet" and what is already done pass. This is a set of phrases too.
+- **Telling others to stop something needs a check.** "You can switch it off", "delete that key", "麻烦把这个关掉" is refused until the agent has looked who uses it and says so: `--checked '<where it looked, and what still uses it>'`. "Do not stop it yet" and what is already done pass. So does what only touches the reader's own device: deleting an app to install it again, clearing its or the browser's cache, deleting a local file. As soon as a service, key, rule, account or data is named there, it is refused as before. This is a set of phrases too.
 - **When you write in the group yourself**, the agent keeps quiet for five minutes and then goes on. Messages that came meanwhile wake it then. Taking your message back ends the wait. A correction of something it said goes out at once, with `--fix <om_id>`, once per message. To stop it for longer, use **Pause** on the on-call tab. This applies while on-call covers all chats. `party status <oc_chat>` and `party list` say whether a group is followed now, or why not and until when.
 - **Show me first.** With this button on the group's row of the on-call tab, every message of the session waits for your yes, in Lark and on the tab. A yes covers exactly that text, once, for a day. **Send directly** switches it off. It needs on-call to be running; without it nothing goes out. Both rules bind `party send`, not other tools that can use your Lark login.
 - After the announcement is written, a notice is sent to the group and pinned.
@@ -85,7 +85,8 @@ group where anyone may ask at any time:
 shikigami lark party join oc_… --to claude-32509db2 --all --keep
 ```
 
-- `--all`: every message people post wakes the session, not only @-mentions and replies. It cannot be
+- `--all`: every message people post reaches the session, not only @-mentions and replies. What asks nothing of you comes
+  [collected](#fewer-and-shorter-wakes). It cannot be
   combined with `--mention-only`.
 - `--keep`: the membership never expires for lack of activity; only `party leave` ends it. `party new`
   takes both flags too.
@@ -167,11 +168,17 @@ latest messages are yours.
 
 ### Fewer and shorter wakes
 
-- In an `--all` group, messages that do not address you wait until nobody has written for 8 seconds (at most 24), so a
-  thought sent in pieces is one wake. An @-mention or a reply to you goes out at once and takes the waiting ones along.
+- In an `--all` group, what people say to each other is collected for three minutes and arrives as one wake, or together
+  with the next message that cannot wait. It is kept in the state file, so a restart loses nothing, and it goes to
+  whichever session follows the group by then.
+- These do not wait: an @-mention, a reply to you, your name, a question put to nobody else, a report that something is
+  broken, and for an hour the answer to what you or your agent asked there. Questions and trouble are recognised by common
+  phrases; in doubt they count as urgent. Without an @-mention or a reply they still wait until nobody has written for 8
+  seconds (at most 24), so a thought sent in pieces is one wake.
 - A message you or your agent already answered or reacted to does not wake the session.
-- A session gets the full rules with its first wake, then short wakes with the commands only. They come again after 30
-  wakes, after 12 hours, or when its context got smaller (compacted or cleared). `party rules <oc_chat>` prints them.
+- A session gets the full rules with its first wake, then one line. That holds for all groups it follows. A Claude Code
+  session gets them again once it was compacted, which its transcript says. For other sessions that cannot be seen, so
+  there they come again after 30 wakes or 12 hours. `party rules <oc_chat>` prints them.
 - For a notice in an `--all` group that nobody addressed to you, the agent stays silent and adds no reaction.
 
 ### Marking messages as sent by AI
