@@ -81,6 +81,9 @@ The guide is in [handoff.md](handoff.md) ([简体中文](handoff.zh-CN.md)). How
   write. An uncertain result counts as handed over, as for every wake, and the command says so.
 - While a chat has a `sole` watch, `send`, `reply`, `watch`, `unwatch`, `party send`, `party react` and `party join` of another session exit
   with 4 and change nothing. `lark cover` stops. On-call leaves the chat alone, as it does for every watched chat.
+- While its session is not running, a `sole` watch has no effect. The rule for groups applies: two looks in a row that miss it, and an
+  unreadable roster says nothing. What came meanwhile is kept by ID in the watch. On-call takes it if it covers the chat, else the
+  session that handed the chat over is told. The session gets the chat back when it is running again.
 - It ends seven days after the last message, or with `shikigami lark unwatch <oc_chat>`.
 
 ## Agent party
@@ -163,7 +166,7 @@ interval, last error), `poller.log`. `OCS_LARK_CLI` overrides the lark-cli path;
 
 When a session in the Rex terminal follows a chat, its Rex tab takes the group's name, or the other person's name in a direct chat. A session with a single tab takes the name too. A session with several tabs is treated as one project and keeps its own name, so you can keep a project's chats together as tabs. This happens on `lark watch`, `send`, `reply`, `party new` and `party join`. With several chats, the latest one wins. With `--to`, another session follows the chat, so nothing is renamed. Without Rex nothing happens.
 
-The tab of a session that follows a [Party group](party.md) also shows its state, checked once a minute by the poller:
+The tab of a session that follows a [Party group](party.md), or has a [direct chat that was handed to it](handoff.md), also shows its state, checked once a minute by the poller:
 
 | Mark | Meaning |
 | --- | --- |

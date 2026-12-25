@@ -32,7 +32,8 @@ import {
 import { handParty, partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, looping, wakesUs } from "./party/party.ts";
 import { memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
 import { asks, TROUBLE } from "./party/pressing.ts";
-import { control, covered, held, probe } from "./routing.ts";
+import { handed, lookAtHolders, moveHolder, passOn } from "./absent-holder.ts";
+import { answersDirect, control, covered, held, probe } from "./routing.ts";
 import { handoff, handoffMessages, refused, release, targetOf, USER_ID_RE } from "./handoff.ts";
 import { partyMessages } from "./party/i18n.ts";
 
@@ -81,9 +82,14 @@ export function larkWake(lang: Locale): WakeCli {
       const me=[c.ids.user].flat()[0],snapshot=readState(c.env);
       // Not every round: `ocs who` looks at every session on the machine.
       const due=(m:{chat:string;owner:string})=>{const h=control(snapshot)?.health[m.chat];return !h||h.owner!==m.owner||Date.now()-h.at>=HEALTH_MS;};
-      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m))){
-        const projects=new Map<string,string>();
-        const live=await liveAddresses(c.env,projects);
+      const groupsDue=me!==undefined&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m)),holdersDue=handed(snapshot).some(w=>Date.now()-(w.sole.looked??0)>=HEALTH_MS);
+      const projects=new Map<string,string>();
+      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects):null;
+      if(holdersDue){
+        lookAtHolders(c.env,live,Date.now(),c.log);
+        await passOn(c.env,me,live,Date.now(),c.deliver,handoffMessages(lang),c.log);
+      }
+      if(groupsDue){
         updateState(c.env,s=>{
           for(const m of party(s).members)if(covered(s,m.chat,me)){
             const previous=control(s)?.health[m.chat]?.state;
@@ -104,19 +110,22 @@ export function larkWake(lang: Locale): WakeCli {
         },
       });
       const state = readState(c.env);
-      await refreshTabs(c.env, party(state).members.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), report.unread, {
+      const groups = party(state).members, solo = handed(state).filter((w) => !groups.some((m) => m.chat === w.chat));
+      await refreshTabs(c.env, [...groups.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), ...solo.map((w) => ({ chat: w.chat, owner: w.owner, ...(w.sole.name !== undefined ? { title: w.sole.name } : {}) }))], report.unread, {
         roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
         title: (chat) => chatName(c.run, "user", chat, async () => me),
-        transfer: (chat, owner, to) => { const done = transferParty(chat, owner, to, c.env); if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
+        transfer: (chat, owner, to) => { const group = transferParty(chat, owner, to, c.env), done = moveHolder(c.env, chat, owner, to) || group; if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });
       return { errors: report.errors, active: report.members > 0, delivered: report.delivered + report.settling };
     },
     status: () => {
-      const state = readState(), p = party(state);
+      const state = readState(), p = party(state), H = handoffMessages(lang), me = control(state)?.owner;
+      const gone = handed(state).filter((w) => w.sole.gone !== undefined).map((w) => ({ chat: w.chat, name: w.sole.name ?? w.chat, owner: w.owner, since: w.sole.gone!, from: w.sole.from,
+        unseen: (w.sole.waiting ?? []).filter((x) => x.to === undefined).length, oncall: me !== undefined && w.sole.taken !== undefined && answersDirect(state, w.chat, me) !== undefined }));
       return {
         owners: p.members.map((m) => m.owner),
-        json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT },
-        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat), state)),
+        json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT, handoffsGone: gone },
+        lines: [...p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat), state)), ...gone.map((g) => H.statusGone(g.name, g.chat, g.owner, g.unseen, g.oncall))],
         needsAutostart: p.members.some((m) => m.keep === true),
       };
     },

@@ -27,6 +27,8 @@ type Control = {
   until: number;
   since: number;
   only?: string;
+  /** Chats covered one by one, and since when. */
+  targets?: Record<string, number>;
   excluded: string[];
   /** Groups where the user wrote themselves. */
   held: string[];
@@ -68,6 +70,7 @@ export function publish(
       until: at + 90000,
       since: p.allSince,
       only: d?.group,
+      targets: Object.fromEntries(Object.values(p.targets).map((t) => [t.chat, t.since])),
       excluded: p.excluded,
       held: same ? old.held : [],
       spoke: same ? old.spoke : {},
@@ -92,6 +95,12 @@ export function covered(
     (!c.only || c.only === chat)
   );
 }
+/** Since when on-call answers a direct chat that no session has; undefined: it does not. */
+export function answersDirect(s: WakeState, chat: string, me: string, now = Date.now()): number | undefined {
+  const c = control(s);
+  if (!c || c.owner !== me || c.until <= now || c.only || c.excluded.includes(chat)) return undefined;
+  return c.targets?.[chat] ?? (c.since > 0 ? c.since : undefined);
+}
 /** After the user's own message a session keeps quiet for this long, and then goes on by itself. */
 export const REST_MS = 5 * 60_000;
 /** Until when the group is the user's, because they wrote there. */
@@ -115,6 +124,13 @@ export function unspeak(s: WakeState, chat: string): void {
   c.held = c.held.filter((x) => x !== chat);
   delete c.spoke?.[chat];
 }
+/** One look at the roster: gone after two misses in a row; a roster that could not be read says nothing. */
+export function presence(owner: string, live: ReadonlyMap<string, string> | null, before = 0): { misses: number; state: Health["state"] } {
+  const k = owner.toLowerCase();
+  if (!live || k.includes("@") || ["agy", "cursor"].includes(k)) return { misses: 0, state: "unknown" };
+  if (live.has(k)) return { misses: 0, state: "online" };
+  return { misses: before + 1, state: before >= 1 ? "offline" : "checking" };
+}
 export function probe(
   s: WakeState,
   m: Binding,
@@ -124,19 +140,9 @@ export function probe(
 ) {
   const c = control(s);
   if (!c) return;
-  const k = m.owner.toLowerCase(),
-    last = c.health[m.chat];
+  const last = c.health[m.chat];
   const previous = last?.owner === m.owner ? last : undefined;
-  const unknown = !live || k.includes("@") || ["agy", "cursor"].includes(k);
-  const found = live?.has(k);
-  const misses = unknown || found ? 0 : 1 + (previous?.misses ?? 0);
-  const state = unknown
-    ? "unknown"
-    : found
-      ? "online"
-      : misses >= 2
-        ? "offline"
-        : "checking";
+  const { misses, state } = presence(m.owner, live, previous?.misses);
   return (c.health[m.chat] = {
     owner: m.owner,
     misses,

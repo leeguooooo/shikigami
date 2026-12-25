@@ -101,6 +101,7 @@ shikigami lark unwatch <oc_chat>                                       # yours, 
   what was promised, what is open, what it must not do. No secrets.
 - From then on only that session is woken and may write there. Refused because another session has the chat? Pass on what matters
   with `ocs dm`. Take it back only if the user wants that or that session is gone. Do not send with lark-cli instead.
+- Told that the session you gave a chat to is gone: read the chat, then answer, take it back or hand it to a new session. Nobody else will.
 - A chat was given to you: read the last messages first. Report to the session that gave it only when it is done or stuck, or
   when you need a decision.
 
