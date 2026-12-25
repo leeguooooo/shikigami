@@ -1,24 +1,13 @@
 // Reads and replies on x.com in the user's own Chrome, through chrome-use (https://github.com/leeguooooo/chrome-use).
 // There is no API here for a personal account. X throttles and locks accounts that look automated, so this looks seldom, at
 // uneven times and not at night, opens one background tab, closes it again, and stops for good when X objects.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { answer, evaluate, inTab, inner, isObject, reach, type Json, type Pace } from "../chrome.ts";
 import type { CliResult, CliRun } from "../types.ts";
 import { mentionsScript, whoScript } from "./page.ts";
 import { changeX, xSettings, type Reason } from "./settings.ts";
-
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-
-export function chromeUsePath(env: NodeJS.ProcessEnv = process.env): string | null {
-  const explicit = env.OCS_X_CLI;
-  if (typeof explicit === "string" && explicit !== "") return existsSync(explicit) ? explicit : null;
-  for (const dir of [...(env.PATH ?? "").split(delimiter), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"]) {
-    if (dir !== "" && existsSync(join(dir, "chrome-use"))) return join(dir, "chrome-use");
-  }
-  return null;
-}
 
 /** Minutes between two looks: about five, never the same. */
 const EVERY_MS = 5 * 60_000;
@@ -31,39 +20,10 @@ const AT_ONCE: ReadonlySet<Reason> = new Set<Reason>(["no_cli", "signed_out", "c
 const MAX_FAILURES = 2;
 const REASONS: ReadonlySet<string> = new Set<Reason>(["no_cli", "signed_out", "challenge", "other_account", "limited", "http", "page", "shape", "open"]);
 
-export interface XDeps { now: () => number; random: () => number; wait: (ms: number) => Promise<void> }
+export interface XDeps extends Pace { now: () => number }
 const real: XDeps = { now: Date.now, random: Math.random, wait: (ms) => new Promise((r) => setTimeout(r, ms)) };
 
-/** chrome-use may print a note before its JSON. */
-function answer(r: CliResult): Json {
-  for (const line of r.stdout.split("\n")) if (line.startsWith("{")) try { const v: unknown = JSON.parse(line); if (isObject(v)) return v; } catch { /* not this line */ }
-  return {};
-}
-const inner = (v: unknown, key: string): unknown => (isObject(v) ? v[key] : undefined);
-
 export type Look = { ok: true; account: string; posts: Json[] } | { ok: false; reason: Reason | "closed" };
-
-/** Is the user's Chrome there to be used? Asks chrome-use only, opens nothing. */
-async function reach(chrome: CliRun, browser: string): Promise<"open" | "closed" | "no_cli" | "failed"> {
-  const r = await chrome(["--browser", browser, "--json", "status"]);
-  if (r.code === 127) return "no_cli";
-  const up = inner(inner(answer(r).data, "extension"), "relayUp");
-  return up === true ? "open" : up === false ? "closed" : "failed";
-}
-
-/** Opens `url` in a background tab of our own, works in it and closes it. */
-async function inTab<T>(chrome: CliRun, session: string, browser: string, url: string, deps: XDeps, work: (run: CliRun) => Promise<T>): Promise<T | "failed"> {
-  const run: CliRun = (args) => chrome(["--session", session, "--json", ...args]);
-  try {
-    if (answer(await run(["--browser", browser, "open", url])).success !== true) return "failed";
-    await deps.wait(3000 + deps.random() * 3000);
-    return await work(run);
-  } finally { await run(["done"]); }
-}
-const evaluate = async (run: CliRun, script: string): Promise<Json | null> => {
-  const v = inner(answer(await run(["eval", "--background", script])).data, "result");
-  return isObject(v) ? v : null;
-};
 
 /** One look at the replies and mentions. `account`: who has to be signed in, "" for whoever is. */
 export async function look(chrome: CliRun, browser: string, account: string, since: number, session = "shikigami-x", deps: XDeps = real): Promise<Look> {

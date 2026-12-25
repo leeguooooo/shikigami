@@ -8,10 +8,10 @@ import { wakeMessages } from "../../i18n-wake.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { WAKE_SPEC, parseTtl, wakeCommand, wakeCommands, type Sent, type WakeCli, type WakeText } from "../../wake-cli.ts";
 import { readState, updateState } from "../../wake.ts";
+import { chromeRunner, chromeUsePath } from "../chrome.ts";
 import { everythingPaused } from "../paused.ts";
-import { cliRunner } from "../run.ts";
 import type { CliRun } from "../types.ts";
-import { chromeUsePath, look, nextLook, xRunner, type Look, type Posted } from "./browser.ts";
+import { look, nextLook, xRunner, type Look, type Posted } from "./browser.ts";
 import { X_CHAT, X_HANDLE_RE, postId } from "./chat.ts";
 import { xTexts } from "./i18n.ts";
 import { changeX, xSettings } from "./settings.ts";
@@ -70,7 +70,7 @@ export function xWake(lang: Locale, env: NodeJS.ProcessEnv = process.env): WakeC
   return {
     platform: X_CHAT,
     L: words(lang),
-    binary: chromeUsePath,
+    binary: (e = env) => chromeUsePath(e, "OCS_X_CLI"),
     runner: (bin, e) => xRunner(chromeRunner(bin, e), e),
     // Rounds are cheap: xRunner decides when there really is a look.
     interval: 60,
@@ -87,8 +87,6 @@ export function xWake(lang: Locale, env: NodeJS.ProcessEnv = process.env): WakeC
     },
   };
 }
-/** Without this a closed Chrome would get a window from chrome-use, over whatever the user is doing. */
-const chromeRunner = (bin: string, env: NodeJS.ProcessEnv): CliRun => cliRunner(bin, { ...env, AGENT_BROWSER_NO_AUTO_RECONNECT: "1" }, 150_000);
 
 /** `on`: one look to see that it works. Afterwards only what is newer counts, unless X itself had ended it: then it goes on there. */
 export async function turnOn(browser: string, env: NodeJS.ProcessEnv, chrome: CliRun, lookNow: typeof look = look, now = Date.now): Promise<Look> {
@@ -131,7 +129,7 @@ export async function cmdX(parsed: { positional: string[]; flags: Map<string, st
     if (parsed.positional.length !== 1) throw Error(L.usage);
     if (process.platform === "win32") throw Error(L.windows);
     if (typeof browser !== "string" || browser.trim() === "" || browser.startsWith("-")) throw Error("shikigami x: " + X.noBrowser);
-    const bin = chromeUsePath(env);
+    const bin = chromeUsePath(env, "OCS_X_CLI");
     if (bin === null) throw Error(L.noCli);
     const seen = await turnOn(browser, env, chromeRunner(bin, env));
     if (!seen.ok) throw Error("shikigami x: " + X.notOn(X.reason[seen.reason]));
@@ -164,7 +162,7 @@ export async function cmdX(parsed: { positional: string[]; flags: Map<string, st
   }
   if (sub === "watch") {
     if (process.platform === "win32") throw Error(L.windows);
-    if (chromeUsePath(env) === null) throw Error(L.noCli);
+    if (chromeUsePath(env, "OCS_X_CLI") === null) throw Error(L.noCli);
     return watch(cli, parsed, env);
   }
   return wakeCommand(cli, parsed, env);

@@ -97,6 +97,15 @@ const commands: Record<string, () => Promise<PlatformCommand>> = {
     const m = await import("./x/cli.ts");
     return { spec: m.X_SPEC, run: m.cmdX, help: (_, lang) => m.xWake(lang).L.usage };
   },
+  // Only looked at by hand: no wake, no poller, nothing is sent.
+  xiaohongshu: async () => {
+    const [m, { XIAOHONGSHU }] = await Promise.all([import("./check.ts"), import("./xiaohongshu/site.ts")]);
+    return { spec: m.CHECK_SPEC, run: (parsed, lang) => m.cmdCheck(XIAOHONGSHU, parsed, lang), help: (_, lang) => m.checkTexts[lang].usage("xiaohongshu") };
+  },
+  douyin: async () => {
+    const [m, { DOUYIN }] = await Promise.all([import("./check.ts"), import("./douyin/site.ts")]);
+    return { spec: m.CHECK_SPEC, run: (parsed, lang) => m.cmdCheck(DOUYIN, parsed, lang), help: (_, lang) => m.checkTexts[lang].usage("douyin") };
+  },
 };
 
 export function platformCommand(id: string): (() => Promise<PlatformCommand>) | undefined {

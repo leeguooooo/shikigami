@@ -127,6 +127,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | Let a colleague decide for a group or a project | [Let somebody else decide](docs/delegates.md) |
 | Have somebody asked later, and hear the answer | [Follow-ups](docs/oncall.md#follow-ups-ask-somebody-later) |
 | Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack, Telegram, mail and X](docs/platforms.md#message-wake) |
+| Look at Xiaohongshu or Douyin comments once, by hand | [Xiaohongshu and Douyin](docs/platforms.md#xiaohongshu-and-douyin) |
 | Give a direct chat to a session of its own | [Hand a chat over](docs/handoff.md) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |

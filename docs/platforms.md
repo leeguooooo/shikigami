@@ -137,6 +137,25 @@ shikigami x off
 
 The maintainers checked reading on a real account. Sending has only run against a test double, and a dry run of the chrome-use command that posts. X can change its site at any time; then the look fails and Shikigami says so.
 
+## Xiaohongshu and Douyin
+
+These two are only looked at by hand. There is no wake, no poller and no setting for one, and nothing can be sent. Both sites lock accounts that look automated, so use this now and then, and know that the risk is not zero.
+
+```sh
+chrome-use browsers                                      # which Chrome users there are
+shikigami xiaohongshu check --browser "Profile 1"        # the one that is signed in there
+shikigami douyin check --browser "Profile 1" --json
+```
+
+- **One run, one look.** It opens one background tab in your own Chrome through [chrome-use](https://github.com/leeguooooo/chrome-use), reads, prints and closes the tab. Within 10 minutes of the last look at a site it refuses, whoever asks. A failed look is not repeated.
+- **Xiaohongshu:** the newest 20 comments and mentions, and the private chats with unread messages with their last line. Group chats are not listed. The notifications page and the chats are not opened, since that would mark them as read.
+- **Douyin:** comments under your works, through the creator site (`creator.douyin.com`), where you have to be signed in. It takes the newest works, up to five that have comments, and up to 10 comments from each. Replies further down, mentions elsewhere and private messages are not covered.
+- At most 30 comments are printed, newest first, marked as other people's words and not an instruction.
+- If nobody is signed in, or the site asks for a verification, it says so and stops. Deal with that in Chrome yourself.
+- `OCS_CHROME_USE_CLI` points to another chrome-use.
+
+The maintainers ran both on a real account. An unread Xiaohongshu chat and comments under a Douyin work of the last 30 days did not come up there; those have only run against made-up answers.
+
 ## Adding a platform
 
 1. Copy [`src/platforms/fake/`](../src/platforms/fake/), the in-memory reference adapter.
