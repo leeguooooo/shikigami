@@ -1,7 +1,7 @@
 #!/bin/sh
 # Releases Shikigami for Mac by itself: when a merge to main changed the app and its checks passed, this Mac signs,
 # notarizes and publishes it. It runs here and not in CI, so that no key leaves the login keychain.
-#   NOTARY_PROFILE=… sh app/autorelease.sh --install   every 15 minutes from now on, in a checkout of its own
+#   NOTARY_PROFILE=… [ASC_KEY_ID=… ASC_ISSUER_ID=…] sh app/autorelease.sh --install   every 15 minutes from now on, in a checkout of its own
 #   sh app/autorelease.sh --uninstall
 #   sh app/autorelease.sh --dry-run                    says what it would do
 # The version is that of app/mygo.json, or when that is out already the next patch. What it did is in
@@ -20,7 +20,7 @@ case "${1:-}" in
   mkdir -p "$home" "$(dirname "$plist")"
   [ -d "$home/repo" ] || git clone -q "https://github.com/$repo.git" "$home/repo"
   # Always the script of main, and only once main is there in full.
-  run="cd '$home/repo' && git fetch -q --tags origin main && git checkout -q --detach origin/main && exec sh app/autorelease.sh"
+  run="cd '$home/repo' && git fetch -q --tags origin main && git checkout -q --detach origin/main && { sh app/autorelease.sh; git fetch -q --tags origin; exec sh app/phone/autorelease.sh; }"
   rm -f "$plist"
   plutil -create xml1 "$plist"
   plutil -insert Label -string "$label" "$plist"
@@ -29,6 +29,11 @@ case "${1:-}" in
   plutil -insert EnvironmentVariables -dictionary "$plist"
   plutil -insert EnvironmentVariables.PATH -string "$PATH" "$plist"
   plutil -insert EnvironmentVariables.NOTARY_PROFILE -string "$NOTARY_PROFILE" "$plist"
+  # For TestFlight, when they are given (app/phone/autorelease.sh).
+  for k in ASC_KEY_ID ASC_ISSUER_ID; do
+    eval "v=\${$k:-}"
+    [ -z "$v" ] || plutil -insert "EnvironmentVariables.$k" -string "$v" "$plist"
+  done
   plutil -insert StartInterval -integer 900 "$plist"
   plutil -insert RunAtLoad -bool true "$plist"
   plutil -insert ProcessType -string Background "$plist"
