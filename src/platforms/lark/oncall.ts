@@ -7,6 +7,7 @@ import { candidates, menu, pollMenu } from "./oncall-menu.ts";
 import { liveSessions, remind, type PartyActions } from "./oncall-absent.ts";
 import { reopener } from "./reopen.ts";
 import { exec, type Exec } from "./oncall-jump.ts";
+import { atMac } from "../../presence.ts";
 import { wakeSession } from "./oncall-session.ts";
 import {
   copy,
@@ -139,6 +140,8 @@ export class Desk {
   agent = ocs;
   /** Runs the command that wakes a chat's session. */
   exec: Exec = exec;
+  /** The user is at this Mac, and the service runs, which sends to Lark later what they leave unanswered here. */
+  present: () => Promise<boolean>;
   /** The chat app this desk answers in. */
   app: "lark" | "wechat" = "lark";
   /** Desks of other chat apps, run by the same service. */
@@ -175,6 +178,7 @@ export class Desk {
     public party?: PartyActions,
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.present = async () => receiverRunning(dir) && (await atMac(this.exec));
     this.db = new Database(join(dir, "desk.sqlite"));
     this.db.exec(
       "pragma busy_timeout=4000;create table if not exists local(k text primary key,v text);create table if not exists events(at integer,chat text,state text,run text);create table if not exists health(minute integer primary key,good integer)",

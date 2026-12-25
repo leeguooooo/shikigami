@@ -50,6 +50,8 @@ export type Ask = {
   offer?: boolean;
   /** They did. */
   always?: boolean;
+  /** So far only a notification on the Mac: it goes to Lark then, unless it is answered. Kept here, so a restart loses nothing. */
+  lark?: { at: number; key: string; tries?: number };
   /** The user wants to be asked again then. Until then it waits, without a yes or a no. */
   later?: number;
   /** When it was put to them again. */
@@ -75,6 +77,8 @@ export type Ask = {
 };
 const OPEN_MS = 3 * 86_400_000, KEEP_MS = 14 * 86_400_000, AGAIN_MS = 60_000, TRIES = 10;
 export const MAX_ASK = 1000;
+/** The user is at the Mac: how long the notification there has before Lark. */
+const MAC_MS = 5 * 60_000, LARK_TRIES = 5;
 /** One message for single requests in this time; what comes meanwhile is listed in the next one. Longer while the last one is unanswered. */
 const POOL_MS = 30 * 60_000, UNANSWERED_MS = 2 * 3_600_000, LISTED = 12;
 const READS_MS = 7 * 86_400_000;
@@ -160,6 +164,18 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
   const single = !p && !to && !about.follow && !about.mandate && !about.blocked && !own;
   if (single && (!due(desk, at) || asleep(at))) { save(desk, { ...a, pooled: true }); return { ...a, pooled: true }; }
   save(desk, a); // on the tab from here on, also when Lark is out of reach
+  if (!p && (await desk.present().catch(() => false))) {
+    // Before the notification: whatever happens to this process, the service has it.
+    const kept = desk.db.transaction(() => {
+      const now = desk.get<Ask>("ask:" + a.id)!;
+      if (now.state !== "open") return false;
+      save(desk, { ...now, lark: { at: at + MAC_MS, key: randomUUID() } });
+      if (single) desk.set("asked-at", at); // what comes next is listed, as after a message
+      return true;
+    }).immediate();
+    if (kept && !(await ring(desk, a))) desk.db.transaction(() => { const now = desk.get<Ask>("ask:" + a.id)!; if (now.lark) save(desk, { ...now, lark: { ...now.lark, at } }); }).immediate();
+    return desk.get<Ask>("ask:" + a.id)!;
+  }
   try {
     const me = desk.plan().owner;
     if (desk.api.identity() !== me) throw Error("Lark login changed");
@@ -171,13 +187,39 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
       if (single) desk.set("asked-at", at);
     }
   } catch { /* the tab shows it */ }
-  ring(desk, a);
+  void ring(desk, a);
   return a;
 }
-/** A message to oneself makes no sound. */
-function ring(desk: Desk, a: Ask): void {
+/** Sends to Lark what nobody answered at the Mac. No second notification. */
+async function sendLate(desk: Desk, at: number): Promise<void> {
+  const me = desk.plan().owner;
+  for (const a of openAsks(desk).filter((x) => x.lark !== undefined && x.lark.at <= at)) {
+    const { lark } = a;
+    // By now it is night: it comes with the list in the morning, like all that can wait.
+    if (listed(a) && asleep(at)) { change(desk, a.id, (now) => ({ ...now, lark: undefined, pooled: true })); continue; }
+    if (desk.api.identity() !== me) return;
+    const tries = (lark!.tries ?? 0) + 1;
+    if (!change(desk, a.id, (now) => ({ ...now, lark: { ...lark!, at: at + AGAIN_MS, tries } }))) continue; // answered a moment ago
+    // The same key again after a failure or a restart: Lark does not show it twice.
+    const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", alone(a, lang(desk)), "--idempotency-key", lark!.key).catch(() => undefined), id = sent?.message_id;
+    if (typeof id === "string") {
+      const now = desk.get<Ask>("ask:" + a.id)!;
+      save(desk, { ...now, lark: undefined, message: id, shown: [{ id }] });
+      if (listed(a)) desk.set("asked-at", at);
+    } else if (tries >= LARK_TRIES) change(desk, a.id, (now) => ({ ...now, lark: undefined })); // the tab shows it
+  }
+}
+/** Changes a request that is still open. */
+const change = (desk: Desk, id: string, to: (now: Ask) => Ask): boolean => desk.db.transaction(() => {
+  const now = desk.get<Ask | null>("ask:" + id);
+  if (now?.state !== "open" || now.lark === undefined) return false;
+  save(desk, to(now));
+  return true;
+}).immediate();
+/** A message to oneself makes no sound. False when the notification could not be shown. */
+async function ring(desk: Desk, a: Ask): Promise<boolean> {
   const l = lang(desk);
-  if (process.platform === "darwin") void desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", a.text.replace(/\s+/g, " ").slice(0, 180), (a.phone ? phoneWords[l] : a.mandate ? mandateWords[l] : words[l]).told);
+  return process.platform === "darwin" && null !== await desk.exec("osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", a.text.replace(/\s+/g, " ").slice(0, 180), (a.phone ? phoneWords[l] : a.mandate ? mandateWords[l] : words[l]).told);
 }
 /** The message for one request. */
 function alone(a: Ask, l: Locale): string {
@@ -215,7 +257,7 @@ async function sendList(desk: Desk, now: Ask[], at: number, again = false): Prom
   desk.db.transaction(() => {
     for (const [i, { id }] of now.entries()) {
       const a = desk.get<Ask>("ask:" + id)!; // may have been answered on the tab meanwhile
-      save(desk, { ...a, ...(again ? { later: undefined, again: at } : {}), pooled: false, message: sent.message_id, shown: [...(a.shown ?? (a.message ? [{ id: a.message }] : [])), { id: sent.message_id, ...(one ? {} : { n: i + 1 }) }] });
+      save(desk, { ...a, ...(again ? { later: undefined, again: at } : {}), pooled: false, lark: undefined, message: sent.message_id, shown: [...(a.shown ?? (a.message ? [{ id: a.message }] : [])), { id: sent.message_id, ...(one ? {} : { n: i + 1 }) }] });
     }
   }).immediate();
   return true;
@@ -226,7 +268,7 @@ export function postpone(desk: Desk, id: string, later: number, heard?: string):
   return desk.db.transaction(() => {
     const a = desk.get<Ask | null>("ask:" + id);
     if (!a || a.state !== "open" || a.phone || a.follow || a.to) return false;
-    save(desk, { ...a, later, pooled: false, ...(heard ? { heard: [...(a.heard ?? []), heard].slice(-20) } : {}) });
+    save(desk, { ...a, later, pooled: false, lark: undefined, ...(heard ? { heard: [...(a.heard ?? []), heard].slice(-20) } : {}) });
     return true;
   }).immediate();
 }
@@ -236,7 +278,7 @@ async function askAgain(desk: Desk, at: number): Promise<void> {
   if (due.length === 0 || at - (desk.get<number>("again-tried") ?? 0) < 5 * 60_000 || desk.api.identity() !== desk.plan().owner) return;
   desk.set("again-tried", at); // a send that failed may have arrived
   const lists = due.filter(listed).slice(0, LISTED);
-  for (const some of [...(lists.length > 0 ? [lists] : []), ...due.filter((a) => !listed(a)).map((a) => [a])]) if (await sendList(desk, some, at, true)) ring(desk, some[0]!);
+  for (const some of [...(lists.length > 0 ? [lists] : []), ...due.filter((a) => !listed(a)).map((a) => [a])]) if (await sendList(desk, some, at, true)) void ring(desk, some[0]!);
   if (!openAsks(desk).some((a) => a.later !== undefined && a.later <= at)) desk.set("again-tried", 0);
 }
 /** The numbers in a reply that is nothing but numbers and a yes. */
@@ -368,7 +410,8 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   const me = desk.plan()?.owner, open = openAsks(desk);
   const over = (a: Ask) => (a.phone ? at > a.phone.until : at - Math.max(a.at, a.again ?? 0, a.later ?? 0) > OPEN_MS);
   for (const a of open) if (!a.to && over(a)) decide(desk, a.id, "expired", undefined, undefined, at);
-  if (me) await sendPool(desk, at).catch(() => {}); // next look
+  if (me) await sendLate(desk, at).catch(() => {}); // next look
+  if (me) await sendPool(desk, at).catch(() => {});
   if (me) await askAgain(desk, at).catch(() => {});
   const summary = await digest(desk, at, openAsks(desk).filter((a) => a.left && !a.shown && !a.later)).catch(() => undefined);
   if (summary) for (const [i, { id }] of summary.left.entries()) { const a = desk.get<Ask>("ask:" + id)!; save(desk, { ...a, shown: [{ id: summary.message, n: i + 1 }] }); }

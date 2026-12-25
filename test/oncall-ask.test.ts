@@ -290,3 +290,64 @@ test("a group moved to another session: drafts of the old one go out neither wit
   await pollAsks(desk);
   expect(woken).toEqual([]); // the old session is not told to send
 });
+
+test("at the Mac a request comes there first, and to Lark only when it is not answered for five minutes, also after a restart", async () => {
+  const rang: string[] = [], t = Date.now();
+  const at = (d: Desk) => { const run = d.exec; d.present = async () => true; d.exec = async (...c) => { if (c[0] === "osascript") rang.push(c.at(-2)!); return run(...c); }; };
+  at(desk);
+  const single = await ask(desk, S, TEXT, t), blocked = await ask(desk, S, "The host stopped this", t, undefined, { blocked: true });
+  if (process.platform !== "darwin") { expect(sent).toHaveLength(0); await pollAsks(desk, t); expect(sent).toHaveLength(2); return; } // no notification there: at once
+  expect((await ask(desk, S, "Another one", t + MIN)).pooled).toBe(true); // rings no more often than before
+  expect([rang.length, sent.length]).toEqual([2, 0]);
+  expect(openAsks(desk)).toHaveLength(3); // on the tab all the while
+  decide(desk, blocked.id, "yes", "tab", undefined, t + 2 * MIN);
+  await pollAsks(desk, t + 4 * MIN);
+  expect(sent).toHaveLength(0);
+  const again = new Desk(desk.api, desk.db.filename.replace(/\/desk\.sqlite$/, ""));
+  desk.db.close();
+  desk = again;
+  desk.exec = async (...c) => { if (c[0] === "osascript") rang.push("again"); return wake; };
+  await pollAsks(desk, t + 5 * MIN);
+  await pollAsks(desk, t + 6 * MIN);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain(TEXT);
+  expect(rang).toHaveLength(2);
+  react("THUMBSUP", ME);
+  await pollAsks(desk, t + 7 * MIN);
+  expect(stored(single.id)).toMatchObject({ state: "yes", via: "lark" });
+});
+
+test("away from the Mac it goes to Lark at once; so does a phone that wants to connect", async () => {
+  desk.present = async () => false;
+  await ask(desk, S, TEXT);
+  expect(sent).toHaveLength(1);
+  desk.present = async () => { throw Error("not known"); };
+  await ask(desk, S, "Blocked", undefined, undefined, { blocked: true });
+  expect(sent).toHaveLength(2);
+  desk.present = async () => true;
+  await ask(desk, "Phone", "", undefined, undefined, { phone: { key: "k", name: "Phone", code: "123456", until: Date.now() + HOUR } });
+  expect(sent).toHaveLength(3);
+});
+
+test("what was asked at the Mac just before night waits for the morning, and a failed send is repeated with the same key", async () => {
+  if (process.platform !== "darwin") return;
+  desk.present = async () => true;
+  const late = new Date(2026, 11, 24, 22, 58).getTime(), keys: string[] = [], get = desk.api.get;
+  desk.api.get = async (...args: string[]) => { const i = args.indexOf("--idempotency-key"); if (i > 0) keys.push(args[i + 1]!); return get(...args); };
+  const a = await ask(desk, S, TEXT, late);
+  await pollAsks(desk, late + 6 * MIN);
+  await pollAsks(desk, late + 3 * HOUR);
+  expect(sent).toHaveLength(0);
+  await pollAsks(desk, late + 9 * HOUR + 5 * MIN);
+  expect(sent).toHaveLength(1);
+  expect(stored(a.id).message).toBeDefined();
+  keys.length = 0;
+  const noon = new Date(2026, 11, 26, 12).getTime(), b = await ask(desk, S, "Stopped", noon, undefined, { blocked: true });
+  lark = false;
+  await pollAsks(desk, noon + 5 * MIN);
+  lark = true;
+  await pollAsks(desk, noon + 6 * MIN + 1);
+  expect(keys).toHaveLength(2);
+  expect(new Set(keys).size).toBe(1);
+  expect(stored(b.id).message).toBeDefined();
+});
