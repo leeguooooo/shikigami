@@ -71,6 +71,21 @@ export interface PartyMember {
   label?: boolean;
   /** Sends an hour the user allows in this group (`party limit`). Unset: no limit where sends are counted by the hour. */
   limit?: number;
+  /** Sessions that had the group before this one. What they still have in hand must not go out any more. */
+  former?: string[];
+}
+
+/** Who has the group now, when one of these addresses had it before and no longer does. */
+export function movedOn(state: LarkState, chat: string, me: readonly string[]): string | undefined {
+  const m = party(state).members.find((x) => x.chat === chat);
+  if (m?.former === undefined || me.includes(m.owner.toLowerCase())) return undefined;
+  return m.former.some((x) => me.includes(x)) ? m.owner : undefined;
+}
+const formerOf = (m: PartyMember, to: string): string[] => [...new Set([...(m.former ?? []), m.owner.toLowerCase()])].filter((x) => x !== to.toLowerCase()).slice(-10);
+/** Questions to the user and the open answer of a chat go to another session. */
+function giveAsks(p: PartyState, chat: string, owner: (id: string) => string | undefined, answers: string | undefined): void {
+  for (const a of p.asks) { const next = a.chat === chat ? owner(a.id) : undefined; if (next !== undefined) a.owner = next; }
+  if (answers !== undefined && p.unanswered?.[chat] !== undefined) p.unanswered[chat]!.owner = answers;
 }
 
 /** How many sends are allowed: in a --keep or --all group only what the user set, elsewhere LOOP_LIMIT in a row. */
@@ -811,6 +826,9 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
       ...(old?.label === true ? { label: true } : {}),
       // Trust is the user's own decision for this session's group: a rejoin by the same session keeps it, a takeover drops it.
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
+    const former = old === undefined ? undefined : old.owner !== input.owner ? formerOf(old, input.owner) : old.former;
+    if (former !== undefined && former.length > 0) member.former = former;
+    if (old !== undefined && old.owner !== input.owner) giveAsks(p, input.chat, () => input.owner, input.owner);
     p.members = [...p.members.filter((m) => m !== old), member];
     if (p.cursors[input.chat] === undefined) p.cursors[input.chat] = input.cursor;
     return { member, previous: old !== undefined && old.owner !== input.owner ? old.owner : null };
@@ -832,19 +850,38 @@ export function leaveParty(chat: string, env: NodeJS.ProcessEnv): PartyMember | 
  * `from`: who had the binding, if that was somebody else. `back` undoes it in a later change. */
 export function handParty(state: LarkState, chat: string, to: string): { from?: string; back: (state: LarkState) => void } {
   const p = party(state), member = p.members.find((m) => m.chat === chat), from = member !== undefined && member.owner !== to ? member.owner : undefined;
-  const trusted = member?.trusted, open = p.unanswered?.[chat]?.owner, asked = new Map(p.asks.filter((a) => a.chat === chat).map((a) => [a.id, a.owner]));
-  if (member !== undefined && from !== undefined) { member.owner = to; delete member.trusted; } // trust was given to the old session
-  const give = (s: PartyState, owner: (id: string) => string | undefined, answers: string | undefined) => {
-    for (const a of s.asks) { const next = owner(a.id); if (a.chat === chat && next !== undefined) a.owner = next; }
-    if (answers !== undefined && s.unanswered?.[chat] !== undefined) s.unanswered[chat]!.owner = answers;
-  };
-  give(p, () => to, to);
+  const trusted = member?.trusted, former = member?.former, open = p.unanswered?.[chat]?.owner, asked = new Map(p.asks.filter((a) => a.chat === chat).map((a) => [a.id, a.owner]));
+  if (member !== undefined && from !== undefined) { member.former = formerOf(member, to); member.owner = to; delete member.trusted; } // trust was given to the old session
+  giveAsks(p, chat, () => to, to);
   return { ...(from !== undefined ? { from } : {}), back: (later) => {
     const s = party(later), m = s.members.find((x) => x.chat === chat);
-    if (from !== undefined && m?.owner === to) { m.owner = from; if (trusted !== undefined) m.trusted = trusted; }
-    give(s, (id) => asked.get(id), open);
+    if (from !== undefined && m?.owner === to) { m.owner = from; if (trusted !== undefined) m.trusted = trusted; if (former !== undefined) m.former = former; else delete m.former; }
+    giveAsks(s, chat, (id) => asked.get(id), open);
   } };
 }
+
+export interface GroupMove { trusted: boolean; title?: string; /** Woke the old session, and nobody answered as far as we know. */ open: string[]; undo: () => void }
+/** The group goes from one session to another in one change of the state, with everything that waits in it. "busy": a wake is
+ * on its way to the old session or a message of it to the group. Undefined when the group is not `from`'s. */
+export function moveGroup(chat: string, from: string, to: string, env: NodeJS.ProcessEnv, now = Date.now()): GroupMove | "busy" | undefined {
+  return updateState(env, (state): GroupMove | "busy" | undefined => {
+    const p = party(state), m = p.members.find((x) => x.chat === chat);
+    if (m === undefined || m.owner !== from) return undefined;
+    if (state.inflight.some((k) => k.startsWith("p:") && k.endsWith("@" + chat)) || (p.pending[chat] !== undefined && now - p.pending[chat]! < PENDING_MS)) return "busy";
+    const open = state.handled.flatMap((k) => { const id = k.startsWith("p:") && k.endsWith("@" + chat) ? k.slice(2, -chat.length - 1) : ""; return id !== "" && !["answered:", "reacted:"].some((x) => state.handled.includes(x + id)) ? [id] : []; }).slice(-OPEN_KEPT);
+    const watched = state.watches.filter((w) => w.chat === chat && w.owner === from).map((w) => w.id), trusted = m.trusted !== undefined, title = m.title;
+    for (const w of state.watches) if (watched.includes(w.id)) w.owner = to;
+    const { back } = handParty(state, chat, to);
+    const c = control(state);
+    if (c) { delete c.health[chat]; delete c.jobs[chat]; }
+    return { trusted, ...(title !== undefined ? { title } : {}), open, undo: () => updateState(env, (later) => {
+      if (party(later).members.find((x) => x.chat === chat)?.owner !== to) return; // somebody else took it meanwhile
+      back(later);
+      for (const w of later.watches) if (watched.includes(w.id) && w.owner === to) w.owner = from;
+    }) };
+  });
+}
+const OPEN_KEPT = 10;
 
 /** Another session takes the group over with everything but trust, which was given to the old one. False when it is no longer `from`'s. */
 export function transferParty(chat: string, from: string, to: string, env: NodeJS.ProcessEnv): boolean {

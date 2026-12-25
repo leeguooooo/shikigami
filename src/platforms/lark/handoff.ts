@@ -107,8 +107,8 @@ const flagOf = (args: readonly string[], name: string): string | undefined => {
   return i >= 0 ? args[i + 1] : args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
 };
 /** The chat that lark-cli's flags write to. Lark is asked only while some chat belongs to one session and the state does not say
- * enough; when it cannot answer then, nothing may be sent. Undefined: no chat that anybody has. */
-export async function targetOf(state: WakeState, args: readonly string[], run: LarkRun, now = Date.now()): Promise<{ chat?: string; replyTo?: string }> {
+ * enough; when it cannot answer then, nothing may be sent. Undefined: no chat that anybody has. `look`: ask in any case. */
+export async function targetOf(state: WakeState, args: readonly string[], run: LarkRun, now = Date.now(), look = false): Promise<{ chat?: string; replyTo?: string }> {
   const whole = state.watches.filter((w) => w.sole !== undefined && w.expires > now);
   const chat = flagOf(args, "--chat-id"), user = flagOf(args, "--user-id"), replyTo = flagOf(args, "--message-id");
   if (chat !== undefined) return { chat };
@@ -125,7 +125,7 @@ export async function targetOf(state: WakeState, args: readonly string[], run: L
   }
   if (replyTo === undefined) return {};
   const known = state.watches.find((w) => w.id === replyTo || w.replies.includes(replyTo));
-  return { replyTo, chat: known?.chat ?? (whole.length > 0 ? await ask("+messages-mget", "--message-ids", replyTo) : undefined) };
+  return { replyTo, chat: known?.chat ?? (whole.length > 0 || look ? await ask("+messages-mget", "--message-ids", replyTo) : undefined) };
 }
 
 export interface Direct { chat: string; peer?: string; name: string; latest: { id: string; position: number | null; thread: string | null } }
@@ -200,6 +200,16 @@ export async function findDirect(what: string, self: string | undefined, run: La
     latest: { id: top.message_id!, position: top.message_position !== undefined && Number.isFinite(position) ? position : null, thread: typeof top.thread_id === "string" && THREAD_ID_RE.test(top.thread_id) ? top.thread_id : null } };
 }
 
+/** The words for the new session; a long text goes into a file, or the wake could be cut. */
+export function briefing(env: NodeJS.ProcessEnv, chat: string, brief: string | undefined, T: Pick<typeof en, "brief" | "briefFile">): string[] {
+  if (!brief?.trim()) return [];
+  if (Buffer.byteLength(brief) <= BRIEF_BYTES) return [T.brief, brief.trim()];
+  const dir = join(larkDir(env), "handoff"), path = join(dir, chat + ".md");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(path, brief, { mode: 0o600 });
+  return [T.briefFile(path)];
+}
+
 export interface HandoffDeps {
   env: NodeJS.ProcessEnv;
   run: LarkRun;
@@ -240,13 +250,7 @@ export async function handoff(what: string, to: string | undefined, brief: strin
     deps.say(T.spawned(owner));
   }
   const mine = deps.me.includes(owner.toLowerCase()), reportTo = mine ? undefined : deps.me[0];
-  let known = brief?.trim() ? [T.brief, brief.trim()] : [];
-  if (brief !== undefined && Buffer.byteLength(brief) > BRIEF_BYTES) {
-    const dir = join(larkDir(env), "handoff"), path = join(dir, chat + ".md");
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(path, brief, { mode: 0o600 });
-    known = [T.briefFile(path)];
-  }
+  const known = briefing(env, chat, brief, T);
   const note = [T.yours(name, chat), T.start(chat), T.write(chat), T.data, ...(reportTo !== undefined ? [T.report(reportTo)] : []), T.finish(chat, reportTo), ...(known.length > 0 ? ["", ...known] : [])].join("\n");
   const { from, moved, undo } = moveChat(env, direct, owner, deps.handParty, reportTo);
   if (mine) deps.say(note);

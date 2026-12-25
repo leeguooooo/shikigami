@@ -40,6 +40,10 @@ export interface PartyCore {
   autostartPlan: () => AutostartPlan | null;
   /** Put a message to the user before it goes out: "go" after their yes to exactly this text, else the id of the request. */
   hold?: (m: { chat: string; title: string; text: string }) => Promise<{ go: true } | { go: false; id: string }>;
+  /** Who has the group now, when the calling session had it before: it may not write there. */
+  moved?: (chat: string) => string | undefined;
+  /** The user's yes is not needed any more for messages that the old session of a group still wanted to send. */
+  dropHeld?: (chat: string) => void;
   /** Sending has stopped in a group: tell the user. */
   stopped?: (m: { chat: string; title: string; why: "loop" | "limit" | "row" }) => Promise<void>;
   /** Ask the user in their own terminal; null when there is none (an agent's shell). Tests pass their own. */
@@ -207,7 +211,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     if (!listed.ok) throw new Error(L.lookupFailed(chat, listed.error.message || listed.error.type));
     const top = Number(((listed.data.messages as LarkMessage[] | undefined) ?? [])[0]?.message_position);
     const { member, previous } = joinParty({ chat, owner, allowPeer,takeover:parsed.flags.has("takeover"), cursor: Number.isFinite(top) ? top : -1, tenant: users.find((u) => u.id === me)?.tenant ?? null, keep, mentionOnly, all, bots }, env);
-    if (previous !== null) console.error(L.partyTakenOver(previous));
+    if (previous !== null) { console.error(L.partyTakenOver(previous)); core.dropHeld?.(chat); }
     console.error(L.partyJoined(chat, member.owner, member.keep === true, member.mentionOnly === true, member.all === true));
     afterJoin(member, L, env, core);
     await core.reportPoller();
@@ -380,6 +384,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
   if(replyTo&&!reserveReply(env,chat,me,replyTo,by))throw Error(L.partyClaimed(replyTo));
   const member = party(readState(env)).members.find((m) => m.chat === chat);
   const budget = beginSend(chat, env);
+  // After beginSend: from there on the group cannot move, so no draft of an old session slips out.
+  const now = budget.ok ? core.moved?.(chat) : undefined;
+  if (now !== undefined) { if (replyTo) settleReply(env, replyTo, true); endSend(chat, "failed", env); throw new Error(L.partyMoved(now)); }
   if (!budget.ok) { if(replyTo)settleReply(env,replyTo,true); console.error(budget.loop ? L.partyLooping(chat) : L.partyPaused(budget.count, sendLimit(member), chat, budget.hourly, budget.resumes)); process.exitCode = 1;
     if (firstStop(chat, env)) await core.stopped?.({ chat, title: member?.title ?? chat, why: budget.loop ? "loop" : budget.hourly ? "limit" : "row" }).catch(() => {});
     return; }
