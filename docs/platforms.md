@@ -132,7 +132,7 @@ shikigami x off
 - **Your unread marks on X stay.** The notifications page is not opened. X does not say whether it counts these looks in another way.
 - **Public replies are drafts.** To send, you first allow it with `shikigami x comments on`, and then each reply needs `--confirm`. While **Pause everything** is on in Lark or WeChat on-call, nothing is sent. Before a reply goes out, the account signed in to Chrome is compared with the one from `x on`. A reply without a clear outcome is reported as unknown and never sent again. There are no automatic replies.
 - The post is quoted to the session as data. Anybody can write to you on X, and display names can be anything, so the @handle is always shown.
-- Only a direct reply to a watched post wakes its watch. Your own posts wake nobody.
+- A watched post wakes its session for direct replies to it, and for replies to those that X lists under your mentions. Your own posts wake nobody.
 - `OCS_X_CLI` points to another chrome-use.
 
 The maintainers checked reading on a real account. Sending has only run against a test double, and a dry run of the chrome-use command that posts. X can change its site at any time; then the look fails and Shikigami says so.
