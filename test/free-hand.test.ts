@@ -1,4 +1,4 @@
-// The switch "Free hand": sessions do what can be undone without asking; the rest still comes to the user.
+// The switch "Free hand": sessions do what can be undone without asking; the rest is left for the summary.
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
@@ -81,15 +81,43 @@ test("it runs beside a mandate, survives months, and ends with another login", a
   expect(end(desk, FREE)).toBe(true);
 });
 
-test("only what cannot be undone, or what the host stopped, still reaches the user; reading is agreed to at once", async () => {
+test("what cannot be undone is left without a message, what the host stopped still reaches the user; reading is agreed to at once", async () => {
   await on();
   for (const flags of [{}, { single: true }, { changes: true }, { mandate: true }]) expect(instead(desk, S, "切流量", flags)).toContain("oncall act");
   for (const flags of [{ final: true }, { blocked: true }, { readOnly: true }]) expect(instead(desk, S, "删旧表", flags)).toBeUndefined();
   expect(await ask(desk, S, "看日志", undefined, undefined, { readOnly: true })).toMatchObject({ state: "yes", via: "standing" });
   expect(sent).toEqual([]);
   await ask(desk, S, "删旧表", undefined, undefined, { final: "删掉的数据回不来" });
-  expect(sent[0]).toContain("撤不回的是：删掉的数据回不来");
+  expect(sent).toEqual([]);
   expect(view().text).toContain("撤不回的是：删掉的数据回不来");
+  expect(view().text).toContain("没做，写进汇总了");
+  await ask(desk, S, "被宿主拦下", undefined, undefined, { blocked: true });
+  expect(sent).toHaveLength(1);
+});
+
+test("the summary lists what was left; only the user's words with its number have it done", async () => {
+  const t = Date.now();
+  await on();
+  const a = await ask(desk, S, "删旧表", t, undefined, { final: "数据回不来" }), b = await ask(desk, B, "买域名", t + 1, undefined, { final: "钱退不了" });
+  await pollAsks(desk, t + HOUR);
+  expect(sent).toEqual([]);
+  await pollAsks(desk, t + 9 * HOUR + 60_000);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain("有 2 件撤不回，没做");
+  expect(sent[0]).toContain("【2】" + B);
+  reactions = [{ reaction_type: { emoji_type: "THUMBSUP" }, operator: { operator_id: ME } }]; // "seen" is not a yes
+  mine = [{ message_id: "om_r1", reply_to: "om_ask1", msg_type: "text", content: "好", sender: { id: ME } }];
+  await pollAsks(desk, t + 10 * HOUR);
+  expect([stored(a.id).state, stored(b.id).state]).toEqual(["open", "open"]);
+  mine = [{ message_id: "om_r2", reply_to: "om_ask1", msg_type: "text", content: "做 2", sender: { id: ME } }];
+  await pollAsks(desk, t + 11 * HOUR);
+  expect([stored(a.id).state, stored(b.id).state]).toEqual(["open", "yes"]);
+  expect(woken.map((w) => w.at(-2))).toEqual([B]);
+  await pollAsks(desk, t + 34 * HOUR); // listed once
+  expect(sent).toHaveLength(1);
+  await pollAsks(desk, t + 80 * HOUR); // over, and nobody is woken for that
+  expect(stored(a.id).state).toBe("expired");
+  expect(woken).toHaveLength(1);
 });
 
 test("what waited goes back to its session without a yes; a message to a chat and what the host stopped stay", async () => {

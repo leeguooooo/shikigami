@@ -1,5 +1,9 @@
 # Shikigami for Mac
 
+## 0.2.4
+
+- With Free hand on, sessions no longer ask about what cannot be undone. They leave it, and it is in your summary at 9:00 and 21:00. In the app it is listed, and does not count as waiting.
+
 ## 0.2.3
 
 - Sessions that wait for your answer come first in the list. They used to look as if they were working.

@@ -37,7 +37,7 @@ export { codeStamp, legacyContent };
 /** Two misses in a row hand a group to on call; a health record counts for 90 s (routing.ts). */
 const HEALTH_MS = 20_000;
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app", "need"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "topic", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app", "need", "checked", "fix"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "topic", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -99,11 +99,11 @@ function larkWake(lang: Locale): WakeCli {
       return { errors: report.errors, active: report.members > 0, delivered: report.delivered + report.settling };
     },
     status: () => {
-      const p = party(readState());
+      const state = readState(), p = party(state);
       return {
         owners: p.members.map((m) => m.owner),
         json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT },
-        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat))),
+        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat), state)),
         needsAutostart: p.members.some((m) => m.keep === true),
       };
     },

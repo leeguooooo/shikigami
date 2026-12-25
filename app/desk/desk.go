@@ -97,6 +97,9 @@ type Ask struct {
 	CanLater bool
 	// Later is when a request that was put off comes up again.
 	Later time.Time
+	// Left: it cannot be undone, so the session went on without it. Nothing
+	// waits for the user.
+	Left bool
 }
 
 // Rule is what a tag does to messages for the people who have it.

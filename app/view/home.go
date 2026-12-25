@@ -99,9 +99,10 @@ func (m *Model) hero() {
 	})
 }
 
-// due is the requests that wait for an answer now, without those put off.
+// due is the requests that wait for an answer now, without those put off or
+// left undone.
 func due(asks []desk.Ask) []desk.Ask {
-	return slices.DeleteFunc(slices.Clone(asks), func(a desk.Ask) bool { return !a.Later.IsZero() })
+	return slices.DeleteFunc(slices.Clone(asks), func(a desk.Ask) bool { return a.Left || !a.Later.IsZero() })
 }
 
 // forYou is the requests of the sessions, a line each. Agreeing shows the

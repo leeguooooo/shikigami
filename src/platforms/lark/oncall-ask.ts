@@ -41,6 +41,8 @@ export type Ask = {
   readOnly?: boolean;
   /** What of it cannot be undone, in the session's words. */
   final?: string;
+  /** Left undone while the user gives sessions a free hand: no message, it is in the next summary. */
+  left?: boolean;
   /** The permission check of the session's own host stopped it. */
   blocked?: boolean;
   /** The user can answer it with "and do not ask again for read-only work". */
@@ -114,7 +116,7 @@ const phoneWords: Record<Locale, { title: string; text: (name: string, code: str
   es: { title: "📱 Un teléfono quiere conectarse a tu Mac", text: (n, c) => "«" + n + "» quiere conectarse a tu Mac. Debería mostrar: " + c + "\nPodrá controlar la guardia y aceptar solicitudes por ti. Puedes quitarlo después en Shikigami en el Mac, en Ajustes > Teléfono.", how: "Si el teléfono muestra el mismo número, 👍 o responde con los seis dígitos. Si no, o si no eres tú, 👎. Vale 30 minutos.", told: "Un teléfono quiere conectarse a tu Mac" },
 };
 /** What the user should know about a request besides its text. */
-export const marks = (a: Pick<Ask, "readOnly" | "blocked" | "mandate" | "final"> & { owner?: string }, l: Locale): string[] => [...(a.mandate ? [mandateWords[l].terms(a.mandate.hours, [...(a.owner ? [a.owner] : []), ...a.mandate.with])] : []), ...(a.final ? [freeWords[l].final + a.final] : []), ...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
+export const marks = (a: Pick<Ask, "readOnly" | "blocked" | "mandate" | "final" | "left"> & { owner?: string }, l: Locale): string[] => [...(a.mandate ? [mandateWords[l].terms(a.mandate.hours, [...(a.owner ? [a.owner] : []), ...a.mandate.with])] : []), ...(a.final ? [freeWords[l].final + a.final] : []), ...(a.left ? [freeWords[l].noted] : []), ...(a.readOnly ? [askWords[l].readOnly] : []), ...(a.blocked ? [askWords[l].blocked] : [])];
 /** What comes before a message that waits for a yes. */
 export const toChat = (title: string, l: Locale): string => words[l].message(title);
 const lang = (desk: Desk): Locale => localeOf(desk.get("locale"));
@@ -136,6 +138,7 @@ export async function ask(desk: Desk, owner: string, text: string, at = Date.now
     save(desk, done);
     return done;
   }
+  if (about.final && !about.blocked && to === undefined && isFree(desk, at)) { save(desk, { ...a, left: true }); return { ...a, left: true }; }
   if (own) a.offer = true;
   const single = !p && !to && !about.follow && !about.mandate && !about.blocked && !own;
   if (single && (!due(desk, at) || asleep(at))) { save(desk, { ...a, pooled: true }); return { ...a, pooled: true }; }
@@ -166,7 +169,7 @@ function alone(a: Ask, l: Locale): string {
 }
 
 /** Requests that are listed together: not those with an answer of their own kind. */
-const listed = (a: Ask) => !a.phone && !a.message_for && !a.follow && !a.mandate && !a.blocked && !a.offer;
+const listed = (a: Ask) => !a.phone && !a.message_for && !a.follow && !a.mandate && !a.blocked && !a.offer && !a.left;
 /** What can wait does not ring at night. A request for a mandate does: with it the work goes on. */
 const asleep = (at: number): boolean => { const h = new Date(at).getHours(); return h >= 23 || h < 8; };
 const due = (desk: Desk, at: number): boolean => at - (desk.get<number>("asked-at") ?? 0) >= (openAsks(desk).some((a) => listed(a) && a.message && !a.later) ? UNANSWERED_MS : POOL_MS);
@@ -283,7 +286,8 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   for (const a of open) if (over(a)) decide(desk, a.id, "expired", undefined, undefined, at);
   if (me) await sendPool(desk, at).catch(() => {}); // next look
   if (me) await askAgain(desk, at).catch(() => {});
-  await digest(desk, at).catch(() => {});
+  const summary = await digest(desk, at, openAsks(desk).filter((a) => a.left && !a.shown && !a.later)).catch(() => undefined);
+  if (summary) for (const [i, { id }] of summary.left.entries()) { const a = desk.get<Ask>("ask:" + id)!; save(desk, { ...a, shown: [{ id: summary.message, n: i + 1 }] }); }
   const waiting = openAsks(desk).filter((a) => a.message !== undefined && !over(a));
   if (me) await endings(desk, me, at);
   if (me && waiting.length > 0) {
@@ -322,7 +326,7 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   for (const a of all(desk)) {
     if (a.state === "open") continue;
     if (at - a.at > KEEP_MS) { desk.db.run("delete from local where k=?", ["ask:" + a.id]); continue; }
-    if (a.told || a.follow || a.phone || (a.tries ?? 0) >= TRIES || at - (a.tried ?? 0) < AGAIN_MS) continue;
+    if (a.told || a.follow || a.phone || (a.left && a.state === "expired") || (a.tries ?? 0) >= TRIES || at - (a.tried ?? 0) < AGAIN_MS) continue;
     const out = await desk.exec("ocs", "dm", "--json", "--as", "shikigami", "--", a.owner, answerNote(a, lang(desk)));
     if (a.mandate && a.state === "yes" && !a.tries) for (const other of a.mandate.with) await desk.exec("ocs", "dm", "--json", "--as", "shikigami", "--", other, answerNote(a, lang(desk)));
     save(desk, { ...a, tries: (a.tries ?? 0) + 1, tried: at, told: out !== null && dmWake(out) !== "parked" });
@@ -331,13 +335,16 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
 
 /** "Stop", as a reply to a mandate or to the summary, ends it. Looked for less often than answers. */
 async function endings(desk: Desk, me: string, at: number): Promise<void> {
-  const now = active(desk, at);
-  if (now.length === 0 || at - (desk.get<number>("stops-at") ?? 0) < 20_000) return;
+  const now = active(desk, at), left = openAsks(desk).filter((a) => a.left && a.message === undefined && a.shown);
+  if ((now.length === 0 && left.length === 0) || at - (desk.get<number>("stops-at") ?? 0) < 20_000) return;
   desk.set("stops-at", at);
   const mine: LarkMessage[] = await desk.api.self(me).catch(() => []), summary = desk.get<string | null>("digest-message");
   const done = desk.get<string[]>("stops-done") ?? []; // an old "stop" must not end what the user allows later
   for (const x of mine) {
     if (!x.message_id || done.includes(x.message_id)) continue;
+    // Only their own words with a number: 👍 on a summary may just mean "seen".
+    const does = x.sender?.id === me && !x.deleted && x.msg_type === "text" ? /^\s*(?:做|实行|実行|do|haz)\s*[:：]?\s*(\d{1,2}(?:[\s,，、和]+\d{1,2})*)\s*[。.!！吧]*\s*$/i.exec(x.content ?? "")?.[1]?.match(/\d+/g)?.map(Number) : undefined;
+    if (does) for (const a of left) if (a.shown!.some((s) => s.id === (x as { reply_to?: string }).reply_to && does.includes(s.n!))) decide(desk, a.id, "yes", "lark", undefined, at);
     const to = (x as { reply_to?: string }).reply_to;
     if (!to || x.sender?.id !== me || x.deleted || x.msg_type !== "text" || !isStop(x.content ?? "")) continue;
     for (const m of now) if (to === summary || desk.get<Ask | null>("ask:" + m.id)?.shown?.some((s) => s.id === to)) end(desk, m.id, at);

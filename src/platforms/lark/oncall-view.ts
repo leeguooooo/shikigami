@@ -1,4 +1,4 @@
-import { control } from "./routing.ts";
+import { control, restsUntil } from "./routing.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
 import type { WakeState } from "../../wake.ts";
 import type { Locale } from "../../i18n.ts";
@@ -13,6 +13,8 @@ type Route = {
   party: boolean;
   owner?: string;
   priority?: string;
+  /** The user wrote there; the session goes on at this time. */
+  rest?: number;
   watch: boolean;
 };
 export function routes(
@@ -24,7 +26,7 @@ export function routes(
   const byChat = new Map<string, Route>();
   const c = control(wake);
   for (const m of wake.party?.members ?? []) {
-    const h = c?.health[m.chat];
+    const h = c?.health[m.chat], rest = restsUntil(c, m.chat, now);
     const current =
       c && c.since && c.until > now && (!c.only || c.only === m.chat);
     byChat.set(m.chat, {
@@ -34,7 +36,7 @@ export function routes(
       party: true,
       owner: m.owner,
       priority:
-        c?.held.includes(m.chat) || c?.excluded.includes(m.chat)
+        rest !== undefined || c?.excluded.includes(m.chat)
           ? "manual"
           : current
             ? h?.owner === m.owner && h && now - h.at < 90000
@@ -43,6 +45,7 @@ export function routes(
                 : h.state
               : "unknown"
             : undefined,
+      ...(rest !== undefined && !c?.excluded.includes(m.chat) ? { rest } : {}),
       watch: false,
     });
   }

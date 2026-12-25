@@ -19,6 +19,17 @@ export function requestHits(text: string): string[] {
   return [...new Set(hits)];
 }
 
+/** Something that runs is stopped, closed, blocked or deleted. */
+const HALT = /(?:停|关|删|封|挡|禁|断)(?:掉|了|一下|下|住|用|除|开|吧|权限|(?=[，。！!,.\s]|$))|下掉|下线|停用|禁用|关闭|删除|吊销|作废|撤销|拦掉|拦住|清掉|清空|\b(?:stop|shut down|turn off|switch off|disable|delete|remove|revoke|block|drop|take down)\b|(?:止め|停止し|削除し|消し|無効にし|閉じ|遮断し)て|(?<!\p{L})(?:det[eé]n|para|apaga|cierra|borra|elimina|desactiva|revoca|bloquea)(?:l[oa]s?)?(?!\p{L})/iu;
+/** Said to somebody, as something to do now or something they may do. */
+const DO_IT = /麻烦|帮|请|先|直接|把|可以|吧|就行|尽快|马上|赶紧|都|@|你|您|\b(?:please|can you|could you|go ahead|you can|you may|let's|just)\b|ください|もらえ|いいです|お願い|(?<!\p{L})(?:por favor|puedes|pod[eé]is|ya)(?!\p{L})/iu;
+/** Not to do it, already done, one's own work, somebody else's doing, or a question. */
+const NOT_THAT = /(?:别|不要|不用|不能|不可以|先不|勿|没|未|不)[^，。]{0,6}(?:停|关|删|封|挡|禁|断|下|吊销|作废|撤销|拦|清)|(?:停|关|删|封|挡|断)不得|已|刚才?|昨天|早上|(?<!(?:可以|能|该|要)[^，。]{0,12})(?:停|关|删|封|挡|断|作废|吊销|撤销|下线|禁用|拦)(?:掉|好|住|用|除)?(?:了|过|的|着)(?!吧)|我(?:们|这边)?(?:来|去|先|会|已|把|自己|在)|他|[吗么?？]\s*$|\b(?:do ?n[o']t|never|not|already|was|were|has been|have been|I(?:'ll| will|'ve| have)|did)\b|ないで|ました|(?<!\p{L})(?:no|ya no|he|hemos)(?!\p{L})/iu;
+/** "You can switch it off", "delete that one": wrong by a detail, it breaks something that is in use. */
+export function haltHits(text: string): string[] {
+  return [...new Set(text.normalize("NFC").split(/[，。；！？,;!?\n]+|\.(?=\s|$)/u).map((x) => x.trim()).filter((x, i, a) => HALT.test(x) && (DO_IT.test(x) || (i > 0 && /@|麻烦|帮|please/i.test(a[i - 1]!))) && !NOT_THAT.test(x)).map((x) => x.slice(0, 60)))];
+}
+
 /** A person the user answers to, going by what the user confirmed about them. */
 export const isSuperior = (role: string): boolean => /老板|上级|领导|总经理|创始人|董事|\b(?:boss|ceo|founder|my manager|supervisor)\b|上司|社長|jef[ea]/i.test(role);
 

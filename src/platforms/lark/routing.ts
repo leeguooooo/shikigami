@@ -28,7 +28,10 @@ type Control = {
   since: number;
   only?: string;
   excluded: string[];
+  /** Groups where the user wrote themselves. */
   held: string[];
+  /** Their last message there. */
+  spoke?: Record<string, { at: number; id: string }>;
   health: Record<string, Health>;
   jobs: Record<string, Assignment>;
   out: Record<string, { hash: string; at: number; id?: string }>;
@@ -67,6 +70,7 @@ export function publish(
       only: d?.group,
       excluded: p.excluded,
       held: same ? old.held : [],
+      spoke: same ? old.spoke : {},
       health: old?.owner === p.owner ? old.health : {},
       jobs,
       out: old?.owner === p.owner ? old.out : {},
@@ -88,14 +92,28 @@ export function covered(
     (!c.only || c.only === chat)
   );
 }
-export function held(s: WakeState, chat: string, me: string) {
+/** After the user's own message a session keeps quiet for this long, and then goes on by itself. */
+export const REST_MS = 5 * 60_000;
+/** Until when the group is the user's, because they wrote there. */
+export function restsUntil(c: Control | undefined, chat: string, now = Date.now()): number | undefined {
+  if (!c?.held.includes(chat)) return undefined;
+  const until = (c.spoke?.[chat]?.at ?? 0) + REST_MS;
+  return until > now ? until : undefined;
+}
+/** Why a session may not write there now: the user paused the group, or wrote there a moment ago. */
+export function heldBy(s: WakeState, chat: string, me: string, now = Date.now()): "paused" | "rest" | undefined {
   const c = control(s);
-  return (
-    !!c &&
-    c.owner === me &&
-    (!c.only || c.only === chat) &&
-    (c.excluded.includes(chat) || c.held.includes(chat))
-  );
+  if (!c || c.owner !== me || (c.only && c.only !== chat)) return undefined;
+  if (c.excluded.includes(chat)) return "paused";
+  return restsUntil(c, chat, now) === undefined ? undefined : "rest";
+}
+export const held = (s: WakeState, chat: string, me: string, now = Date.now()): boolean => heldBy(s, chat, me, now) !== undefined;
+/** The user took their message back: it stops nothing any more. */
+export function unspeak(s: WakeState, chat: string): void {
+  const c = control(s);
+  if (!c) return;
+  c.held = c.held.filter((x) => x !== chat);
+  delete c.spoke?.[chat];
 }
 export function probe(
   s: WakeState,
@@ -136,6 +154,8 @@ export function markHuman(
   id: string,
   body: string,
   now: number,
+  /** When they wrote it. */
+  said = now,
 ) {
   const c = control(s);
   if (!c || !covered(s, chat, me, now)) return;
@@ -148,7 +168,9 @@ export function markHuman(
     out.id = id;
     return;
   }
+  if (now - said >= REST_MS) return; // read late: they are long done
   if (!c.held.includes(chat)) c.held.push(chat);
+  c.spoke = { ...c.spoke, [chat]: { at: said, id } };
   delete c.jobs[chat];
 }
 export function enqueue(
@@ -159,7 +181,7 @@ export function enqueue(
   now: number,
 ) {
   const c = control(s);
-  if (!c || !covered(s, m.chat, me, now) || held(s, m.chat, me)) return false;
+  if (!c || !covered(s, m.chat, me, now) || held(s, m.chat, me, now)) return false;
   const h = c.health[m.chat];
   if (!h || h.owner !== m.owner || h.state !== "offline" || now - h.at > 90000)
     return false;
@@ -193,11 +215,13 @@ export function reserveReply(
   parent: string,
   /** The session that wants to reply. It may add to its own answer (#36). */
   by = "",
+  /** A correction of the session's own message goes out while the user is writing. */
+  fix = false,
 ) {
   return updateState(env, (s) => {
     const k = "answered:" + parent;
     const own = by !== "" && s.handled.includes(k + "@" + by);
-    if (held(s, chat, me) || (s.handled.includes(k) && !own) || s.inflight.includes(k))
+    if ((!fix && held(s, chat, me)) || (s.handled.includes(k) && !own) || s.inflight.includes(k))
       return false;
     s.inflight.push(k);
     return true;
