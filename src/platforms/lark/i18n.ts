@@ -55,7 +55,7 @@ const en = {
   statusWhoFailed: "shikigami lark: could not check which wake targets are running (ocs who --json failed)",
   statusContext: (owner: string, tokens: number, big: boolean, start?: number | null) => "shikigami lark: " + owner + " context ≈ " + Math.round(tokens / 1000) + "k tokens" +
     (typeof start === "number" ? ", " + Math.round(start / 1000) + "k when it started" : "") + " (every wake re-reads it" +
-    (big ? "; most of it was added since, so a fresh session for the group would cost much less per wake: shikigami lark party join <oc_chat> --to <new session> with the same flags)" : ")"),
+    (big ? "; most of it was added since, so a fresh session for the group would cost much less per wake. In that session: shikigami lark party fresh <oc_chat> --brief <file>)" : ")"),
   statusOwnerGone: (owner: string, gone: boolean, held: { count: number; since: string } | null) => "shikigami lark: WAKE TARGET " + owner + (gone ? " is not running" : "") +
     (held !== null ? (gone ? "; " : " ") + held.count + " message(s) since " + held.since + " were parked unseen" : "") +
     " — rebind with shikigami lark party join <oc_chat> --to <address> (or watch again with --to)",
@@ -125,7 +125,7 @@ const zh: typeof en = {
   statusWhoFailed: "shikigami lark: 查不了唤醒目标是否在运行（ocs who --json 失败）",
   statusContext: (owner, tokens, big, start) => "shikigami lark: " + owner + " 上下文约 " + (tokens / 10000).toFixed(1).replace(/\.0$/, "") + " 万 token" +
     (typeof start === "number" ? "，刚启动时约 " + (start / 10000).toFixed(1).replace(/\.0$/, "") + " 万" : "") + "（每次唤醒都要读一遍" +
-    (big ? "；大部分是之后攒下的，给这个群换一个干净会话，每次唤醒会便宜很多：shikigami lark party join <oc_chat> --to <新会话>，其它参数照旧）" : "）"),
+    (big ? "；大部分是之后攒下的，给这个群换一个干净会话，每次唤醒会便宜很多。在那个会话里运行：shikigami lark party fresh <oc_chat> --brief <文件>）" : "）"),
   statusOwnerGone: (owner, gone, held) => "shikigami lark: 唤醒目标 " + owner + (gone ? " 不在运行" : "") +
     (held !== null ? (gone ? "；" : " ") + "自 " + held.since + " 起有 " + held.count + " 条消息停在收件箱里没人看" : "") +
     "——改绑：shikigami lark party join <oc_chat> --to <地址>（或带 --to 重新 watch）",
@@ -173,7 +173,7 @@ const ja: typeof en = {
     (state !== "on" && needed ? "。--keep のグループに必要です: shikigami lark autostart on" : ""),
   statusContext: (owner, tokens, big, start) => "shikigami lark: " + owner + " のコンテキストは約 " + Math.round(tokens / 1000) + "k トークン" +
     (typeof start === "number" ? "、起動時は約 " + Math.round(start / 1000) + "k" : "") + "（起こされるたびに読み直します" +
-    (big ? "。大半は後から増えた分なので、このグループ用に新しいセッションを使うと毎回の費用がかなり下がります: 同じオプションで shikigami lark party join <oc_chat> --to <新しいセッション>）" : "）"),
+    (big ? "。大半は後から増えた分なので、このグループ用に新しいセッションを使うと毎回の費用がかなり下がります。そのセッションで: shikigami lark party fresh <oc_chat> --brief <ファイル>）" : "）"),
   statusOwnerGone: (owner, gone, held) => "shikigami lark: 通知先 " + owner + (gone ? " は動いていません" : "") +
     (held !== null ? (gone ? "。" : ": ") + held.since + " 以降の " + held.count + " 件が未読のまま残っています" : "") +
     "。通知先を変えるには shikigami lark party join <oc_chat> --to <アドレス>（または --to を付けて watch し直す）",
@@ -206,7 +206,7 @@ const es: typeof en = {
     (state !== "on" && needed ? ". Un grupo con --keep lo necesita: shikigami lark autostart on" : ""),
   statusContext: (owner, tokens, big, start) => "shikigami lark: contexto de " + owner + " ≈ " + Math.round(tokens / 1000) + "k tokens" +
     (typeof start === "number" ? ", " + Math.round(start / 1000) + "k al arrancar" : "") + " (se relee entero cada vez que despierta" +
-    (big ? "; casi todo se añadió después, así que una sesión nueva para el grupo saldría mucho más barata: shikigami lark party join <oc_chat> --to <sesión nueva> con las mismas opciones)" : ")"),
+    (big ? "; casi todo se añadió después, así que una sesión nueva para el grupo saldría mucho más barata. En esa sesión: shikigami lark party fresh <oc_chat> --brief <archivo>)" : ")"),
   statusOwnerGone: (owner, gone, held) => "shikigami lark: la sesión " + owner + (gone ? " no está en marcha" : "") +
     (held !== null ? (gone ? "; " : ": ") + held.count + " mensaje(s) sin ver desde " + held.since : "") +
     ". Asigna otra con shikigami lark party join <oc_chat> --to <dirección> (o vuelve a vigilar con --to)",

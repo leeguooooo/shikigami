@@ -196,6 +196,24 @@ A thumbs-up to `--ask` covers the action described in that question. For an actu
 
 Run `shikigami lark party list` to see the current owner. A second session cannot silently replace it. To explicitly transfer, use `shikigami lark party join oc_example --to claude-example --takeover --keep`. Repeat your desired flags. A transfer resets trust. For a known external collaborator, `--allow-peer ou_example` admits just that verified group member across the tenant boundary. It does not turn on bot wakes.
 
+The session that had the group before cannot send or react there any more, also not with a draft it wrote earlier. The refusal says who has the group now. Questions to you that are still open (`--ask`) go along. Messages that waited for your yes under **Show me first** become void, and the new session asks again for what is still needed.
+
+### Go on in a fresh session
+
+Every wake re-reads the whole context of a session, so one that has followed a group for days gets dear. `shikigami lark status` shows how much each has grown. The session itself, or you, can put a fresh one in its place:
+
+```sh
+shikigami lark party fresh oc_example --brief notes.md
+```
+
+- It opens in a Rex tab beside the old one, in the same directory and with the same options, so with no more rights than before. If the options cannot be told, nothing is opened.
+- The group moves once the new session is running, in one step and with its settings and read position. Messages that come meanwhile wake the new one. If a message is just on its way, the command waits up to 30 seconds and then changes nothing.
+- The new session gets the text of `--brief` and the ids of the latest messages that woke the old one and have no answer on record. If that cannot be delivered, the group goes back.
+- Trust set with `party trust` does not go along. You are told once.
+- The old tab stays open. What it gave to other sessions still reports to it, and it is told to pass that on.
+
+This needs Claude Code in Rex on this computer. Other tools that can use your Lark login are not stopped, as everywhere here.
+
 When [global coverage](oncall.md) is active, the local group session gets matching messages first. Two consecutive successful OCS roster checks must find the owner absent before global coverage can answer in its place. If the roster cannot be read, delivery waits. Remote addresses and receivers that do not appear in the local roster are not automatically delegated.
 
 The poller reserves incoming IDs before waking a session or handing a batch to the receiver. The fallback uses the last observed project directory when available, without inheriting the session's trust. Recovery restores the original route for the next message. Already claimed messages are never replayed to the returning agent. Both processes must use the same local OCS home and compatible binaries. Different computers do not share this lock.

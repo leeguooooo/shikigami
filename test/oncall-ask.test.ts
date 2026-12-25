@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
-import { answerNote, ask, askWords, decide, instead, openAsks, pollAsks, recall, standing, type Ask } from "../src/platforms/lark/oncall-ask.ts";
+import { answerNote, ask, askWords, decide, dropDrafts, heldDrafts, hold, instead, openAsks, pollAsks, recall, standing, type Ask } from "../src/platforms/lark/oncall-ask.ts";
 import { active, covers, note } from "../src/platforms/lark/oncall-mandate.ts";
 import { perform, type Act, type Panel } from "../src/platforms/lark/oncall-controls.ts";
 import { screen } from "../src/platforms/lark/oncall-screen.ts";
@@ -274,4 +274,19 @@ test("a session that asks for step after step is pointed to one mandate, and rea
   expect(instead(desk, B, "四", {}, t)).toBeUndefined();
   expect(instead(desk, B, "【只读】看表", {}, t)).toContain("--read-only");
   expect(instead(desk, B, "【只读】看表", { readOnly: true }, t)).toBeUndefined();
+});
+
+test("a group moved to another session: drafts of the old one go out neither with an earlier yes nor with a later one", async () => {
+  const chat = (text: string, id = "oc_shop") => ({ chat: id, title: "Shop", text });
+  const open = await hold(desk, S, chat("Draft one")) as Ask, agreed = await hold(desk, S, chat("Draft two")) as Ask, other = await hold(desk, S, chat("Elsewhere", "oc_else")) as Ask;
+  decide(desk, agreed.id, "yes", "tab");
+  expect(heldDrafts(desk, "oc_shop")).toHaveLength(2);
+  dropDrafts(desk, "oc_shop");
+  expect(heldDrafts(desk, "oc_shop")).toEqual([]);
+  expect(decide(desk, open.id, "yes", "tab")).toBe(false);
+  expect(openAsks(desk).map((a) => a.id)).toEqual([other.id]);
+  expect(await hold(desk, S, chat("Draft two"))).not.toBe("go");
+  woken.length = 0;
+  await pollAsks(desk);
+  expect(woken).toEqual([]); // the old session is not told to send
 });

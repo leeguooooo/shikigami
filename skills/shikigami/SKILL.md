@@ -35,6 +35,7 @@ that is not shown here.
 | Somebody asked later ("ask Karl tomorrow at nine if it is done") | `shikigami lark oncall followup add '<name>' '<time>' '<what to ask>'`, see [below](#asking-somebody-later) |
 | To wait for a reply to a message already sent | `shikigami lark watch <om_id>`; when you have the answer, `shikigami lark unwatch <om_id>` |
 | A direct chat given to a session of its own | `shikigami lark handoff <ou_id or oc_chat> --spawn --brief <file>`, or `--to <address>` for an open one; see [below](#handing-a-direct-chat-over) |
+| A group moved to a fresh session, when this one's context got long | `shikigami lark party fresh <oc_chat> --brief <file>`. Write down first what is open, who waits for what, and which sessions work for the group |
 | Someone or a group answered while they are away | `shikigami lark oncall cover <name>` or `cover group <name>` |
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |

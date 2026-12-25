@@ -51,7 +51,7 @@ A message that arrived up to two and a half minutes before the session closed co
 
 ## Limits
 
-- Direct chats in Lark on this computer. For a group use `shikigami lark party join <oc_chat> --to <address> --takeover`.
+- Direct chats in Lark on this computer. For a group use `shikigami lark party join <oc_chat> --to <address> --takeover`, or `party fresh` to [go on in a fresh session](party.md#go-on-in-a-fresh-session).
 - The chat needs at least one message.
 - The block holds for commands of Shikigami. A session that calls lark-cli directly is not stopped.
 - A brief over about 1800 bytes is kept in `$OCS_HOME/lark/handoff/`, readable only by you, and the new session is told to read it.

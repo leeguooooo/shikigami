@@ -269,6 +269,14 @@ export async function hold(desk: Desk, owner: string, m: { chat: string; title: 
   return ask(desk, owner, words[lang(desk)].message(m.title) + "\n\n" + m.text, at, { chat: m.chat, hash });
 }
 
+/** Messages to this chat that the user has not agreed to yet, or agreed to and that never went out. */
+const drafts = (desk: Desk, chat: string): Ask[] => all(desk).filter((a) => a.message_for?.chat === chat && !a.message_for.used && (a.state === "open" || a.state === "yes"));
+export const heldDrafts = (desk: Desk, chat: string): string[] => drafts(desk, chat).map((a) => a.text);
+/** Their session no longer has the chat: a yes sends nothing any more, and nobody is told. */
+export function dropDrafts(desk: Desk, chat: string, at = Date.now()): void {
+  desk.db.transaction(() => { for (const a of drafts(desk, chat)) save(desk, { ...a, state: "expired", decided: at, told: true, message_for: { ...a.message_for!, used: true } }); }).immediate();
+}
+
 /** The first answer counts. `always`: with a yes, the session need not ask for read-only work for a while. */
 export function decide(desk: Desk, id: string, state: Exclude<Ask["state"], "open">, via?: "lark" | "tab", said?: string, at = Date.now(), always = false, by?: By): boolean {
   return desk.db.transaction(() => {

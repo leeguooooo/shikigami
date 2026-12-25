@@ -51,7 +51,7 @@ shikigami lark unwatch oc_example                     # 事情办完了，由负
 
 ## 限制
 
-- 只支持这台电脑上的飞书私聊。群用 `shikigami lark party join <oc_chat> --to <地址> --takeover`。
+- 只支持这台电脑上的飞书私聊。群用 `shikigami lark party join <oc_chat> --to <地址> --takeover`；上下文太长想换个新会话接着跟，用 `party fresh`，见 [party.md](party.md#go-on-in-a-fresh-session)。
 - 私聊里至少要有一条消息。
 - 只拦式神自己的命令。会话直接调用 lark-cli 发消息，这里拦不住。
 - 背景超过约 1800 字节时，会存到 `$OCS_HOME/lark/handoff/`，只有你能读，新会话会被要求先读这个文件。
