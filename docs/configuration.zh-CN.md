@@ -49,7 +49,7 @@ shikigami runs
 
 | 配置项 | 作用 |
 | --- | --- |
-| `platform` | `lark`（默认）或 `dingtalk`。微信、Slack、Telegram 和邮件没有任务，只能做回复唤醒，不能填在这里。 |
+| `platform` | `lark`（默认）或 `dingtalk`。微信、Slack、Telegram、邮件和 X 没有任务，只能做回复唤醒，不能填在这里。 |
 | `dws` | 钉钉命令行工具的绝对路径，环境变量 `OCS_DWS_CLI` 优先。 |
 
 数据库会记住自己属于哪个平台。同一个 `SHIKIGAMI_HOME` 换了 `platform` 再启动会直接报错，因为一个平台的任务 ID 在另一个平台上没有意义。每个平台用一个单独的 `SHIKIGAMI_HOME`，和每个账号、每种模式分开放的做法一样。钉钉上的差异见[平台接入](platforms.zh-CN.md#钉钉)。

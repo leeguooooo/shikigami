@@ -8,6 +8,7 @@ import { sendMessages } from "../src/i18n-send.ts";
 import { larkMessages } from "../src/platforms/lark/i18n.ts";
 import { partyMessages } from "../src/platforms/lark/party/i18n.ts";
 import { guideLanguage } from "../src/platforms/lark/party/cli.ts";
+import { xTexts } from "../src/platforms/x/i18n.ts";
 import { reportMessages } from "../src/report.ts";
 import { copy, language } from "../src/platforms/lark/oncall-view.ts";
 import { follow } from "../src/platforms/lark/oncall-policy.ts";
@@ -21,7 +22,7 @@ const run = async (args: string[], env: Record<string, string>) => {
     const r = Bun.spawn([process.execPath, CLI, ...args], {
       // Nothing of this computer: no chat CLI, no agent and no state of the user is reached.
       env: { HOME: home, PATH: "/usr/bin:/bin", SHIKIGAMI_HOME: join(home, "s"), OCS_HOME: join(home, "o"), XDG_CACHE_HOME: join(home, "c"), SHIKIGAMI_NO_UPDATE_CHECK: "1",
-        OCS_LARK_CLI: "/usr/bin/false", OCS_DWS_CLI: "/usr/bin/false", OCS_WECHAT_CLI: "/usr/bin/false", OCS_MAIL_CLI: "/usr/bin/false", ...env },
+        OCS_LARK_CLI: "/usr/bin/false", OCS_DWS_CLI: "/usr/bin/false", OCS_WECHAT_CLI: "/usr/bin/false", OCS_MAIL_CLI: "/usr/bin/false", OCS_X_CLI: "/usr/bin/false", ...env },
       stdin: "ignore", stdout: "pipe", stderr: "pipe", cwd: home,
     });
     const [out, err] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text(), r.exited]);
@@ -61,7 +62,7 @@ function texts(table: object): [string, string][] {
   });
 }
 test("no Chinese in English or Spanish text, and Japanese that is Japanese", () => {
-  const tables = (l: (typeof LOCALES)[number]) => [larkMessages(l), partyMessages(l), reportMessages(l), sendMessages(l), copy[l], words[l]];
+  const tables = (l: (typeof LOCALES)[number]) => [larkMessages(l), partyMessages(l), reportMessages(l), sendMessages(l), xTexts[l], copy[l], words[l]];
   for (const l of ["en", "es"] as const) for (const t of tables(l)) for (const [k, text] of texts(t)) expect([l, k, HAN.test(text) || KANA.test(text) ? text : ""]).toEqual([l, k, ""]);
   const zh = tables("zh").map((t) => new Map(texts(t)));
   tables("ja").forEach((t, i) => { for (const [k, text] of texts(t)) if (HAN.test(text) && text.length > 12) expect([k, KANA.test(text), text === zh[i]!.get(k)]).toEqual([k, true, false]); });
@@ -72,7 +73,7 @@ async function each<T>(list: T[], check: (x: T) => Promise<void>): Promise<void>
   const left = [...list];
   await Promise.all(Array.from({ length: 8 }, async () => { for (let x = left.shift(); x !== undefined; x = left.shift()) await check(x); }));
 }
-const PLATFORMS = ["lark", "dingtalk", "wechat", "slack", "telegram", "mail"];
+const PLATFORMS = ["lark", "dingtalk", "wechat", "slack", "telegram", "mail", "x"];
 const commands: string[][] = [
   ["help"], ["skill", "--help"], ["skill"], ["skill", "status"], ["report"], ["report", "list"], ["report", "show", "x"], ["report", "auto"], ["sessions"], ["open"], ["open", "nope"], ["status"], ["nonsense"],
   ...PLATFORMS.flatMap((p) => [[p, "--help"], [p], [p, "nonsense"], [p, "list"], [p, "status"], [p, "--what"], [p, "watch", "nope"], [p, "unwatch", "nope"], [p, "send", "--", "--text", "x"], [p, "watch", "x", "--for", "soon"]]),

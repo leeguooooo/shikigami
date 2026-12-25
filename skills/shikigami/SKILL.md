@@ -57,6 +57,8 @@ tab in Rex.
 
 DingTalk, WeChat, Slack, Telegram and mail have `send`, `watch`, `status` and `stop` too: `shikigami dingtalk --help` and so on.
 
+X (x.com) is off until the user asks for it, since X may restrict accounts it takes for automated. Then run `shikigami x on --browser <their Chrome user>` and `shikigami x watch`; it wakes you for public replies and mentions. `x reply` only drafts. Run `x comments on` and add `--confirm` only when the user said they want that reply public. If it stopped by itself, tell them why and do not turn it on again unasked.
+
 ## When a message wakes you
 
 ```sh
