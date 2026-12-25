@@ -461,3 +461,15 @@ test("their answer is the asking session's: on-call and the group's session leav
   expect(d.rooms()).toHaveLength(1);
   d.db.close();
 });
+
+test("the command line passes the flags of delegate suggest on", async () => {
+  const home = tempDir("delegate-cli-"), env = { ...process.env, HOME: home, OCS_HOME: home, SHIKIGAMI_HOME: home, LANG: "en_US.UTF-8" };
+  for (const flags of [["--chat", G], ["--project", "Shop"], ["--all"]]) {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), "lark", "oncall", "delegate", "suggest", ...flags, KIT], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const said = await new Response(p.stderr).text() + await new Response(p.stdout).text();
+    await p.exited;
+    // It gets as far as the command itself, which has nobody to suggest to in an empty home.
+    expect(said).not.toMatch(/unknown (?:flag|option)|usage/i);
+    expect(said).toMatch(/not set up|Only for a session|session/i);
+  }
+});

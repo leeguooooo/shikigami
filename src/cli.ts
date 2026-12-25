@@ -74,7 +74,7 @@ async function main() {
     for (const k of spec.value) options[k] = { type: "string" };
     for (const k of spec.bool) options[k] = { type: "boolean" };
     // These read their own flags. The other on-call commands go on refusing any they do not know.
-    const free = cmd === "lark" && args[0] === "oncall" && ["ask", "act", "know"].includes(args[1] ?? "");
+    const free = cmd === "lark" && args[0] === "oncall" && ["ask", "act", "know", "delegate"].includes(args[1] ?? "");
     const parse = () => { try { return parseArgs({ args, options, allowPositionals: true }); } catch (error) { throw flagError(error, detectLang()); } };
     const { positionals, values } = free ? { positionals: args.filter((a, i) => i !== args.indexOf("--")), values: {} } : parse();
     if (
