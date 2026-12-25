@@ -1,6 +1,6 @@
 import { control, restsUntil } from "./routing.ts";
 import type { Plan, Target } from "./oncall-policy.ts";
-import type { WakeState } from "../../wake.ts";
+import { handedTo, type WakeState } from "../../wake.ts";
 import type { Locale } from "../../i18n.ts";
 
 type Entry = Pick<Target, "chat" | "name"> & {
@@ -50,7 +50,8 @@ export function routes(
     });
   }
   for (const w of wake.watches) {
-    if (w.expires <= now) continue;
+    // Handed to a session that is not running: on-call may answer.
+    if (w.expires <= now || (w.p2p === true && handedTo(wake, w.chat, now)?.sole?.gone !== undefined)) continue;
     const route = byChat.get(w.chat) ?? {
       chat: w.chat,
       name: "",

@@ -19,7 +19,7 @@ import { unmark } from "../mark.ts";
 // count: there it stops only when agents have been answering each other with no person in between. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
-import { canWait, each, readState, updateState } from "../../../wake.ts";
+import { canWait, each, readState, updateState, type Delivered } from "../../../wake.ts";
 import { CHAT_ID_RE, THREAD_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
@@ -388,7 +388,7 @@ export interface PartyPollDeps {
   full?: boolean;
   env: NodeJS.ProcessEnv;
   run: LarkRun;
-  deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
+  deliver: (owner: string, text: string, later?: boolean) => Promise<Delivered>;
   now: () => number;
   log: (line: string) => void;
   text: PartyNoteText;
@@ -768,7 +768,8 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const brief = deps.text.brief !== undefined && said.includes(rules), hinted = said.includes(hint) ? undefined : investigationHint(member.chat, deps.env);
   const tells = [rules, ...(hinted !== undefined ? [hint] : []), ...(trustLine(items.map((x) => x.message), member, deps.text, people).length > 0 ? ["person"] : [])];
   const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), ...(said.includes("person") && deps.text.personAgain !== undefined ? { person: deps.text.personAgain } : {}), duties: [dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps), hinted].filter(Boolean).join("\n") || undefined };
-  const code = await deps.deliver(member.owner, partyBatchNote(items, member, text, brief, people, kept));
+  // What people said to each other waited for minutes already: it need not interrupt a session at work either.
+  const code = await deps.deliver(member.owner, partyBatchNote(items, member, text, brief, people, kept), kept);
   const retry = code === null || code === 1;
   const gaveUp = updateState(deps.env, (state) => {
     state.inflight = state.inflight.filter((x) => !keys.includes(x));
@@ -839,6 +840,24 @@ export function leaveParty(chat: string, env: NodeJS.ProcessEnv): PartyMember | 
     const c=control(state);if(c){delete c.health[chat];delete c.jobs[chat]}
     return old;
   });
+}
+
+/** The chat's binding, questions to the user and open answers go to another session, inside the caller's change of the state.
+ * `from`: who had the binding, if that was somebody else. `back` undoes it in a later change. */
+export function handParty(state: LarkState, chat: string, to: string): { from?: string; back: (state: LarkState) => void } {
+  const p = party(state), member = p.members.find((m) => m.chat === chat), from = member !== undefined && member.owner !== to ? member.owner : undefined;
+  const trusted = member?.trusted, open = p.unanswered?.[chat]?.owner, asked = new Map(p.asks.filter((a) => a.chat === chat).map((a) => [a.id, a.owner]));
+  if (member !== undefined && from !== undefined) { member.owner = to; delete member.trusted; } // trust was given to the old session
+  const give = (s: PartyState, owner: (id: string) => string | undefined, answers: string | undefined) => {
+    for (const a of s.asks) { const next = owner(a.id); if (a.chat === chat && next !== undefined) a.owner = next; }
+    if (answers !== undefined && s.unanswered?.[chat] !== undefined) s.unanswered[chat]!.owner = answers;
+  };
+  give(p, () => to, to);
+  return { ...(from !== undefined ? { from } : {}), back: (later) => {
+    const s = party(later), m = s.members.find((x) => x.chat === chat);
+    if (from !== undefined && m?.owner === to) { m.owner = from; if (trusted !== undefined) m.trusted = trusted; }
+    give(s, (id) => asked.get(id), open);
+  } };
 }
 
 /** Another session takes the group over with everything but trust, which was given to the old one. False when it is no longer `from`'s. */

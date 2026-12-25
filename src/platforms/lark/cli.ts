@@ -6,13 +6,14 @@ import { hold, tellStop } from "./oncall-ask.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook (docs/lark.md).
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
 import { claudeMemory } from "../../claude-context.ts";
 import type { Locale } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
-import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
+import { holder, isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
 import {
   CHAT_ID_RE, LARK_CHAT, LARK_SENDER, MESSAGE_ID_RE, THREAD_ID_RE, larkCliPath, larkCliRunner,
   LARK_DEFAULT_INTERVAL_S, chatName, larkHookContext, larkHookSends, parseLarkJson, type LarkIdentity, type LarkMessage, type LarkRun,
@@ -25,19 +26,24 @@ import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } 
 import type { AutostartPlan } from "../../lan-autostart.ts";
 import type { PollerService } from "../../poller-service.ts";
 import {
-  liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, wakeCommands, type WakeCli,
+  liveAddresses, cleanEnvironment, codeStamp, legacyContent, parseAs, parseInterval, parseTtl, platformAutostartPlan, stamp, toolPath, wakeCommands, whoAmI, type WakeCli,
 } from "../../wake-cli.ts";
 // Agent party (./party/) hooks in at three points: the `party` subcommand, one pollParty per poller round, and status lines.
-import { partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, looping, wakesUs } from "./party/party.ts";
+import { handParty, partyTitle, leaveParty, transferParty, LOOP_LIMIT, party, pollParty, sendCount, looping, wakesUs } from "./party/party.ts";
 import { memberLine, partyCommand, partyNoteText } from "./party/cli.ts";
-import { control, covered, held, probe } from "./routing.ts";
+import { asks, TROUBLE } from "./party/pressing.ts";
+import { handed, lookAtHolders, moveHolder, passOn } from "./absent-holder.ts";
+import { answersDirect, control, covered, held, probe } from "./routing.ts";
+import { handoff, handoffMessages, refused, release, targetOf, USER_ID_RE } from "./handoff.ts";
 import { partyMessages } from "./party/i18n.ts";
 
 export { codeStamp, legacyContent };
 /** Two misses in a row hand a group to on call; a health record counts for 90 s (routing.ts). */
 const HEALTH_MS = 20_000;
+/** A direct chat this long, beside so many other chats, is worth a session of its own. */
+const LONG_TALK = 5, MANY_CHATS = 2;
 
-export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app", "need", "checked", "fix"], bool: ["direct", "takeover", "dry-run", "json", "wide", "once", "topic", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
+export const LARK_SPEC = { value: ["allow-peer","external", "to", "for", "as", "interval", "with", "reply-to", "limit", "days", "from-app", "need", "checked", "fix", "brief"], bool: ["spawn", "direct", "takeover", "dry-run", "json", "wide", "once", "topic", "as-is", "ask", "check", "long", "keep", "mention-only", "all", "bots"], minPos: 1, maxPos: null } as const;
 
 export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleanEnvironment(env, LARK_SENDER);
@@ -46,7 +52,7 @@ export function larkEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export interface Parsed { positional: string[]; flags: Map<string, string | true> }
 
 /** Lark's part of the shared wake commands: lark-cli, agent party rounds and status lines. */
-function larkWake(lang: Locale): WakeCli {
+export function larkWake(lang: Locale): WakeCli {
   const P = partyMessages(lang);
   return {
     platform: LARK_CHAT,
@@ -64,13 +70,26 @@ function larkWake(lang: Locale): WakeCli {
       // Party wins only on matching messages. Keep thread-only watches.
       return !m||!!msg.thread_message_position||!wakesUs(msg,m,me,new Set(p.mine),[ids.bot].flat()[0]);
     },
+    // The answer somebody waits for, a question or trouble goes out at once; the rest of a chat can wait until a busy session's turn is over.
+    patient: (m, w) => { const said = m.content ?? ""; return (w.sole !== undefined || (w.answered !== undefined && w.once !== true)) && !asks(said) && !TROUBLE.test(said); },
+    aside: (state, w, turns) => {
+      if (turns < LONG_TALK) return undefined;
+      const groups = party(state).members.filter((m) => m.owner === w.owner && m.chat !== w.chat);
+      const others = new Set([...groups.map((m) => m.chat), ...state.watches.filter((x) => x.owner === w.owner && x.chat !== w.chat && x.expires > Date.now()).map((x) => x.chat)]);
+      return others.size >= MANY_CHATS || groups.some((m) => m.all === true) ? larkMessages(lang).suggest(w.chat) : undefined;
+    },
     round: async (c) => {
       const me=[c.ids.user].flat()[0],snapshot=readState(c.env);
       // Not every round: `ocs who` looks at every session on the machine.
       const due=(m:{chat:string;owner:string})=>{const h=control(snapshot)?.health[m.chat];return !h||h.owner!==m.owner||Date.now()-h.at>=HEALTH_MS;};
-      if(me&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m))){
-        const projects=new Map<string,string>();
-        const live=await liveAddresses(c.env,projects);
+      const groupsDue=me!==undefined&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m)),holdersDue=handed(snapshot).some(w=>Date.now()-(w.sole.looked??0)>=HEALTH_MS);
+      const projects=new Map<string,string>();
+      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects):null;
+      if(holdersDue){
+        lookAtHolders(c.env,live,Date.now(),c.log);
+        await passOn(c.env,me,live,Date.now(),c.deliver,handoffMessages(lang),c.log);
+      }
+      if(groupsDue){
         updateState(c.env,s=>{
           for(const m of party(s).members)if(covered(s,m.chat,me)){
             const previous=control(s)?.health[m.chat]?.state;
@@ -91,19 +110,22 @@ function larkWake(lang: Locale): WakeCli {
         },
       });
       const state = readState(c.env);
-      await refreshTabs(c.env, party(state).members.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), report.unread, {
+      const groups = party(state).members, solo = handed(state).filter((w) => !groups.some((m) => m.chat === w.chat));
+      await refreshTabs(c.env, [...groups.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), ...solo.map((w) => ({ chat: w.chat, owner: w.owner, ...(w.sole.name !== undefined ? { title: w.sole.name } : {}) }))], report.unread, {
         roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
         title: (chat) => chatName(c.run, "user", chat, async () => me),
-        transfer: (chat, owner, to) => { const done = transferParty(chat, owner, to, c.env); if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
+        transfer: (chat, owner, to) => { const group = transferParty(chat, owner, to, c.env), done = moveHolder(c.env, chat, owner, to) || group; if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });
       return { errors: report.errors, active: report.members > 0, delivered: report.delivered + report.settling };
     },
     status: () => {
-      const state = readState(), p = party(state);
+      const state = readState(), p = party(state), H = handoffMessages(lang), me = control(state)?.owner;
+      const gone = handed(state).filter((w) => w.sole.gone !== undefined).map((w) => ({ chat: w.chat, name: w.sole.name ?? w.chat, owner: w.owner, since: w.sole.gone!, from: w.sole.from,
+        unseen: (w.sole.waiting ?? []).filter((x) => x.to === undefined).length, oncall: me !== undefined && w.sole.taken !== undefined && answersDirect(state, w.chat, me) !== undefined }));
       return {
         owners: p.members.map((m) => m.owner),
-        json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT },
-        lines: p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat), state)),
+        json: { members: p.members, sends: p.sends, limit: LOOP_LIMIT, handoffsGone: gone },
+        lines: [...p.members.map((m) => memberLine(m, sendCount(p, m), P, 0, looping(p, m.chat), state)), ...gone.map((g) => H.statusGone(g.name, g.chat, g.owner, g.unseen, g.oncall))],
         needsAutostart: p.members.some((m) => m.keep === true),
       };
     },
@@ -111,7 +133,7 @@ function larkWake(lang: Locale): WakeCli {
 }
 
 export function larkHelp(words: string[], lang: Locale): string {
-  return words[0] === "party" ? partyMessages(lang).partyHelp : larkMessages(lang).usage;
+  return words[0] === "handoff" ? handoffMessages(lang).usage : words[0] === "party" ? partyMessages(lang).partyHelp : larkMessages(lang).usage;
 }
 
 export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessEnv = process.env): Promise<void> {
@@ -132,7 +154,7 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   }, (explicit) => W.resolveOwner(explicit, L, env));
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   const allowed: Record<string, string[]> = {
-    cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"],
+    cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"], handoff: ["to", "spawn", "brief"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], style: ["days", "limit", "direct"],
     party: ["allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "need", "topic", "ask", "check", "long", "keep", "mention-only", "all", "bots", "from-app"],
   };
@@ -148,6 +170,19 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
     console.log(JSON.stringify({status:"shared-state",watches:state.watches.length,groups:party(state).members.length}));
     return;
   }
+  const H = handoffMessages(lang);
+  /** Stops a command of a session that may not write in this chat. */
+  const stopped = (chat: string | undefined, me: () => string[], replyTo?: string): boolean => {
+    const state = readState(env);
+    if (chat === undefined || (holder(state, chat) === undefined && replyTo === undefined)) return false;
+    const why = refused(state, chat, me(), H, replyTo);
+    if (why === undefined) return false;
+    console.error(why);
+    process.exitCode = 4;
+    return true;
+  };
+  if (sub === "party" && ((rest[0] === "send" && !parsed.flags.has("check")) || rest[0] === "react") && stopped(rest[1], () => whoAmI(env), flag("reply-to"))) return;
+  if (sub === "party" && rest[0] === "join" && stopped(rest[1], () => { const to = flag("to"); return to === undefined ? whoAmI(env) : [to.toLowerCase()]; })) return;
   if (sub === "party") return partyCommand(rest, parsed, lang, env, {
     hold: async (m) => {
       if (!receiverRunning()) throw new Error(partyMessages(lang).partyHoldOff);
@@ -180,9 +215,17 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
       if (rest.length !== 1) throw new Error(L.usage);
       return W.autostart(rest[0], L, env);
     case "stop": return W.stop(L, env);
-    case "unwatch":
-      if (rest.length !== 1) throw new Error(L.usage);
-      return W.unwatch(rest[0], L, env);
+    case "unwatch": {
+      const id = rest[0];
+      if (rest.length !== 1 || id === undefined) throw new Error(L.usage);
+      const state = readState(env), chat = CHAT_ID_RE.test(id) ? id : state.watches.find((w) => w.id === id)?.chat;
+      const whole = chat === undefined ? undefined : holder(state, chat), me = whole === undefined ? [] : whoAmI(env);
+      // Outside a session it is the user, who may end anything.
+      if (me.length > 0 && stopped(chat, () => me)) return;
+      if (CHAT_ID_RE.test(id)) { const n = release(env, id); console.log(n > 0 ? H.released(id, n) : L.notWatched(id)); return; }
+      if (whole?.id === id) { console.log(H.keep(whole.chat)); return; }
+      return W.unwatch(id, L, env);
+    }
     case "start": case "serve": {
       if (rest.length !== 0) throw new Error(L.usage);
       const interval = parseInterval(flag("interval"), L, LARK_DEFAULT_INTERVAL_S);
@@ -204,6 +247,20 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
     console.log(JSON.stringify(await styleCommand(rest, parsed.flags, lang, env, run, (await selfIds(run)).user, known), null, 1));
     return;
   }
+  if (sub === "handoff") {
+    const what = rest[0], to = flag("to"), from = flag("brief");
+    if (rest.length !== 1 || what === undefined || !(CHAT_ID_RE.test(what) || USER_ID_RE.test(what)) || (to === undefined) !== parsed.flags.has("spawn")) throw new Error(H.usage);
+    if (to !== undefined) W.resolveOwner(to, L, env); // a well-formed address
+    let brief: string | undefined;
+    try { brief = from === undefined ? undefined : readFileSync(from === "-" ? 0 : from, "utf8"); } catch { throw new Error(H.noBrief(from!)); }
+    const outside = larkEnvironment(env);
+    await handoff(what, to, brief, {
+      env, run, T: H, handParty, self: (await selfIds(run)).user, me: whoAmI(env), live: () => liveAddresses(env),
+      deliver: (owner, text, later) => W.runDm(owner, text, outside, later), spawn: async (title, task) => openSession(title, task, env), say: (line) => console.log(line),
+    });
+    await W.reportPoller(L, env);
+    return;
+  }
   const owner = W.resolveOwner(flag("to"), L, env);
   const ttl = parseTtl(flag("for"), L);
   const overlap=(chat:string)=>{
@@ -220,6 +277,7 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
     if (!result.ok) throw new Error(L.lookupFailed(id, result.error.message || result.error.type));
     const message = ((result.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
     if (message === undefined || typeof message.chat_id !== "string" || !CHAT_ID_RE.test(message.chat_id)) throw new Error(L.lookupFailed(id, "not found"));
+    if (stopped(message.chat_id, () => [owner.toLowerCase(), ...(flag("to") === undefined ? whoAmI(env) : [])])) return;
     overlap(message.chat_id);
     await W.watch({ id, chat: message.chat_id, as, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once"),
       thread: typeof message.thread_id === "string" && THREAD_ID_RE.test(message.thread_id) ? message.thread_id : null,
@@ -233,6 +291,10 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   const args = rest.includes("--as") ? [...rest] : ["--as", "user", ...rest];
   const asIndex = args.indexOf("--as");
   const as = parseAs(args[asIndex + 1], L);
+  if (!args.includes("--dry-run")) {
+    const at = await targetOf(readState(env), args, run);
+    if (stopped(at.chat, () => { const me = whoAmI(env); return me.length > 0 ? me : [owner.toLowerCase()]; }, at.replyTo)) return;
+  }
   const command = sub === "send" ? "+messages-send" : "+messages-reply";
   const result = await run(["im", command, ...args, "--format", "json"]);
   process.stdout.write(result.stdout);
@@ -252,6 +314,16 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   overlap(chat);
   await W.watch({ id, chat, as: sentAs, owner, ttlMs: ttl, chatWide: parsed.flags.has("wide"), once: parsed.flags.has("once") }, L, env);
   await nameAfterChat(run, chat, flag("to"), env, sentAs);
+}
+
+/** A new session beside this one: in Rex a tab of the same Rex session. Its rounds are not reported, it reports what matters itself. */
+function openSession(title: string, task: string, env: NodeJS.ProcessEnv): { address: string } | { error: string } {
+  const r = spawnSync("ocs", ["spawn", process.cwd(), "--no-report", "--json", "--title", title, "--", task], { env: toolPath(env), encoding: "utf8", timeout: 60_000 });
+  try {
+    const out = JSON.parse((r.stdout ?? "").trim().split("\n").at(-1) ?? "") as { address?: unknown; started?: unknown };
+    if (typeof out.address === "string" && out.started !== false) return { address: out.address };
+  } catch { /* said below */ }
+  return { error: ((r.stderr ?? "").trim() || String(r.error?.message ?? "")).split("\n")[0]!.slice(0, 200) };
 }
 
 /** In Rex, the calling session takes the name of the chat it now follows. With --to another session follows it, so nothing changes here. */

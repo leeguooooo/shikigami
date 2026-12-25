@@ -49,7 +49,8 @@ import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
 import { binding, control, held, publish } from "./routing.ts";
-import { canWait, updateState, readState } from "../../wake.ts";
+import { handed, UNREAD_MS } from "./absent-holder.ts";
+import { canWait, handedTo, updateState, readState } from "../../wake.ts";
 import { larkTime, type LarkMessage } from "./chat.ts";
 
 type State = {
@@ -1189,6 +1190,26 @@ export class Desk {
         this.save(p, r, "superseded");
       }
   }
+  /** Direct chats whose session is gone (absent-holder.ts): go on after the last message sent from this account, so that what
+   * the session itself wrote does not count as the user speaking and nothing it may have missed is left out. */
+  private async standIn(p: Plan, targets: Map<string, Target>) {
+    for (const w of handed(this.wake())) {
+      const s = w.sole, old = this.get<State>("room:" + w.chat);
+      if (s.gone === undefined || s.taken !== undefined) continue;
+      const from = Math.max(p.targets[w.chat]?.since ?? p.allSince, Math.min((s.seen ?? s.at) - UNREAD_MS, ...(s.waiting ?? []).map((x) => x.at)));
+      const target: Target = { chat: w.chat, scope: "person", name: s.name ?? w.chat, ...(s.peer !== undefined ? { peer: s.peer } : {}), since: from - 10 * 60_000 };
+      if (old?.status === "sending" || !this.available(p, target)) continue;
+      const { messages } = await this.api.read(target), missed = new Set((s.waiting ?? []).filter((x) => x.at >= from).map((x) => x.id));
+      // Lark gives the time to the minute.
+      const last = messages.find((m) => m.sender?.id === p.owner || (!missed.has(m.message_id!) && (larkTime(m.create_time) ?? 0) < Math.floor(from / 60_000) * 60_000));
+      if (this.plan().epoch !== p.epoch || !this.available(p, target)) continue;
+      if (old?.run) stopRun(old.run);
+      this.set("room:" + w.chat, { target, since: target.since, ...(last ? { cursor: last.message_id } : {}), own: [], turns: 0, status: "discovered", at: now() });
+      this.event(w.chat, "fallback", w.owner);
+      updateState(process.env, (state) => { const x = handedTo(state, w.chat); if (x?.sole === undefined || x.sole.gone !== s.gone) return; x.sole.taken = now(); for (const m of x.sole.waiting ?? []) if (missed.has(m.id)) m.to ??= "oncall"; });
+      targets.set(w.chat, target);
+    }
+  }
   async tick() {
     const p = this.plan();
     if (!p || !this.signedIn())
@@ -1211,6 +1232,7 @@ export class Desk {
     const targets = new Map(Object.values(p.targets).map((t) => [t.chat, t]));
     if (this.activeService && p.allSince && !this.trial()) await this.assignments(p, targets);
     let failure = "";
+    if (this.app === "lark" && !this.trial()) await this.standIn(p, targets).catch((error) => { failure = report(error); });
     const search = this.get<number>("search") || p.allSince;
     if (p.allSince && now() - search > 8000) {
       const end = Math.min(now(), search + 300000);

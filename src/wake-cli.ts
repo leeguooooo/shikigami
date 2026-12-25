@@ -9,7 +9,7 @@ import { spawnDetached } from "./detach.ts";
 import { selfCommand } from "./idle.ts";
 import {
   DEFAULT_INTERVAL_S, DEFAULT_TTL_MS, dmWake, matchText, noteWake, platformDir, pollOnce, pollerLogPath as wakePollerLogPath, pollerPath as wakePollerPath,
-  readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type About, type NoteText, type Watch,
+  readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type About, type Delivered, type NoteText, type Watch,
 } from "./wake.ts";
 import { acquireLock } from "./store.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
@@ -93,7 +93,7 @@ export interface RoundContext {
   run: CliRun;
   ids: Partial<Record<Identity, string | string[]>>;
   log: (line: string) => void;
-  deliver: (owner: string, text: string) => Promise<number | null | "timeout">;
+  deliver: (owner: string, text: string, later?: boolean) => Promise<Delivered>;
   /** Tell these owners, at most once an hour across the platform, that the CLI login needs fixing. */
   authFailed: (owners: Iterable<string>, error: ChatError) => Promise<void>;
 }
@@ -102,6 +102,8 @@ export interface RoundContext {
 export interface WakeCli {
   platform: ChatPlatform;
   allowWatch?: import("./wake.ts").PollDeps["allowWatch"];
+  patient?: import("./wake.ts").PollDeps["patient"];
+  aside?: import("./wake.ts").PollDeps["aside"];
   /** Text in the user's language. */
   L: WakeText;
   /** The platform's CLI, or null when it is not installed. */
@@ -202,10 +204,10 @@ export function pace(standard: number, sinceDelivery: number): number {
 
 const FULL_MS = 20_000;
 /** One delivery at a time per receiver, so its messages keep their order; receivers do not wait for each other. */
-export function inOrder<T>(deliver: (owner: string, text: string) => Promise<T>): (owner: string, text: string) => Promise<T> {
+export function inOrder<T>(deliver: (owner: string, text: string, later?: boolean) => Promise<T>): (owner: string, text: string, later?: boolean) => Promise<T> {
   const last = new Map<string, Promise<unknown>>();
-  return (owner, text) => {
-    const next = (last.get(owner) ?? Promise.resolve()).then(() => deliver(owner, text));
+  return (owner, text, later) => {
+    const next = (last.get(owner) ?? Promise.resolve()).then(() => deliver(owner, text, later));
     const settled = next.catch(() => {});
     last.set(owner, settled);
     void settled.then(() => { if (last.get(owner) === settled) last.delete(owner); });
@@ -236,6 +238,22 @@ export function legacyContent(content: string): string {
 
 export function stamp(line: string): void {
   process.stdout.write(new Date().toISOString() + " " + line + "\n");
+}
+
+/** Every address of the session that runs this command, lower case and its stable short id first; empty outside a session. */
+export function whoAmI(env: NodeJS.ProcessEnv): string[] {
+  const who = spawnSync("ocs", ["whoami", "--json"], { env: toolPath(env), encoding: "utf8", timeout: 10000 });
+  try {
+    const me = JSON.parse(who.stdout) as { id?: unknown; name?: unknown; addresses?: unknown };
+    if (who.status !== 0 || typeof me.id !== "string") return [];
+    return [...new Set([me.id, me.name, ...(Array.isArray(me.addresses) ? me.addresses : [])].filter((x): x is string => typeof x === "string" && x !== "").map((x) => x.toLowerCase()))];
+  } catch { return []; }
+}
+
+let waits: boolean | undefined;
+/** Can this ocs hold a message back until a busy session's turn ends (0.9.53)? Asked once per process: an older one would refuse the flag. */
+function canHoldBack(env: NodeJS.ProcessEnv): boolean {
+  return waits ??= (spawnSync("ocs", ["dm", "--help"], { env, encoding: "utf8", timeout: 10_000 }).stdout ?? "").includes("--as-result");
 }
 
 /** The ocs-facing wake commands of one platform. */
@@ -271,7 +289,7 @@ function listWatches(json: boolean, L: WakeText, env: NodeJS.ProcessEnv): void {
 
 function watchLine(w: Watch): string {
   return [w.id, w.as, w.chat, w.thread ?? "-", "→ " + w.owner, "until " + new Date(w.expires).toLocaleString(),
-    w.match !== undefined ? "[" + matchText(w.match) + "]" : w.chatWide ? "wide" : w.p2p === true ? "p2p" : "", w.replies.length > 0 ? w.replies.length + " repl." : ""].filter((s) => s !== "").join("  ");
+    w.match !== undefined ? "[" + matchText(w.match) + "]" : w.sole !== undefined ? "whole chat" : w.chatWide ? "wide" : w.p2p === true ? "p2p" : "", w.replies.length > 0 ? w.replies.length + " repl." : ""].filter((s) => s !== "").join("  ");
 }
 
 
@@ -491,12 +509,13 @@ async function ensurePollerLocked(interval: number, env: NodeJS.ProcessEnv, serv
 }
 
 
-/** `ocs dm --json`; a wake parked for lack of a live session is recorded for `shikigami lark status` (exit 0 alone does not say it). */
-function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<number | null | "timeout"> {
-  const command = "ocs", args: string[] = [];
+/** `later`: not urgent, so a session at work gets it when its turn ends (ocs waits two minutes at most and joins what waits).
+ * `ocs dm --json`; a wake parked for lack of a live session is recorded for `shikigami lark status` (exit 0 alone does not say it). */
+function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = false): Promise<Delivered> {
+  const command = "ocs", args: string[] = [], level = later && canHoldBack(env) ? ["--as-result"] : [];
   return new Promise((resolve) => {
     let done = false;
-    const child = spawn(command!, [...args, "dm", "--json", "--as", P.id, "--", owner, text], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command!, [...args, "dm", "--json", "--as", P.id, ...level, "--", owner, text], { env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (c: Buffer) => { out += c.toString("utf8"); });
     child.stderr.on("data", (c: Buffer) => { out += c.toString("utf8"); });
@@ -510,7 +529,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
       const wake = dmWake(out);
       try { noteWake(env, owner, wake, Date.now(), P); } catch { /* status only */ }
       if (wake === "parked") stamp("dm " + owner + ": no live session; the message is parked, not seen (shikigami " + P.id + " status)");
-      resolve(code);
+      resolve(code === 0 && wake === "deferred" ? "deferred" : code);
     });
   });
 }
@@ -541,7 +560,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
     stamp("poller started (pid " + process.pid + ", every " + interval + "s)");
     settleInflight(env, stamp, P);
     let ids = await cli.selfIds(run);
-    const deliver = inOrder((owner, text) => runDm(owner, text, clean));
+    const deliver = inOrder((owner, text, later) => runDm(owner, text, clean, later));
     const authFailed = async (owners: Iterable<string>, error: ChatError) => {
       const notify = updateState(env, P, (state) => {
         if (state.authNotified !== 0 && Date.now() - state.authNotified < 3_600_000) return false;
@@ -565,8 +584,8 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         if (began - idsAt > 20 * 60_000) { ids = await cli.selfIds(run); idsAt = began; }
         try {
           const report = await pollOnce({
-            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
-            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
+            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside,
+            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole },
             deliver,
             context: (owner) => claudeMemory(owner, env),
             authFailed: async (owners, error) => {
@@ -611,7 +630,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
   /** Register a message the agent sent (or wants to watch) and make sure the poller runs. */
   async function watch(input: { id: string; chat: string; as: Identity; owner: string; ttlMs: number; chatWide: boolean; once: boolean; thread?: string | null; position?: number | null; match?: Record<string, string>; about?: About }, L: WakeText, env: NodeJS.ProcessEnv): Promise<Watch> {
     const w = registerWatch(input, env, Date.now(), P);
-    console.error(L.watching(w.id, input.owner, new Date(w.expires).toLocaleString()));
+    console.error(L.watching(w.id, w.owner, new Date(w.expires).toLocaleString()));
     await reportPoller(L, env);
     return w;
   }
