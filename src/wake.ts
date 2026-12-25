@@ -18,7 +18,7 @@ import { chatPlatform } from "./platforms/index.ts";
 import { localTime } from "./local-time.ts";
 export { localTime };
 import { noteTold, remembered, type Context, type Told } from "./told.ts";
-import type { ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } from "./platforms/types.ts";
+import type { Activity, ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } from "./platforms/types.ts";
 
 export const DEFAULT_TTL_MS = 24 * 3_600_000;
 export const DEFAULT_INTERVAL_S = 20;
@@ -26,8 +26,10 @@ export const DEFAULT_INTERVAL_S = 20;
 const AT_ONCE = 6;
 /** A chat where nothing happened for an hour is read about every 20 seconds. A little less, so that a round that starts early still counts. */
 const QUIET_AFTER_MS = 3_600_000, QUIET_POLL_MS = 18_000;
+/** Nothing has happened there for an hour. */
+export const isQuiet = (now: number, heard: number): boolean => now - heard >= QUIET_AFTER_MS;
 /** Nothing has happened there for long (`heard`), and it was `read` a moment ago: this round can leave it out. */
-export const canWait = (now: number, heard: number, read: number): boolean => now - heard >= QUIET_AFTER_MS && now - read >= 0 && now - read < QUIET_POLL_MS;
+export const canWait = (now: number, heard: number, read: number): boolean => isQuiet(now, heard) && now - read >= 0 && now - read < QUIET_POLL_MS;
 const MAX_ATTEMPTS = 5;
 const HANDLED_KEEP = 2000;
 const REPLIES_KEEP = 200;
@@ -294,6 +296,8 @@ export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: N
 export interface PollDeps {
   /** false: leave out what can wait for a later round (threads newly opened under a watched message). */
   full?: boolean;
+  /** Which quiet chats can be left out because nothing came there. */
+  activity?: Activity;
   allowWatch?: (state:WakeState,watch:Watch,message:Message,ids:PollDeps["selfIds"])=>boolean;
   env: NodeJS.ProcessEnv;
   /** Runs the platform's CLI; the platform's ChatSource is built on it unless `source` is given. */
@@ -484,8 +488,16 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   const groups = new Map<string, Watch[]>();
   for (const w of snapshot.watches) groups.set(w.as + ":" + w.chat, [...(groups.get(w.as + ":" + w.chat) ?? []), w]);
   // Asked long ago and still no answer: neither the chat nor its threads need a look in every round.
-  const rests = new Set([...groups].filter(([key, watches]) =>
-    canWait(now(), Math.max(snapshot.heard?.[key] ?? 0, ...watches.map((w) => Math.max(w.created, w.answered ?? 0))), snapshot.polled[key] ?? 0)).map(([key]) => key));
+  const heard = (key: string, watches: Watch[]) => Math.max(snapshot.heard?.[key] ?? 0, ...watches.map((w) => Math.max(w.created, w.answered ?? 0)));
+  // The list of chats may say that nothing came. It says nothing about threads: a chat with one is read as before.
+  const listed = (watches: Watch[]) => watches.every((w) => w.as === "user" && w.thread === null);
+  const readAt = (key: string, watches: Watch[]) => { const read = snapshot.polled[key] ?? 0; return listed(watches) ? deps.activity?.quietAt(watches[0]!.chat, read) ?? read : read; };
+  const waiting = () => new Set([...groups].filter(([key, watches]) => canWait(now(), heard(key, watches), readAt(key, watches))).map(([key]) => key));
+  let rests = waiting();
+  if (deps.activity && [...groups].some(([key, watches]) => !rests.has(key) && listed(watches) && isQuiet(now(), heard(key, watches)))) {
+    await deps.activity.look(deps.run, now());
+    rests = waiting();
+  }
   const hear = (state: WakeState, key: string) => { state.heard = { ...state.heard, [key]: now() }; };
   await each(groups, async ([key, watches]) => {
     if (rests.has(key)) return;

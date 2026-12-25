@@ -16,7 +16,7 @@ import { autostartPlan, autostartState, disableAutostart, enableAutostart, type 
 import { pollerService, type PollerService } from "./poller-service.ts";
 import { claudeContext, claudeMemory } from "./claude-context.ts";
 import { styleAgain } from "./reply-style.ts";
-import type { ChatError, ChatPlatform, CliRun, Identity, Message } from "./platforms/types.ts";
+import type { Activity, ChatError, ChatPlatform, CliRun, Identity, Message } from "./platforms/types.ts";
 
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}$/;
 const DURATION_RE = /^(\d{1,4})(m|h|d)$/;
@@ -115,6 +115,8 @@ export interface WakeCli {
   steady?: boolean;
   /** Our own sender ids: messages from them are never routed to a watch. */
   selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
+  /** Knows which quiet chats have nothing new; undefined when reading them one by one costs less. */
+  activity?(env: NodeJS.ProcessEnv): Activity | undefined;
   /** Extra work in every poller round; `active` keeps an otherwise idle poller alive. */
   round?(c: RoundContext): Promise<{ errors: string[]; active: boolean; delivered?: number }>;
   /**
@@ -584,7 +586,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
         if (began - idsAt > 20 * 60_000) { ids = await cli.selfIds(run); idsAt = began; }
         try {
           const report = await pollOnce({
-            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside,
+            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env),
             text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole },
             deliver,
             context: (owner) => claudeMemory(owner, env),

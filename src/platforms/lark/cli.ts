@@ -11,6 +11,7 @@ import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
 // agent party, the PostToolUse reminder hook (docs/lark.md).
 import { spawnSync } from "node:child_process";
+import { ChatActivity, FEW } from "./activity.ts";
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
@@ -61,7 +62,10 @@ export interface Parsed { positional: string[]; flags: Map<string, string | true
 export function larkWake(lang: Locale): WakeCli {
   const P = partyMessages(lang);
   let measured = 0;
+  const seen = new ChatActivity();
+  const activity = (env: NodeJS.ProcessEnv) => { const s = readState(env); return new Set([...party(s).members, ...s.watches].map((x) => x.chat)).size >= FEW ? seen : undefined; };
   return {
+    activity,
     platform: LARK_CHAT,
     L: larkMessages(lang),
     binary: larkCliPath,
@@ -106,7 +110,7 @@ export function larkWake(lang: Locale): WakeCli {
         });
       }
       const report = await pollParty({
-        env: c.env, run: c.run, full: c.full, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
+        env: c.env, run: c.run, full: c.full, activity: activity(c.env), now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
         text: partyNoteText(lang), settleMs: 8_000, digestMs: 3 * 60_000,
         ended: (_chat, title) => tellStop(new Desk(), title, "idle"),
         context: (owner) => claudeMemory(owner, c.env),
