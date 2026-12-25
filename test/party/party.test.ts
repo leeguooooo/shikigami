@@ -590,7 +590,7 @@ test("a duplicate owner cannot overwrite an existing routing policy",()=>{
 });
 test("Party priority, uncertain probe, confirmed outage, recovery, handback and duplicate suppression",async()=>{
  const inbox=[say("om_live001",1,KARL,"first")];
- const {env,deps,woken}=machine(LEO,inbox);
+ const {env,deps,woken,tick}=machine(LEO,inbox);
  const m=joinParty({chat:CHAT,owner:"local",cursor:0,tenant:T1,all:true},env,deps.now()).member;
  const plan={owner:LEO,epoch:"g",allSince:1,targets:{},excluded:[]};
  publish(env,plan,undefined,deps.now());
@@ -619,9 +619,22 @@ test("Party priority, uncertain probe, confirmed outage, recovery, handback and 
  await pollParty(deps);
  expect(control(readState(env))!.held).toContain(CHAT);
  expect(woken).toHaveLength(2);
+ // They only wrote something: after five quiet minutes the session goes on, with what came meanwhile.
+ tick(4*60_000);await pollParty(deps);expect(woken).toHaveLength(2);
+ tick(61_000);publish(env,plan,undefined,deps.now());check(true);await pollParty(deps);
+ expect(woken).toHaveLength(3);
+ expect(woken[2]!.text).toContain("new question");
+ // Taken back: it stops nothing.
+ inbox.push(say("om_human002",7,LEO,"wrong chat"),say("om_after002",8,KARL,"one more"));
+ await pollParty(deps);expect(woken).toHaveLength(3);
+ inbox.find(m=>m.message_id==="om_human002")!.deleted=true;
+ check(true);await pollParty(deps);await pollParty(deps);
+ expect(woken).toHaveLength(4);
+ expect(woken[3]!.text).toContain("one more");
  publish(env,{...plan,epoch:"g2",excluded:[CHAT]},undefined,deps.now());
- inbox.push(say("om_blocked",7,KARL,"blocked"));await pollParty(deps);
- expect(woken).toHaveLength(2);
+ inbox.push(say("om_blocked",9,KARL,"blocked"));await pollParty(deps);
+ tick(10*60_000);await pollParty(deps);
+ expect(woken).toHaveLength(4);
 });
 import {reserveReply,settleReply} from "../../src/platforms/lark/routing.ts";
 test("only a definite rejection unlocks a reply for another attempt",()=>{

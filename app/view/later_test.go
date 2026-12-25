@@ -10,8 +10,8 @@ import (
 // A request that was put off stays on the page and no longer counts.
 func TestAskLater(t *testing.T) {
 	now := time.Now()
-	asks := []desk.Ask{{ID: "a"}, {ID: "b", Later: now.Add(time.Hour)}}
-	if got := due(asks); len(got) != 1 || got[0].ID != "a" || len(asks) != 2 || asks[1].ID != "b" {
+	asks := []desk.Ask{{ID: "a"}, {ID: "b", Later: now.Add(time.Hour)}, {ID: "c", Left: true}}
+	if got := due(asks); len(got) != 1 || got[0].ID != "a" || len(asks) != 3 || asks[1].ID != "b" {
 		t.Fatal(got, asks)
 	}
 }

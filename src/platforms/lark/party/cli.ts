@@ -1,4 +1,4 @@
-import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
+import { control, digest, heldBy, reserveReply, restsUntil, settleReply } from "../routing.ts";
 // `shikigami lark party …` (docs/party.md): the agent party commands.
 //
 // Agent party is an add-on to ocs, kept in src/platforms/lark/party/. It builds on the core library (src/wake.ts and ../chat.ts for
@@ -7,7 +7,7 @@ import {held,control,digest,reserveReply,settleReply} from "../routing.ts";
 import { mark } from "../mark.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { caution } from "../know.ts";
-import { requestHits } from "../request.ts";
+import { haltHits, requestHits } from "../request.ts";
 import { checkProfile, outOfScale, recentTexts, sameWords, slopHits } from "./check.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { LOCALES, type Locale } from "../../../i18n.ts";
@@ -15,7 +15,7 @@ import { reportMessages } from "../../../report.ts";
 import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
 import { pollerLogPath, readState, updateState } from "../../../wake.ts";
-import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun } from "../chat.ts";
+import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
   looping, firstStop, ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
@@ -72,15 +72,21 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     return;
   }
   const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "topic", "ask", "check", "long", "need"], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
+    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "topic", "ask", "check", "long", "need", "checked", "fix"], status: [], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
   };
   if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
   for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
+  if (action === "status") {
+    if (rest.length !== 2) throw new Error(L.usage);
+    const state = readState(env), p = party(state), m = p.members.find((x) => x.chat === rest[1]);
+    if (m === undefined) throw new Error(L.partyNotMember(String(rest[1])));
+    return console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length, looping(p, m.chat), state));
+  }
   if (action === "list") {
     const p = party(readState(env));
     if (parsed.flags.has("json")) { console.log(JSON.stringify({ members: p.members, sends: p.sends, limit: LOOP_LIMIT })); return; }
     if (p.members.length === 0) { console.log(L.partyNone); return; }
-    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length, looping(p, m.chat)));
+    for (const m of p.members) console.log(memberLine(m, sendCount(p, m), L, p.promises.filter((x) => x.chat === m.chat).length, looping(p, m.chat), readState(env)));
     return;
   }
   const keep = parsed.flags.has("keep");
@@ -271,7 +277,8 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     const state = readState(env);
     const member = party(state).members.find((m) => m.chat === chat);
     if (member === undefined) throw new Error(L.partyNotMember(chat));
-    if (held(state, chat, me)) throw Error("This conversation has been handed off");
+    const quiet = away(state, chat, me, L);
+    if (quiet !== undefined) throw Error(quiet);
     const found = parseLarkJson(await run(["im", "+messages-mget", "--as", "user", "--message-ids", id, "--format", "json"]));
     if (!found.ok) throw new Error(L.lookupFailed(id, found.error.message || found.error.type));
     const message = ((found.data.messages as LarkMessage[] | undefined) ?? []).find((m) => m.message_id === id);
@@ -293,6 +300,16 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
   const replyTo = flag("reply-to");
   if (replyTo !== undefined && !MESSAGE_ID_RE.test(replyTo)) throw new Error(L.badMessageId(replyTo));
   if (parsed.flags.has("topic") && replyTo === undefined) throw new Error(L.usage);
+  // A correction of what this session said there goes out at any time, once per message.
+  const fix = flag("fix");
+  if (fix !== undefined) {
+    const s = readState(env);
+    if (replyTo !== undefined || !party(s).sent.includes(fix)) throw new Error(L.partyFixWhat);
+    if (s.handled.includes("fixed:" + fix)) throw new Error(L.partyFixOnce);
+  }
+  // Before the checks: a text nobody may send now need not be written anew first.
+  const quiet = away(readState(env), chat, me, L, fix !== undefined);
+  if (quiet !== undefined && !parsed.flags.has("check")) throw new Error(quiet);
   const words = rest.slice(2);
   const body = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\n+$/, "") : words.join(" ");
   if (body.trim() === "") throw new Error(L.usage);
@@ -330,8 +347,10 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
   const refusals = sendRefusals(body, { ask: parsed.flags.has("ask"), approved: approvedReply || trusted || toTrusted, slop, names: selfNames(me, users, await contactLookup) }, L);
   if (sameWords(body, (await recentLookup).own.map((m) => m.content!))) refusals.push(L.partySameWords(body.trim()));
   // Asking others for something: say first why, and to somebody the user answers to only after the user has seen it.
-  const requests = requestHits(body), need = flag("need")?.trim() ?? "";
+  const requests = requestHits(body), checked = flag("checked")?.trim() ?? "", need = flag("need")?.trim() || checked;
   if (requests.length > 0 && need.length < 8 && !approvedReply) refusals.push(L.partyRequest(requests.map((x) => "· " + x).join("\n")));
+  const halts = haltHits(body);
+  if (halts.length > 0 && checked.length < 8 && !approvedReply) refusals.push(L.partyHalt(halts.map((x) => "· " + x).join("\n")));
   const care = caution(env, chat);
   // Addressed to one of them: named, answered, or the only other person in the chat.
   const others = users.filter((u) => u.id !== me);
@@ -353,8 +372,9 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     const held = await core.hold({ chat, title: party(readState(env)).members.find((m) => m.chat === chat)?.title ?? chat, text: body });
     if (!held.go) { console.error(L.partyHeld(held.id, upward ? "up" : shown ? "tag" : "chat")); process.exitCode = 4; return; }
   }
-  const snap=readState(env),ctrl=control(snap);
-  if(held(snap,chat,me)||replyTo&&ctrl?.jobs[chat]?.ids.includes(replyTo))throw Error("This conversation has been handed off");
+  const snap = readState(env), late = away(snap, chat, me, L, fix !== undefined);
+  if (late !== undefined) throw new Error(late); // the user wrote or paused meanwhile
+  if (replyTo && control(snap)?.jobs[chat]?.ids.includes(replyTo)) throw new Error(L.partyStoodIn);
   let by = "";
   if (replyTo !== undefined) { try { by = core.resolveOwner(undefined); } catch { /* not in a session: one reply per message */ } }
   if(replyTo&&!reserveReply(env,chat,me,replyTo,by))throw Error(L.partyClaimed(replyTo));
@@ -369,10 +389,11 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     converted.plain = mark(converted.plain, approvedReply);
   }
   // Asked in a topic, answered in that topic. --topic opens one under a message of the group.
+  const under = replyTo ?? fix;
   const inTopic = replyTo !== undefined && (parsed.flags.has("topic") || (await topicOf(run, chat, replyTo)));
   const content = JSON.stringify({ text: converted.text });
-  const args = replyTo !== undefined
-    ? ["im", "+messages-reply", "--as", "user", "--message-id", replyTo, ...(inTopic ? ["--reply-in-thread"] : []), "--msg-type", "text", "--content", content, "--format", "json"]
+  const args = under !== undefined
+    ? ["im", "+messages-reply", "--as", "user", "--message-id", under, ...(inTopic ? ["--reply-in-thread"] : []), "--msg-type", "text", "--content", content, "--format", "json"]
     : ["im", "+messages-send", "--as", "user", "--chat-id", chat, "--msg-type", "text", "--content", content, "--format", "json"];
   const raw = await run(args);
   let result = parseLarkJson(raw);
@@ -390,7 +411,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     else {
       const rich = extSupportsMentions((await runExt(["--version"])).stdout);
       const raw = await runExt(rich
-        ? ["send-chat", "--chat", chat, "--text", converted.text, ...(replyTo !== undefined ? ["--reply-to", replyTo] : []), "--as", "user"]
+        ? ["send-chat", "--chat", chat, "--text", converted.text, ...(under !== undefined ? ["--reply-to", under] : []), "--as", "user"]
         : ["send-chat", "--chat", chat, "--text", converted.plain, "--as", "user"]);
       const sent = parseLarkJson(raw);
       if (sent.ok) { result = sent; id = String(sent.data.message_id ?? "unknown"); ext = extOutcome(raw.stdout, rich, converted.mentioned, replyTo); }
@@ -407,6 +428,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     if(viaExt)updateState(env,state=>{const c=control(state);if(c)c.out[chat]={at:Date.now(),hash:digest(converted.text)}});
     if(replyTo)settleReply(env,replyTo,false,by);
     endSend(chat, { id }, env);
+    if (fix !== undefined) updateState(env, (s) => { s.handled.push("fixed:" + fix); });
     // Nothing stopped this commitment: keep it so the user can see what was promised for them.
     if ((trusted || toTrusted) && !approvedReply && promised) recordPromise({ chat, id, at: Date.now(), text: body }, env);
     // An approval covers one reply that carries it out, not every later reply to the same message.
@@ -652,8 +674,23 @@ export function extOutcome(stdout: string, rich: boolean, asked: ReadonlyArray<G
   return { mentioned, missed: names.filter((n) => !mentioned.includes(n)), plain: !rich, ...(replyTo !== undefined && !threaded ? { unthreaded: replyTo } : {}) };
 }
 
-export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0, loop = false): string {
-  return [m.chat, m.title ?? "", "→ " + m.owner, m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
+/** Why nothing may be sent there now, and what to do about it. */
+function away(state: LarkState, chat: string, me: string, L: PartyMessages, fix = false): string | undefined {
+  const why = heldBy(state, chat, me);
+  if (why === "paused") return L.partyPausedByUser;
+  return why === "rest" && !fix ? L.partyRests(clock(restsUntil(control(state), chat) ?? Date.now())) : undefined;
+}
+const clock = (at: number): string => new Date(at + 59_999).toTimeString().slice(0, 5);
+/** Followed, or not and why. */
+function watching(m: PartyMember, state: LarkState, L: PartyMessages): string {
+  const c = control(state), rest = restsUntil(c, m.chat);
+  if (c?.excluded.includes(m.chat)) return L.partyStatePaused;
+  if (rest !== undefined) return L.partyStateRests(clock(rest));
+  const h = c?.health[m.chat];
+  return h?.owner === m.owner && h.state === "offline" ? L.partyStateGone : L.partyStateOn;
+}
+export function memberLine(m: PartyMember, sends: number, L: PartyMessages, promises = 0, loop = false, state?: LarkState): string {
+  return [m.chat, m.title ?? "", "→ " + m.owner, state === undefined ? "" : watching(m, state, L), m.all === true ? L.partyAllMode : m.mentionOnly === true ? L.partyMentionOnly : "",
     m.bots !== undefined ? L.partyBotsTag(m.bots) : "", m.keep === true ? L.partyKeep : L.partyActive(new Date(m.active).toLocaleString()),
     m.trusted !== undefined ? L.partyTrustedTag + (promises > 0 ? "  " + L.partyPromisesTag(promises) : "")
       : loop ? L.partyLoopStopped : sendLimit(m) === Infinity ? "" : sends >= sendLimit(m) ? L.partyLoopPaused(sendLimit(m), hourlyGuard(m)) : L.partyLoop(sends, sendLimit(m))].filter((s) => s !== "").join("  ");

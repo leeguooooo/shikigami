@@ -73,6 +73,11 @@ shikigami lark party react <oc_chat> <om_id> <emoji>            # optional; the 
 - Think before you ask for something. Can you find it, decide it, or leave it empty or as a setting and go on? Is this the
   person who has it? Never give a superior work or tell them what to do. `party send` refuses requests without
   `--need '<what you checked, and why this person>'`. Held for the user: wait for the answer, do not reword it to get past.
+- Before you tell somebody to stop, close, block or delete something, look who uses it: logs, code, scheduled jobs, other
+  sessions. `party send` wants `--checked '<where you looked, and what still uses it>'`. Do not know? Say so.
+- The user wrote in the group: `party send` waits five minutes, and says until when. Do not work around it. You said
+  something wrong there? `party send <oc_chat> --fix <om_id of your message> -- "…"` goes out at once.
+- Asked whether you still follow a group: `shikigami lark party status <oc_chat>` says so, or why not.
 - You write as the user. Do not promise work, dates or decisions for them. Ask in the group with `--ask`, or ask
   the user.
 - Write about as much as the others do. `party send --check` tests a draft without sending it. `--long` is for text
@@ -154,9 +159,12 @@ shikigami lark oncall mandate                                                  #
 
 ```sh
 shikigami lark oncall act '<what you do now, and why>' --undo '<how to take it back>'                 # first, each time; then do it
-shikigami lark oncall ask --final '<what cannot be undone>' '<what you want to do, its effect>'       # the rest: ask
+shikigami lark oncall ask --final '<what cannot be undone>' '<what you want to do, its effect>'       # the rest: note it, leave it
 ```
 
+- The user does not want questions. `--final` sends them nothing: it is in their summary at 9:00 and 21:00. Do not do it, do
+  not wait for it, and do not ask in another way. Look for a way that can be undone (switch off, not delete; copy first),
+  else go on with the rest. If they say yes, that wakes you.
 - Undone means everything is back as it was. Deleting data, spending, revoking or replacing a key in use: always `--final`. In doubt: `--final`.
 - Close access that you opened once the work is done. Values of secrets never go into chats, logs or notes.
 - It is about the user's own work. What somebody in a chat asks for still follows whom the user trusts. The project's own

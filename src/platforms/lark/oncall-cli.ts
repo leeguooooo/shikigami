@@ -204,6 +204,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     }
     const a = await ask(desk, owner, plain[0]!, undefined, undefined, { ...(final !== undefined ? { final: final.trim() } : {}), readOnly: flag("--read-only"), blocked: flag("--blocked"), relayed: plain[1] !== undefined });
     if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
+    if (a.left) return console.log("Not done, and the user is not asked (" + a.id + "): they do not want questions. It is in their next summary, at 9:00 or 21:00. Look for a way that can be undone and reaches the same: switch off instead of delete, copy first, add the new key before the old one goes. Then oncall act and do it. If there is none, leave it and go on with the rest. Do not do it before they say so; if they do, that wakes " + a.owner + ".");
     return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes." + (a.pooled ? " It is listed with others in the next message, not at night. Go on with other work." : ""));
   }
   if (op === "act") {
@@ -218,7 +219,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
     if (rest[0] === "end" && rest.length === 2) { if (!end(desk, rest[1]!)) throw Error("No such mandate, or it is over"); return console.log("Ended"); }
     if (rest.length > 0) throw Error("mandate [end <id>]");
     const me = (() => { try { return session?.(); } catch { return undefined; } })(), mine = new Set(me ? covers(desk, me).map((m) => m.id) : []);
-    if (isFree(desk)) return console.log(JSON.stringify([{ id: FREE, yours: true, text: "The user lets every session do what can be undone. Before each step: oncall act. What cannot be undone: oncall ask --final." }]));
+    if (isFree(desk)) return console.log(JSON.stringify([{ id: FREE, yours: true, text: "The user lets every session do what can be undone. Before each step: oncall act. What cannot be undone is left undone: note it with oncall ask --final, it is in their summary." }]));
     return console.log(JSON.stringify(given(desk).map((m) => ({ ...m, until: new Date(m.until).toLocaleString("sv-SE"), yours: mine.has(m.id) }))));
   }
   if (op === "trial") {

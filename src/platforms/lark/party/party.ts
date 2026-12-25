@@ -1,5 +1,5 @@
 import { investigationHint } from "../investigation.ts";
-import {control, covered, enqueue, held, markHuman} from "../routing.ts";
+import {control, covered, enqueue, held, heldBy, markHuman, unspeak} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
 import { concerned, knows } from "../know.ts";
@@ -441,6 +441,8 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       if (asked.some((m) => now() - (larkTime(m.create_time) ?? 0) < QUOTE_MS)) return;
     }
     await remindOnce(deps, member, listed, self);
+    const spoke = control(readState(env))?.spoke?.[chat];
+    if (spoke !== undefined && listed.some((m) => m.message_id === spoke.id && m.deleted === true)) updateState(env, (state) => unspeak(state, chat));
     let reached = cursor;
     let complete = !partial || lastRead > 0;
     // Everything for us in this round goes out as one wake; the cursor before the first of them is where a
@@ -453,10 +455,12 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
         // Ours. Typed by the person (not sent by the agent, no send in flight) → the loop guard resets.
         updateState(env, (state) => {
           const p = party(state);
-          if (!p.mine.includes(id)) p.mine = [...p.mine, id].slice(-KEEP);
+          if (p.mine.includes(id)) return; // read before: what came after it waits for the user to be done
+          p.mine = [...p.mine, id].slice(-KEEP);
           const pending = p.pending[chat];
           const inFlight = pending !== undefined && now() - pending < PENDING_MS;
-          if(!p.sent.includes(id)&&!inFlight)markHuman(state,chat,self,id,m.content||"",now());
+          if (m.deleted === true) return; // taken back at once: they do not write here
+          if(!p.sent.includes(id)&&!inFlight)markHuman(state,chat,self,id,m.content||"",now(),larkTime(m.create_time)??now());
           if (!p.sent.includes(id) && !inFlight) { delete p.turns?.[chat]; delete p.stopped?.[chat]; }
           if (!p.sent.includes(id) && !inFlight && control(state)?.out[chat]?.id!==id && (p.sends[chat] ?? 0) > 0) { p.sends[chat] = 0; delete p.times[chat]; deps.log("party: you spoke in " + chat + "; loop guard reset"); }
         });
@@ -500,7 +504,7 @@ async function remindOnce(deps: PartyPollDeps, member: PartyMember, listed: read
   if (open === undefined || deps.text.remind === undefined) return;
   const drop = () => updateState(env, (s) => { const u = party(s).unanswered; if (u?.[chat]?.id !== open.id) return false; delete u[chat]; return true; });
   const said = listed.some((m) => m.sender?.id === self && m.deleted !== true && (num(m.message_position) ?? -1) > open.pos);
-  if (said || open.owner !== member.owner || held(state, chat, self) || now() - open.at > REMIND_UNTIL_MS ||
+  if (said || open.owner !== member.owner || held(state, chat, self, now()) || now() - open.at > REMIND_UNTIL_MS ||
     ["answered:", "reacted:"].some((k) => state.handled.includes(k + open.id)) || listed.some((m) => m.message_id === open.id && m.deleted === true)) { drop(); return; }
   if (now() - open.at < ANSWER_MS) return;
   try {
@@ -676,7 +680,9 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   // Already handed over, or in flight (a crashed poller's unknown outcome): never again.
   const items = updateState(deps.env, (state) => {
     if(party(state).members.find(m=>m.chat===member.chat)?.owner!==member.owner)return null;
-    if(held(state,member.chat,deps.selfUser!))return [];
+    // Paused by the user: these are theirs. They only wrote something: keep them until the session goes on.
+    const why=heldBy(state,member.chat,deps.selfUser!,deps.now());
+    if(why!==undefined)return why==="rest"?null:[];
     const fresh = all.filter(({message:m}) => ![keyOf(m),String(m.message_id)].some(k=>state.handled.includes(k)||state.inflight.includes(k)));
     if(fresh.length && covered(state,member.chat,deps.selfUser!,deps.now()) && !member.owner.includes("@") && !["agy","cursor"].includes(member.owner.toLowerCase())){
       const health=control(state)?.health[member.chat];
@@ -781,7 +787,7 @@ export function transferParty(chat: string, from: string, to: string, env: NodeJ
 }
 
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
-  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; const c=control(state);if(c)c.held=c.held.filter(x=>x!==chat); });
+  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; unspeak(state,chat); });
 }
 
 /** The loop guard counts per rolling hour in a standing group (--keep) or an --all group: those answer people all day

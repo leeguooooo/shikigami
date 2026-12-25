@@ -10,7 +10,7 @@ const PARTY_HELP: Record<Locale, string> = {
     ["new <title> [--with <name|mail|ou_id>,…] [--keep] [--all]", "create a group and join it"],
     ["join <oc_chat> [--to <address>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] [--takeover] [--allow-peer <open_id>]", "wake this session for the group's messages"],
     ["read <oc_chat> [<om_id of a topic>] [--limit <1-50>]", "show the latest messages"],
-    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<why>'] -- <text>|-", "send as the user; - reads the text from stdin; --check only checks it; --long when the length is needed"],
+    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<why>'] [--checked '<why>'] [--fix <om_id>] -- <text>|-", "send as the user; - reads the text from stdin; --check only checks it; --long when the length is needed; --checked for telling somebody to stop or delete something; --fix corrects your own message, also while the user writes"],
     ["rules <oc_chat>", "how to answer in this group, in full"],
     ["label <oc_chat> on|off", "mark agent-written messages as sent by AI, when the user asks for it"],
     ["react <oc_chat> <om_id> [emoji_type]", "react to a message, OK by default"],
@@ -19,14 +19,15 @@ const PARTY_HELP: Record<Locale, string> = {
     ["limit <oc_chat> <1-60>|off", "messages an hour in a --keep or --all group, when the user asks for a limit; off: none (the default)"],
     ["resume <oc_chat>", "start the count again after a pause"],
     ["trust <oc_chat> on|off|log", "no limits in this group; only the user turns it on"],
-    ["list [--json]", "groups this computer has joined"],
+    ["list [--json]", "groups this computer has joined, and whether each is followed now or why not"],
+    ["status <oc_chat>", "the same for one group"],
     ["leave <oc_chat>", "stop waking for the group"],
   ]),
   zh: help("用法: shikigami lark party <命令>", [
     ["new <标题> [--with <名字|邮箱|ou_id>,…] [--keep] [--all]", "建群并加入"],
     ["join <oc_chat> [--to <地址>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] [--takeover] [--allow-peer <open_id>]", "群里有消息时叫醒这个会话"],
     ["read <oc_chat> [<om_id of a topic>] [--limit <1-50>]", "看最近的消息"],
-    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<why>'] -- <正文>|-", "以用户身份发消息，- 表示从标准输入读正文；--check 只检查不发；--long 表示确实要写这么长"],
+    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<why>'] [--checked '<why>'] [--fix <om_id>] -- <正文>|-", "以用户身份发消息，- 表示从标准输入读正文；--check 只检查不发；--long 表示确实要写这么长；让人停掉、删掉东西要带 --checked；--fix 更正自己发过的话，用户正在说话时也能发"],
     ["rules <oc_chat>", "在这个群怎么回，完整规则"],
     ["label <oc_chat> on|off", "用户要求时，给 agent 写的消息标上「AI 代发」"],
     ["react <oc_chat> <om_id> [emoji_type]", "给消息点表情，默认 OK"],
@@ -35,14 +36,15 @@ const PARTY_HELP: Record<Locale, string> = {
     ["limit <oc_chat> <1-60>|off", "用户要求时，限制 --keep 或 --all 群每小时最多发几条；off 是不限（默认）"],
     ["resume <oc_chat>", "暂停后重新计数"],
     ["trust <oc_chat> on|off|log", "这个群不设限制，只有用户本人能打开"],
-    ["list [--json]", "这台电脑加入了哪些群"],
+    ["list [--json]", "这台电脑加入了哪些群，现在是不是在盯，没盯是为什么"],
+    ["status <oc_chat>", "只看一个群"],
     ["leave <oc_chat>", "不再接收这个群的消息"],
   ]),
   ja: help("使い方: shikigami lark party <コマンド>", [
     ["new <グループ名> [--with <名前|メール|ou_id>,…] [--keep] [--all]", "グループを作成して参加します"],
     ["join <oc_chat> [--to <アドレス>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] [--takeover] [--allow-peer <open_id>]", "グループにメッセージが届いたらこのセッションを起こします"],
     ["read <oc_chat> [<トピックの om_id>] [--limit <1-50>]", "最近のメッセージを表示します"],
-    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<理由>'] -- <本文>|-", "ユーザー本人として送信します。- は標準入力から本文を読みます。--check は確認だけ、--long は長文が必要なとき"],
+    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<理由>'] [--checked '<理由>'] [--fix <om_id>] -- <本文>|-", "ユーザー本人として送信します。- は標準入力から本文を読みます。--check は確認だけ、--long は長文が必要なとき"],
     ["rules <oc_chat>", "このグループでの答え方（全文）"],
     ["label <oc_chat> on|off", "ユーザーが求めたとき、エージェントの文章に AI が送った印を付けます"],
     ["react <oc_chat> <om_id> [emoji_type]", "メッセージにリアクションします（標準は OK）"],
@@ -51,14 +53,15 @@ const PARTY_HELP: Record<Locale, string> = {
     ["limit <oc_chat> <1-60>|off", "ユーザーが求めたとき、--keep か --all のグループで 1 時間に送れる件数を決めます。off は無制限（標準）"],
     ["resume <oc_chat>", "一時停止のあと、数え直して再開します"],
     ["trust <oc_chat> on|off|log", "このグループの制限をなくします。オンにできるのはユーザー本人だけです"],
-    ["list [--json]", "このパソコンで参加しているグループ"],
+    ["list [--json]", "このパソコンで参加しているグループと、いま対応中かどうか、その理由"],
+    ["status <oc_chat>", "1 つのグループだけ表示"],
     ["leave <oc_chat>", "このグループの通知をやめます"],
   ]),
   es: help("uso: shikigami lark party <comando>", [
     ["new <título> [--with <nombre|correo|ou_id>,…] [--keep] [--all]", "crea un grupo y se une a él"],
     ["join <oc_chat> [--to <dirección>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] [--takeover] [--allow-peer <open_id>]", "despierta esta sesión con los mensajes del grupo"],
     ["read <oc_chat> [<om_id de un tema>] [--limit <1-50>]", "muestra los últimos mensajes"],
-    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<motivo>'] -- <texto>|-", "envía como el usuario; con - lee el texto de la entrada estándar; --check solo lo revisa; --long si tiene que ser largo"],
+    ["send <oc_chat> [--reply-to <om_id> [--topic]] [--ask] [--check] [--long] [--need '<motivo>'] [--checked '<motivo>'] [--fix <om_id>] -- <texto>|-", "envía como el usuario; con - lee el texto de la entrada estándar; --check solo lo revisa; --long si tiene que ser largo"],
     ["rules <oc_chat>", "cómo responder en este grupo, completo"],
     ["label <oc_chat> on|off", "marca los mensajes del agente como enviados por IA, si el usuario lo pide"],
     ["react <oc_chat> <om_id> [emoji_type]", "reacciona a un mensaje, OK si no se indica otra"],
@@ -67,7 +70,8 @@ const PARTY_HELP: Record<Locale, string> = {
     ["limit <oc_chat> <1-60>|off", "mensajes por hora en un grupo con --keep o --all, si el usuario pide un límite; off: sin límite (lo normal)"],
     ["resume <oc_chat>", "vuelve a contar desde cero tras una pausa"],
     ["trust <oc_chat> on|off|log", "sin límites en este grupo; solo el usuario puede activarlo"],
-    ["list [--json]", "grupos a los que se ha unido este equipo"],
+    ["list [--json]", "grupos a los que se ha unido este equipo, si se siguen ahora y si no, por qué"],
+    ["status <oc_chat>", "lo mismo para un grupo"],
     ["leave <oc_chat>", "deja de despertar por este grupo"],
   ]),
 };
@@ -167,7 +171,17 @@ const en = {
   partyPaused: (count: number, limit: number, chat: string, hourly = false, resumes: number | null = null) => "shikigami lark: not sent: your agent sent " + count + " messages to this group " +
     (hourly ? "in the last hour (limit " + limit + " an hour" + (resumes !== null ? "; the next one can go at " + new Date(resumes).toLocaleTimeString() : "") + "). Tell the user; it resumes by itself, or with: shikigami lark party resume " + chat + ". If the user wants more here: shikigami lark party limit " + chat + " <1-60>|off"
       : "in a row (limit " + limit + "). Ask the user; it resumes when they speak in the group, or with: shikigami lark party resume " + chat),
-  partyResumed: (chat: string) => "shikigami lark: loop guard reset for " + chat,
+  partyResumed: (chat: string) => "shikigami lark: goes on in " + chat + ": messages wake the session and it can send. The count starts again",
+  partyPausedByUser: "shikigami lark: not sent: the user paused this group (on-call tab, or \"take back\"). Only they start it again there. Tell them in this session if something cannot wait.",
+  partyRests: (until: string) => "shikigami lark: not sent: the user wrote in this group just now, so it is theirs until " + until + ". Then it goes on by itself, and messages that came meanwhile wake you. Look at what they said before you write. If they tell you in this session to go on now: party resume <chat>. To correct something you said there, do not wait: party send <chat> --fix <om_id of your message> -- <text>.",
+  partyStoodIn: "shikigami lark: not sent: on-call answers this message, because this session could not be reached when it came",
+  partyFixWhat: "shikigami lark: --fix takes the om_id of a message this machine's agent sent in the group, without --reply-to",
+  partyFixOnce: "shikigami lark: not sent: that message was corrected once already. Correct the correction (--fix <its om_id>), or wait",
+  partyHalt: (hits: string) => "shikigami lark: not sent, this tells somebody to stop, close, block or delete something. If it is still in use, that breaks it. Look first who uses it: calls in the logs, the code, scheduled jobs, other sessions. Then send with --checked '<where you looked, and what still uses it>'. If you cannot tell, say that you do not know yet, or ask who uses it.\n" + hits,
+  partyStateOn: "following",
+  partyStatePaused: "PAUSED by you",
+  partyStateRests: (until: string) => "you wrote there, goes on at " + until,
+  partyStateGone: "session not running",
   partySent: (id: string, mentioned: string) => "shikigami lark: sent " + id + (mentioned !== "" ? " (mentioned: " + mentioned + ")" : ""),
   partySentExt: (id: string, s: { mentioned: string[]; missed: string[]; plain: boolean; unthreaded?: string }) => "shikigami lark: sent " + id + " through lark-cli-ext (external group, Lark web gateway)" +
     (s.mentioned.length > 0 ? "; mentioned: " + s.mentioned.join(", ") : "") +
@@ -298,7 +312,17 @@ const zh: typeof en = {
   partyPaused: (count, limit, chat, hourly = false, resumes = null) => "shikigami lark: 没有发出：你的 agent " +
     (hourly ? "最近一小时在这个群里发了 " + count + " 条（每小时上限 " + limit + " 条" + (resumes !== null ? "，" + new Date(resumes).toLocaleTimeString() + " 后能发下一条" : "") + "）。跟用户说一声；到时自动恢复，或者运行：shikigami lark party resume " + chat + "。用户想放宽就运行：shikigami lark party limit " + chat + " <1-60>|off"
       : "已经在这个群里连续发了 " + count + " 条（上限 " + limit + "）。先问用户；用户在群里说话后自动恢复，或者运行：shikigami lark party resume " + chat),
-  partyResumed: (chat) => "shikigami lark: 已重置 " + chat + " 的连发计数",
+  partyResumed: (chat) => "shikigami lark: " + chat + " 继续：有消息会叫醒会话，也能发。连发计数重新开始",
+  partyPausedByUser: "shikigami lark: 没发出去：用户暂停了这个群（值班标签，或者「我来接手」）。只有用户能在那里恢复。事情等不了，就在这个会话里告诉用户。",
+  partyRests: (until) => "shikigami lark: 没发出去：用户刚在群里说了话，" + until + " 前由用户自己来。到点自动继续，期间的消息那时会叫醒你。发之前先看用户说了什么。用户在这个会话里让你现在就继续，用 party resume <chat>。要更正你自己在群里说过的话，不用等：party send <chat> --fix <你那条的 om_id> -- <正文>。",
+  partyStoodIn: "shikigami lark: 没发出去：这条消息来的时候会话不在，值班已经接手回复",
+  partyFixWhat: "shikigami lark: --fix 后面写本机 agent 在这个群里发过的那条消息的 om_id，不能同时用 --reply-to",
+  partyFixOnce: "shikigami lark: 没发出去：那条已经更正过一次。要再改，就更正那条更正（--fix <它的 om_id>），或者等一会儿",
+  partyHalt: (hits) => "shikigami lark: 没发出去，这条让别人停掉、关掉、拦掉或删掉东西。要是还有人在用，就会弄坏。先查谁在用：日志里的调用、代码、定时任务、别的会话。查完加 --checked '<查了哪里，还有谁在用>' 再发。查不出来，就说还不确定，或者问谁在用。\n" + hits,
+  partyStateOn: "在盯",
+  partyStatePaused: "你暂停了",
+  partyStateRests: (until) => "你刚说过话，" + until + " 继续",
+  partyStateGone: "会话没开着",
   partySent: (id, mentioned) => "shikigami lark: 已发出 " + id + (mentioned !== "" ? "（@ 了：" + mentioned + "）" : ""),
   partySentExt: (id, s) => "shikigami lark: 已经由 lark-cli-ext 发出 " + id + "（外部群，走飞书网页网关）" +
     (s.mentioned.length > 0 ? "；@ 了：" + s.mentioned.join("、") : "") +
@@ -338,7 +362,7 @@ export type PartyMessages = typeof en;
 type Rule = "partyNoticeOnly" | "partyQuiet" | "partyUnmarked" | "partyMarked" | "partyBrief" | "partyRemind" | "partySilent" | "partyOnly"
   | "partyOnlyTrusted" | "partyKnow" | "partyPerson" | "partyWhose" | "partyRequest" | "partyCommit" | "partyThirdPerson"
   | "partySlop" | "partyTooLong" | "partySameWords" | "partyHeld" | "partyAsked" | "partyDecided" | "partyShare"
-  | "partyReactsMany" | "partyReactsSame" | "partyLoopLeft" | "partyClaimed" | "partyReactOwn";
+  | "partyPausedByUser" | "partyRests" | "partyStoodIn" | "partyFixWhat" | "partyFixOnce" | "partyHalt" | "partyReactsMany" | "partyReactsSame" | "partyLoopLeft" | "partyClaimed" | "partyReactOwn";
 type ForPeople = Omit<PartyMessages, Rule>;
 const L = "shikigami lark: ";
 const ja: ForPeople = {
@@ -410,7 +434,11 @@ const ja: ForPeople = {
   partyPaused: (count, limit, chat, hourly = false, resumes = null) => L + "送信していません。エージェントがこのグループに" +
     (hourly ? "直近 1 時間で " + count + " 件送りました（1 時間の上限 " + limit + " 件" + (resumes !== null ? "、次は " + new Date(resumes).toLocaleTimeString() + " 以降" : "") + "）。ユーザーに伝えてください。自動で再開します。すぐ再開するには: shikigami lark party resume " + chat + "。上限を変えるには: shikigami lark party limit " + chat + " <1-60>|off"
       : "続けて " + count + " 件送りました（上限 " + limit + " 件）。ユーザーに確認してください。ユーザーがグループで発言すれば再開します。または: shikigami lark party resume " + chat),
-  partyResumed: (chat) => L + chat + " の送信件数を数え直します",
+  partyResumed: (chat) => L + chat + " を再開しました。メッセージで起動し、送信もできます。件数は数え直します",
+  partyStateOn: "対応中",
+  partyStatePaused: "あなたが停止中",
+  partyStateRests: (until) => "あなたが発言したため " + until + " に再開",
+  partyStateGone: "セッションが動いていません",
   partySent: (id, mentioned) => L + id + " を送信しました" + (mentioned !== "" ? "（メンション: " + mentioned + "）" : ""),
   partySentExt: (id, s) => L + "lark-cli-ext で " + id + " を送信しました（外部グループ、Lark のウェブ経由）" +
     (s.mentioned.length > 0 ? "。メンション: " + s.mentioned.join("、") : "") +
@@ -514,7 +542,11 @@ const es: ForPeople = {
   partyPaused: (count, limit, chat, hourly = false, resumes = null) => L + "no enviado: tu agente envió " + count + " mensajes a este grupo " +
     (hourly ? "en la última hora (límite: " + limit + " por hora" + (resumes !== null ? "; el siguiente puede salir a las " + new Date(resumes).toLocaleTimeString() : "") + "). Díselo al usuario; se reanuda solo, o con: shikigami lark party resume " + chat + ". Si quiere permitir más: shikigami lark party limit " + chat + " <1-60>|off"
       : "seguidos (límite: " + limit + "). Pregunta al usuario; se reanuda cuando escriba en el grupo, o con: shikigami lark party resume " + chat),
-  partyResumed: (chat) => L + "la cuenta de mensajes de " + chat + " empieza de nuevo",
+  partyResumed: (chat) => L + chat + " sigue: los mensajes despiertan la sesión y puede enviar. La cuenta empieza de nuevo",
+  partyStateOn: "siguiendo",
+  partyStatePaused: "PAUSADO por ti",
+  partyStateRests: (until) => "escribiste allí, sigue a las " + until,
+  partyStateGone: "la sesión no está en marcha",
   partySent: (id, mentioned) => L + "enviado " + id + (mentioned !== "" ? " (menciones: " + mentioned + ")" : ""),
   partySentExt: (id, s) => L + "enviado " + id + " con lark-cli-ext (grupo externo, por la web de Lark)" +
     (s.mentioned.length > 0 ? "; menciones: " + s.mentioned.join(", ") : "") +

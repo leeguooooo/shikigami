@@ -11,7 +11,7 @@ export const FREE = "free";
 const FOREVER = Date.UTC(9999, 0);
 export type Did = { at: number; by: string; what: string; undo: string; told?: boolean };
 export type Mandate = { id: string; owner: string; with: string[]; text: string; /** The user's login that gave it. */ by: string; at: number; until: number; ended?: number; did: Did[] };
-const KEEP_MS = 14 * 86_400_000, SLOTS = [9, 21], MOST = 40;
+const KEEP_MS = 14 * 86_400_000, SLOTS = [9, 21], MOST = 40, LEFT = 20;
 
 const all = (desk: Desk): Mandate[] => (desk.db.query("select v from local where k like 'mandate:%' and v!='null'").all() as { v: string }[]).map((r) => JSON.parse(r.v) as Mandate).sort((a, b) => a.at - b.at);
 const save = (desk: Desk, m: Mandate) => desk.set("mandate:" + m.id, m);
@@ -65,19 +65,19 @@ export const mandateWords: Record<Locale, { list: string; until: (t: string, n: 
     terms: (h, who) => "🗝 Durante " + h + " horas desde tu sí, " + who.join(", ") + " puede hacer lo que dice el alcance sin preguntar cada vez, si se puede deshacer. Cada paso se anota antes con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, dar accesos, leer o cambiar secretos y lo que afecte a usuarios normales se te sigue preguntando aparte.",
     how: "👍 sí, 👎 no, o responde qué cambiar. Más tarde, responde «retirar» a este mensaje para pararlo al momento.", digest: (n) => "📋 " + n + " hechas con tus permisos. No hay que responder", undo: "Deshacer: ", more: (n) => n + " más: en la pestaña de guardia o con oncall mandate", foot: "Responde «retirar» para pararlos." },
 };
-export const freeWords: Record<Locale, { title: string; on: string; off: string; state: (n: number) => string; hint: string; confirm: string; back: string; final: string }> = {
+export const freeWords: Record<Locale, { title: string; on: string; off: string; state: (n: number) => string; hint: string; confirm: string; back: string; final: string; left: (n: number) => string; leftHow: string; noted: string }> = {
   zh: { title: "放手做", on: "打开", off: "关掉", state: (n) => "开着，做了 " + n + " 件", hint: "关着。打开后，能撤回的事会话直接做，不再问你",
-    confirm: "打开「放手做」？所有会话，能撤回的事都直接做，不再问你，包括发生产、改测试环境、临时放开权限。每件先记下做什么、怎么撤回，9 点和 21 点汇总给你。删数据、花钱、作废正在用的密钥，还有别的撤不回的事，仍然先问你。能不能撤回由会话自己判断，式神核实不了。现在等你决定的请示会退回给会话，按这个规则重来。",
-    back: "用户打开了「放手做」，这条请示退回，没有同意也没有拒绝。能完全撤回的：先运行 shikigami lark oncall act '<做什么、为什么>' --undo '<怎么撤回>'，再做。撤不回的（删数据、花钱、作废正在用的密钥等）：用 shikigami lark oncall ask --final '<哪一点撤不回>' '<请求>' 重新请示。", final: "⚠️ 撤不回的是：" },
+    confirm: "打开「放手做」？所有会话，能撤回的事都直接做，不再问你，包括发生产、改测试环境、临时放开权限。每件先记下做什么、怎么撤回，9 点和 21 点汇总给你。删数据、花钱、作废正在用的密钥，还有别的撤不回的事，会话不做，也不发消息问你，写进同一份汇总，你说一声才做。能不能撤回由会话自己判断，式神核实不了。现在等你决定的请示会退回给会话，按这个规则重来。",
+    back: "用户打开了「放手做」，这条请示退回，没有同意也没有拒绝。能完全撤回的：先运行 shikigami lark oncall act '<做什么、为什么>' --undo '<怎么撤回>'，再做。撤不回的（删数据、花钱、作废正在用的密钥等）：用 shikigami lark oncall ask --final '<哪一点撤不回>' '<请求>' 重新请示。", final: "⚠️ 撤不回的是：", left: (n) => "✋ 有 " + n + " 件撤不回，没做", leftHow: "想做哪件，回复「做」加编号，比如「做 1」。不想做就不用管。", noted: "✋ 没做，写进汇总了" },
   en: { title: "Free hand", on: "Switch on", off: "Switch off", state: (n) => "on, " + n + " done", hint: "Off. When on, sessions do what can be undone without asking you",
-    confirm: "Switch on Free hand? Every session then does what can be undone without asking you, including production releases, changes to test systems and access opened for a while. Each step is noted first with how to undo it, and you get a summary at 9:00 and 21:00. Deleting data, spending, revoking a key in use and anything else that cannot be undone still come to you. The session itself judges what can be undone; Shikigami cannot check it. Requests that wait for you now go back to their sessions, to follow this rule.",
-    back: "The user switched on Free hand. This request goes back, neither agreed to nor refused. If it can be undone completely: run shikigami lark oncall act '<what and why>' --undo '<how to take it back>' first, then do it. If it cannot (deleting data, spending, revoking a key in use and the like): ask again with shikigami lark oncall ask --final '<what cannot be undone>' '<request>'.", final: "⚠️ Cannot be undone: " },
+    confirm: "Switch on Free hand? Every session then does what can be undone without asking you, including production releases, changes to test systems and access opened for a while. Each step is noted first with how to undo it, and you get a summary at 9:00 and 21:00. Deleting data, spending, revoking a key in use and anything else that cannot be undone is left undone, without a message to you: it is in the same summary, and is done only if you say so. The session itself judges what can be undone; Shikigami cannot check it. Requests that wait for you now go back to their sessions, to follow this rule.",
+    back: "The user switched on Free hand. This request goes back, neither agreed to nor refused. If it can be undone completely: run shikigami lark oncall act '<what and why>' --undo '<how to take it back>' first, then do it. If it cannot (deleting data, spending, revoking a key in use and the like): ask again with shikigami lark oncall ask --final '<what cannot be undone>' '<request>'.", final: "⚠️ Cannot be undone: ", left: (n) => "✋ " + n + " not done, because it cannot be undone", leftHow: "To have one done, reply “do” and its number, such as “do 1”. Otherwise there is nothing to do.", noted: "✋ Not done, in your summary" },
   ja: { title: "おまかせ", on: "オンにする", off: "オフにする", state: (n) => "オン、" + n + " 件実行", hint: "オフ。オンにすると、元に戻せる作業は確認なしで進めます",
-    confirm: "「おまかせ」をオンにしますか？すべてのセッションが、元に戻せる作業を確認なしで行います。本番リリース、テスト環境の変更、一時的な権限の開放も含みます。内容と戻し方を先に記録し、9 時と 21 時にまとめて知らせます。データ削除、支払い、使用中の鍵の無効化など、元に戻せないことは引き続き確認します。戻せるかどうかはセッションが判断し、式神では検証できません。いま判断待ちの依頼はセッションに差し戻し、この規則でやり直させます。",
-    back: "ユーザーが「おまかせ」をオンにしました。この依頼は承認も却下もせず差し戻します。完全に元に戻せるなら、先に shikigami lark oncall act '<内容と理由>' --undo '<戻し方>' を実行してから行ってください。戻せないなら shikigami lark oncall ask --final '<戻せない点>' '<依頼>' で確認してください。", final: "⚠️ 元に戻せない点: " },
+    confirm: "「おまかせ」をオンにしますか？すべてのセッションが、元に戻せる作業を確認なしで行います。本番リリース、テスト環境の変更、一時的な権限の開放も含みます。内容と戻し方を先に記録し、9 時と 21 時にまとめて知らせます。データ削除、支払い、使用中の鍵の無効化など、元に戻せないことは実行せず、確認のメッセージも送りません。同じまとめに載せ、あなたの返事があったときだけ行います。戻せるかどうかはセッションが判断し、式神では検証できません。いま判断待ちの依頼はセッションに差し戻し、この規則でやり直させます。",
+    back: "ユーザーが「おまかせ」をオンにしました。この依頼は承認も却下もせず差し戻します。完全に元に戻せるなら、先に shikigami lark oncall act '<内容と理由>' --undo '<戻し方>' を実行してから行ってください。戻せないなら shikigami lark oncall ask --final '<戻せない点>' '<依頼>' で確認してください。", final: "⚠️ 元に戻せない点: ", left: (n) => "✋ 元に戻せないため実行していないもの " + n + " 件", leftHow: "実行するときは「実行 1」のように番号を返信してください。不要ならそのままで構いません。", noted: "✋ 未実行、まとめに記載" },
   es: { title: "Vía libre", on: "Activar", off: "Desactivar", state: (n) => "activada, " + n + " hechas", hint: "Desactivada. Si la activas, las sesiones hacen sin preguntar lo que se puede deshacer",
-    confirm: "¿Activar Vía libre? Todas las sesiones harán sin preguntarte lo que se puede deshacer, incluidas las publicaciones en producción, los cambios en entornos de prueba y los accesos abiertos por un tiempo. Cada paso se anota antes con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, anular una clave en uso y todo lo que no se puede deshacer te lo siguen preguntando. Lo que se puede deshacer lo juzga la propia sesión; Shikigami no puede comprobarlo. Las peticiones que esperan ahora vuelven a sus sesiones para seguir esta regla.",
-    back: "El usuario activó Vía libre. Esta petición vuelve sin sí ni no. Si se puede deshacer del todo: ejecuta antes shikigami lark oncall act '<qué y por qué>' --undo '<cómo deshacerlo>' y hazlo. Si no: pregunta con shikigami lark oncall ask --final '<qué no se puede deshacer>' '<petición>'.", final: "⚠️ No se puede deshacer: " },
+    confirm: "¿Activar Vía libre? Todas las sesiones harán sin preguntarte lo que se puede deshacer, incluidas las publicaciones en producción, los cambios en entornos de prueba y los accesos abiertos por un tiempo. Cada paso se anota antes con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, anular una clave en uso y todo lo que no se puede deshacer no se hace, y tampoco se te escribe: sale en el mismo resumen y solo se hace si lo dices. Lo que se puede deshacer lo juzga la propia sesión; Shikigami no puede comprobarlo. Las peticiones que esperan ahora vuelven a sus sesiones para seguir esta regla.",
+    back: "El usuario activó Vía libre. Esta petición vuelve sin sí ni no. Si se puede deshacer del todo: ejecuta antes shikigami lark oncall act '<qué y por qué>' --undo '<cómo deshacerlo>' y hazlo. Si no: pregunta con shikigami lark oncall ask --final '<qué no se puede deshacer>' '<petición>'.", final: "⚠️ No se puede deshacer: ", left: (n) => "✋ " + n + " sin hacer, porque no se puede deshacer", leftHow: "Para que se haga, responde «haz» y el número, como «haz 1». Si no, no hay que hacer nada.", noted: "✋ Sin hacer, en tu resumen" },
 };
 export const isStop = (text: string): boolean => /^\s*(?:收回|停|停止|stop|end|revoke|取り消す|取消|retirar)[\s。.!！]*$/i.test(text);
 
@@ -87,19 +87,27 @@ function slot(at: number): number {
   return today.filter((t) => t <= at).at(-1) ?? new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, SLOTS.at(-1)!).getTime();
 }
 const short = (x: string) => { const line = x.replace(/\s+/g, " "); return line.length > 120 ? line.slice(0, 120) + "…" : line; };
-/** Tells the user what was done, twice a day and only if something was. */
-export async function digest(desk: Desk, at = Date.now()): Promise<void> {
-  const from = slot(at), due = all(desk).filter((m) => m.did.some((d) => !d.told && d.at < from)), w = mandateWords[localeOf(desk.get("locale"))], me = desk.plan()?.owner;
+/** What cannot be undone was left undone. */
+export type Left = { id: string; owner: string; at: number; text: string; final?: string };
+/** Tells the user what was done and what was left, twice a day and only if there is something. The message, if one went out. */
+export async function digest(desk: Desk, at = Date.now(), open: Left[] = []): Promise<{ message: string; left: Left[] } | undefined> {
+  const from = slot(at), due = all(desk).filter((m) => m.did.some((d) => !d.told && d.at < from)), l = localeOf(desk.get("locale")), w = mandateWords[l], me = desk.plan()?.owner;
   for (const m of all(desk)) if (at - m.until > KEEP_MS) desk.db.run("delete from local where k=?", ["mandate:" + m.id]);
-  if (due.length === 0 || !me || at - (desk.get<number>("digest-tried") ?? 0) < 10 * 60_000 || desk.api.identity() !== me) return;
+  const left = open.filter((a) => a.at < from).slice(0, LEFT);
+  if ((due.length === 0 && left.length === 0) || !me || at - (desk.get<number>("digest-tried") ?? 0) < 10 * 60_000 || desk.api.identity() !== me) return;
   desk.set("digest-tried", at); // a send that failed may have arrived
-  const items = due.flatMap((m) => m.did.filter((d) => !d.told && d.at < from)), lines = [w.digest(items.length)];
+  const items = due.flatMap((m) => m.did.filter((d) => !d.told && d.at < from)), lines = items.length > 0 ? [w.digest(items.length)] : [];
   for (const by of new Set(items.map((d) => d.by))) {
     lines.push("", by);
     for (const d of items.slice(0, MOST).filter((x) => x.by === by)) lines.push("• " + new Date(d.at).toTimeString().slice(0, 5) + " " + short(d.what), "  " + w.undo + short(d.undo));
   }
   if (items.length > MOST) lines.push("", w.more(items.length - MOST));
-  if (active(desk, at).length > 0) lines.push("", w.foot);
+  if (left.length > 0) {
+    lines.push(...(lines.length > 0 ? [""] : []), freeWords[l].left(left.length));
+    for (const [i, a] of left.entries()) lines.push("【" + (i + 1) + "】" + a.owner + "  " + short(a.text), ...(a.final ? ["  " + freeWords[l].final + short(a.final)] : []));
+    lines.push(freeWords[l].leftHow);
+  }
+  if (items.length > 0 && active(desk, at).length > 0) lines.push("", w.foot);
   const sent = await desk.api.get("im", "+messages-send", "--user-id", me, "--text", lines.join("\n"), "--idempotency-key", randomUUID());
   if (typeof sent?.message_id === "string") desk.set("digest-message", sent.message_id);
   desk.db.transaction(() => {
@@ -108,6 +116,7 @@ export async function digest(desk: Desk, at = Date.now()): Promise<void> {
       save(desk, { ...m, did: m.did.map((d) => (d.at < from ? { ...d, told: true } : d)) });
     }
   }).immediate();
+  return typeof sent?.message_id === "string" ? { message: sent.message_id, left } : undefined;
 }
 
 /** What the tab shows. */
