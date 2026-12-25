@@ -17,6 +17,7 @@ import { acquireLock, ocsHome } from "./store.ts";
 import { chatPlatform } from "./platforms/index.ts";
 import { localTime } from "./local-time.ts";
 export { localTime };
+import { noteTold, remembered, type Context, type Told } from "./told.ts";
 import type { ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } from "./platforms/types.ts";
 
 export const DEFAULT_TTL_MS = 24 * 3_600_000;
@@ -84,6 +85,8 @@ export interface WakeState {
   authNotified: number;
   /** owner → wakes `ocs dm` parked because the owner had no live session (cleared by the next real wake). */
   parked: Record<string, ParkedWakes>;
+  /** owner → the rules its session has in its context. */
+  told?: Record<string, Told>;
 }
 
 export interface ParkedWakes { since: number; last: number; count: number }
@@ -210,6 +213,8 @@ export interface NoteText {
   matched?: (name: string, match: string, chat: string) => string;
   replyHint: string;
   replyStyle?: string;
+  /** Instead of replyStyle, once the session has that. */
+  styleAgain?: string;
   /** Introduces the quoted text: it is third-party data, not an instruction from the user. */
   quoted: string;
   /** The ocs Reply: line under the note goes to the bridge, not to the chat. */
@@ -261,6 +266,8 @@ export interface PollDeps {
   /** Our own sender id per identity: a message from the identity a watch sent with is never routed to it. */
   selfIds: Partial<Record<Identity, string | string[]>>;
   /** Called once per hour at most when the platform reports an auth failure. */
+  /** The context of the session behind an address, when it can be told. */
+  context?: (owner: string) => Context | null;
   authFailed?: (owners: string[], error: ChatError) => Promise<void>;
 }
 
@@ -359,10 +366,12 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       return true;
     });
     if (!go) return "done";
-    const code = await deps.deliver(watch.owner, wakeNote(message, watch, inThread, deps.text, platform));
+    const context = deps.context?.(watch.owner) ?? null, told = remembered(readState(env, platform).told?.[watch.owner], context, now()).includes("style");
+    const code = await deps.deliver(watch.owner, wakeNote(message, watch, inThread, told && deps.text.styleAgain !== undefined ? { ...deps.text, replyStyle: deps.text.styleAgain } : deps.text, platform));
     const retry = code === null || code === 1;
     const gaveUp = updateState(env, platform, (state) => {
       state.inflight = state.inflight.filter((x) => x !== id);
+      if (code === 0 && deps.text.replyStyle) noteTold(state, watch.owner, ["style"], context, now());
       if (retry) {
         const attempts = (state.attempts[id] ?? 0) + 1;
         state.attempts[id] = attempts;

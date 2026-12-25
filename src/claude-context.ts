@@ -5,6 +5,7 @@ import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_PROJECTS_DIR_ENV, readRecordTail } from "./seen-wakes.ts";
+import type { Context } from "./told.ts";
 
 const TAIL_BYTES = 2 * 1024 * 1024;
 
@@ -68,6 +69,29 @@ export function claudeContextTokens(shortId: string, env: NodeJS.ProcessEnv = pr
 /** Now and at the session's first model call. A fresh session already starts large (instructions, skills, MCP
  * tools), so the growth since then, not the size, says whether a fresh one would be cheaper. */
 export function claudeContext(shortId: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): { now: number; start: number | null } | null {
+  const path = transcript(shortId, env, home);
+  if (path === null) return null;
+  const now = lastContextTokens(readRecordTail(path, TAIL_BYTES));
+  return now === null ? null : { now, start: firstContextTokens(readRecordHead(path)) };
+}
+
+/** Whether an address's Claude session still has what it was told: its context's size and when it was last compacted.
+ * The size alone does not say: right after a compaction the last model call is still the one before it. */
+export function claudeMemory(owner: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): Context | null {
+  const path = transcript(owner.replace(/^claude-/, ""), env, home);
+  if (path === null) return null;
+  const lines = readRecordTail(path);
+  const timeOf = (line: string): number => { try { return Date.parse(String((JSON.parse(line) as { timestamp?: unknown }).timestamp)); } catch { return NaN; } };
+  let compacted = 0;
+  for (let i = lines.length - 1; i >= 0 && compacted === 0; i--) {
+    if (!lines[i]!.includes('"compact_boundary"')) continue;
+    try { if ((JSON.parse(lines[i]!) as { subtype?: unknown }).subtype === "compact_boundary") compacted = timeOf(lines[i]!) || 0; } catch { /* cut off */ }
+  }
+  for (const line of lines) { const from = timeOf(line); if (!Number.isNaN(from)) return { size: lastContextTokens(lines), compacted, from }; }
+  return null;
+}
+
+function transcript(shortId: string, env: NodeJS.ProcessEnv, home: string): string | null {
   if (!/^[0-9a-f]{8}$/.test(shortId)) return null;
   const override = env[CLAUDE_PROJECTS_DIR_ENV];
   const config = env.CLAUDE_CONFIG_DIR;
@@ -77,7 +101,5 @@ export function claudeContext(shortId: string, env: NodeJS.ProcessEnv = process.
   const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
   const re = new RegExp("^" + shortId + "-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jsonl$");
   const hits = list(root).flatMap((project) => list(join(root, project)).filter((f) => re.test(f)).map((f) => join(root, project, f)));
-  if (hits.length !== 1) return null;
-  const now = lastContextTokens(readRecordTail(hits[0]!, TAIL_BYTES));
-  return now === null ? null : { now, start: firstContextTokens(readRecordHead(hits[0]!)) };
+  return hits.length === 1 ? hits[0]! : null;
 }

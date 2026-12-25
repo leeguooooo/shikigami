@@ -9,7 +9,7 @@ import { cover } from "./cover.ts";
 import { readFileSync } from "node:fs";
 import { piHook } from "./pi.ts";
 import { migrate } from "./migrate.ts";
-import { claudeContextTokens } from "../../claude-context.ts";
+import { claudeMemory } from "../../claude-context.ts";
 import type { Locale } from "../../i18n.ts";
 import { larkMessages } from "./i18n.ts";
 import { isAuthError, pollerLogPath, readState, updateState } from "../../wake.ts";
@@ -81,9 +81,9 @@ function larkWake(lang: Locale): WakeCli {
       }
       const report = await pollParty({
         env: c.env, run: c.run, full: c.full, now: Date.now, log: c.log, selfUser: [c.ids.user].flat()[0], selfBot: [c.ids.bot].flat()[0],
-        text: partyNoteText(lang), settleMs: 8_000,
+        text: partyNoteText(lang), settleMs: 8_000, digestMs: 3 * 60_000,
         ended: (_chat, title) => tellStop(new Desk(), title, "idle"),
-        context: (owner) => claudeContextTokens(owner.replace(/^claude-/, ""), c.env),
+        context: (owner) => claudeMemory(owner, c.env),
         deliver: c.deliver,
         onError: async (error) => {
           if (!isAuthError(error)) return;

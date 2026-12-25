@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { claudeContext, claudeContextTokens, firstContextTokens, lastContextTokens } from "../src/claude-context.ts";
+import { claudeContext, claudeContextTokens, claudeMemory, firstContextTokens, lastContextTokens } from "../src/claude-context.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 
 autoCleanupTempDirs();
@@ -49,4 +49,16 @@ test("a symlinked transcript is not followed", () => {
   writeFileSync(join(other, "t.jsonl"), usage({ input_tokens: 50 }) + "\n");
   symlinkSync(join(other, "t.jsonl"), join(root, "p1", "11111111-e18f-4ac2-b487-f45f36fa9725.jsonl"));
   expect(claudeContextTokens("11111111", { OCS_CLAUDE_PROJECTS_DIR: root })).toBeNull();
+});
+
+test("when the session was last compacted, though the last call is still the big one before it", () => {
+  const root = tempDir("ocs-ctx-"), env = { OCS_CLAUDE_PROJECTS_DIR: root }, at = (s: string) => Date.parse("2026-01-01T00:00:" + s + "Z");
+  mkdirSync(join(root, "p1"));
+  const path = join(root, "p1", "33333333-e18f-4ac2-b487-f45f36fa9725.jsonl"), stamp = (s: string, x: object) => JSON.stringify({ ...x, timestamp: "2026-01-01T00:00:" + s + "Z" });
+  const lines = [stamp("01", { type: "user", message: { content: 'talk about "compact_boundary"' } }), stamp("02", { type: "assistant", message: { usage: { input_tokens: 900 } } })];
+  writeFileSync(path, lines.join("\n") + "\n");
+  expect(claudeMemory("claude-33333333", env)).toEqual({ size: 900, compacted: 0, from: at("01") });
+  writeFileSync(path, [...lines, stamp("03", { type: "system", subtype: "compact_boundary" })].join("\n") + "\n");
+  expect(claudeMemory("claude-33333333", env)).toEqual({ size: 900, compacted: at("03"), from: at("01") });
+  expect(claudeMemory("front-desk", env)).toBeNull();
 });

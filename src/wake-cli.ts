@@ -14,7 +14,8 @@ import {
 import { acquireLock } from "./store.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
 import { pollerService, type PollerService } from "./poller-service.ts";
-import { claudeContext } from "./claude-context.ts";
+import { claudeContext, claudeMemory } from "./claude-context.ts";
+import { styleAgain } from "./reply-style.ts";
 import type { ChatError, ChatPlatform, CliRun, Identity, Message } from "./platforms/types.ts";
 
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}$/;
@@ -565,8 +566,9 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv): Promise<num
         try {
           const report = await pollOnce({
             env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch,
-            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
+            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended },
             deliver,
+            context: (owner) => claudeMemory(owner, env),
             authFailed: async (owners, error) => {
               stamp("auth failure: " + error.type + " " + error.subtype + " " + error.message);
               for (const owner of owners) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);

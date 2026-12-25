@@ -29,7 +29,7 @@ that is not shown here.
 
 | The user wants | Run |
 | --- | --- |
-| This session to follow a group | `shikigami lark party join <oc_chat> --keep --mention-only` (an @ or a reply to the user wakes it); with `--all` instead of `--mention-only`, every message wakes it |
+| This session to follow a group | `shikigami lark party join <oc_chat> --keep --mention-only` (an @ or a reply to the user wakes it); with `--all` instead of `--mention-only`, every message reaches it, talk between others collected for a few minutes |
 | A new group to work on one issue | `shikigami lark party new "<title>" --with <name>,<mail>` |
 | To ask someone and be woken by the answer | `shikigami lark send -- --chat-id <oc_chat> --text "…"` (or `--user-id <ou_id>`) |
 | Somebody asked later ("ask Karl tomorrow at nine if it is done") | `shikigami lark oncall followup add '<name>' '<time>' '<what to ask>'`, see [below](#asking-somebody-later) |
