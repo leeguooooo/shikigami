@@ -216,11 +216,11 @@ shikigami lark desk open oc_example --project ~/code/shop --dry-run   # only sho
   ```
 
   Only names of MCP servers and paths inside the project. A server comes along only if you have set it up on this computer and allowed it for the project. What is left out is named when the desk opens. Commands, options and secrets are refused.
-- **Rights** are those of your settings, or of `--mode` if you give one. Skipping all permission checks is not offered.
+- **Rights** are those of your settings, or of `--mode` if you give one. Skipping all permission checks is not offered. What the project's `.claude/settings.json` and `settings.local.json` forbid (`deny`) or want asked (`ask`) comes along, with paths that still mean the project; `--dry-run` lists it. What they allow does not. **Hooks of the project do not run here**, also those that stop a command before it runs, and neither do its other settings, such as a sandbox. Put what must never happen into `deny`. Changed rules count from the next fresh session on.
 - **A group that is followed already** moves over as with `party fresh`, and keeps its settings. Its session must be running, and only that session or you can do it. `--brief` works here too.
 - **When it has grown** by 100k tokens since its start, it is told to write a brief and run `party fresh`. That waits while somebody waits for an answer. `shikigami lark desk auto oc_example off` keeps the session, `on` changes it back. Sessions opened in other ways are never told.
 
-The files are in `~/.shikigami/desk`, readable only by you. The one for the MCP servers contains their entries from your Claude Code settings, with any tokens. Claude Code may ask once whether to trust that directory. This needs Claude Code in Rex.
+The files are in `~/.shikigami/desk`, readable only by you. The one for the MCP servers contains their entries from your Claude Code settings, with any tokens. A group's files are deleted when it is left with `party leave`, and within about ten minutes when another session takes it over, while `shikigami lark serve` runs. Claude Code may ask once whether to trust that directory. This needs Claude Code in Rex.
 
 ### Go on in a fresh session
 

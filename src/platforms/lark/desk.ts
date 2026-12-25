@@ -6,9 +6,9 @@
 //
 // That file comes with the repository, so it can only name things: MCP servers the user has set up and allowed already, and
 // files of the project to read. It holds no commands, options or secrets, and nothing in it widens what a session may do.
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { promptLocale, type Locale } from "../../i18n.ts";
 import type { Delivered } from "../../wake.ts";
 import type { Start } from "./reopen.ts";
@@ -27,6 +27,7 @@ const en = {
   badFile: (path: string, why: string) => path + ": " + why + ". Nothing changed",
   left: (name: string) => "  left out the MCP server " + name + ": not set up on this computer for this project, or not allowed yet. Allow it in Claude Code in the project, then open the desk again",
   noFile: (name: string) => "  left out " + name + ": no such file in the project",
+  noRule: (rule: string) => "  left out the project's permission rule " + rule + ": a path with ../ or ! has no effect in the project either. Write it as an absolute path, //like/this",
   trust: (dir: string) => "  Claude Code may ask once in the new tab whether to trust " + dir + ". Answer there; this waits up to five minutes",
   noTab: "this needs Rex, and no tab could be opened there. Nothing changed",
   notUp: (address: string) => "the new session " + address + " did not come up in time. Nothing changed. Look at its tab: it may ask something. Then close it and run the command again",
@@ -77,6 +78,7 @@ const zh: typeof en = {
   badFile: (path, why) => path + "：" + why + "，未改动",
   left: (name) => "  没带 MCP " + name + "：这台电脑上没给这个项目配过，或者还没允许。先在项目里的 Claude Code 允许它，再重新开",
   noFile: (name) => "  没带 " + name + "：项目里没有这个文件",
+  noRule: (rule) => "  没带项目的权限规则 " + rule + "：带 ../ 或 ! 的路径在项目里也不起作用。要生效就写成绝对路径，//这样/开头",
   trust: (dir) => "  新标签里 Claude Code 可能会问一次要不要信任 " + dir + "，在那里回答。这边最多等五分钟",
   noTab: "要有 Rex 才行，没能在里面打开标签，未改动",
   notUp: (address) => "新会话 " + address + " 没有及时起来，未改动。看一下它的标签，可能在等人确认。处理完关掉它，再运行一次",
@@ -159,23 +161,59 @@ export function serversOf(project: string, home: string): Record<string, unknown
   return Object.fromEntries([...Object.entries(user.mcpServers ?? {}), ...shared, ...Object.entries(here.mcpServers ?? {})].filter(([name]) => !refused.has(name)));
 }
 
-export interface Desk { note: DeskNote; start: Start; /** Named by the project and not taken. */ left: { mcp: string[]; read: string[] }; files: Record<string, string> }
+export interface Rules { deny: string[]; ask: string[] }
+/** Where Claude Code keeps this project's own settings: beside it, and the local file at the root of the main checkout. */
+function settingsOf(project: string): string[] {
+  const git = Bun.spawnSync(["git", "-C", project, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { stdout: "pipe", stderr: "ignore" });
+  const [top, common] = git.exitCode === 0 ? git.stdout.toString().trim().split("\n") : [];
+  const roots = [project, ...(top ? [top] : []), ...(common && basename(common) === ".git" ? [dirname(common)] : [])];
+  return [...new Set([join(project, ".claude", "settings.json"), ...roots.map((r) => join(r, ".claude", "settings.local.json"))])];
+}
+/** What the project forbids or wants asked. Claude Code does not read it from an --add-dir directory (tried with 2.1), so the desk
+ * brings it along. Never what the project allows. Paths count from the project there and would count from the desk here. */
+export function rulesOf(project: string, T = en): Rules & { left: string[] } {
+  const out = { deny: new Set<string>(), ask: new Set<string>() }, left = new Set<string>();
+  const root = "/" + project.replace(/[\\[\]*?!#]/g, (c) => "\\" + c); // patterns are those of .gitignore
+  for (const path of settingsOf(project)) {
+    if (!existsSync(path)) continue;
+    let got: { permissions?: Record<string, unknown> } | null;
+    // Not to be read: opening the desk without its rules would allow more than the project does.
+    try { got = JSON.parse(readFileSync(path, "utf8")); } catch { throw new Error(T.badFile(path, "not valid JSON")); }
+    for (const kind of ["deny", "ask"] as const) {
+      const rules = got?.permissions?.[kind];
+      for (const rule of Array.isArray(rules) ? rules : []) {
+        if (typeof rule !== "string") continue;
+        const [, tool, pattern] = /^(Read|Edit)\((.+)\)$/s.exec(rule) ?? [];
+        if (tool === undefined || pattern === undefined || /^(\/\/|~\/)/.test(pattern)) { out[kind].add(rule); continue; }
+        if (pattern.startsWith("!") || pattern.split("/").includes("..")) { left.add(rule); continue; }
+        const bare = pattern.replace(/^\.\//, "");
+        if (pattern.startsWith("/")) { out[kind].add(tool + "(" + root + pattern + ")"); continue; }
+        out[kind].add(rule); // newer versions apply it in every directory of the session
+        // Without a slash inside it holds at any depth.
+        out[kind].add(tool + "(" + root + (bare.slice(0, -1).includes("/") ? "/" : "/**/") + bare + ")");
+      }
+    }
+  }
+  return { deny: [...out.deny], ask: [...out.ask], left: [...left] };
+}
+
+export interface Desk { note: DeskNote; start: Start; /** The project's rules that it brings. */ rules: Rules; /** Named by the project and not taken. */ left: { mcp: string[]; read: string[]; rules: string[] }; files: Record<string, string> }
 /** Works out what the session gets; writes nothing. `only`: the MCP servers it had, when a fresh session takes over. */
 export function plan(chat: string, project: string, o: { env: NodeJS.ProcessEnv; lang: Locale; mode?: string; only?: readonly string[] }): Desk {
   const T = deskMessages(o.lang), home = o.env.HOME || homedir();
   let dir: string;
   try { dir = realpathSync(resolve(project)); if (!statSync(dir).isDirectory()) throw Error(); } catch { throw new Error(T.noProject(project)); }
-  const wish = wishOf(dir, T), servers = serversOf(dir, home);
+  const { left: lost, ...rules } = rulesOf(dir, T), wish = wishOf(dir, T), servers = serversOf(dir, home);
   const inside = (f: string) => { try { const at = relative(dir, realpathSync(join(dir, f))); return at !== "" && !at.startsWith("..") && !isAbsolute(at) && statSync(join(dir, f)).isFile(); } catch { return false; } };
   const mcp = (o.only ?? wish.mcp).filter((n) => servers[n] !== undefined), read = wish.read.filter(inside);
   // Off by name: there is no switch for all of them. ocs stays, without it no work can be handed over.
   const plugins = Object.keys(json(join(home, ".claude", "settings.json")).enabledPlugins ?? {});
   const at = (what: string) => join(deskDir(o.env), chat + what);
   return {
-    note: { project: dir, mcp }, left: { mcp: o.only === undefined ? wish.mcp.filter((n) => !mcp.includes(n)) : [], read: wish.read.filter((f) => !read.includes(f)) },
+    note: { project: dir, mcp }, rules, left: { rules: lost, mcp: o.only === undefined ? wish.mcp.filter((n) => !mcp.includes(n)) : [], read: wish.read.filter((f) => !read.includes(f)) },
     files: {
       [at(".md")]: T.page({ chat, project: dir, read, mcp }),
-      [at(".settings.json")]: JSON.stringify({ autoMemoryEnabled: false, enabledPlugins: Object.fromEntries(plugins.map((p) => [p, p.startsWith("ocs@")])) }),
+      [at(".settings.json")]: JSON.stringify({ autoMemoryEnabled: false, enabledPlugins: Object.fromEntries(plugins.map((p) => [p, p.startsWith("ocs@")])), permissions: rules }),
       [at(".mcp.json")]: JSON.stringify({ mcpServers: Object.fromEntries(mcp.map((n) => [n, servers[n]])) }),
     },
     start: { id: "", pid: 0, cwd: deskDir(o.env), args: ["--strict-mcp-config", "--mcp-config", at(".mcp.json"), "--settings", at(".settings.json"), "--disable-slash-commands",
@@ -186,6 +224,19 @@ export function plan(chat: string, project: string, o: { env: NodeJS.ProcessEnv;
 export function lay(desk: Desk, env: NodeJS.ProcessEnv): void {
   mkdirSync(deskDir(env), { recursive: true, mode: 0o700 });
   for (const [path, text] of Object.entries(desk.files)) writeFileSync(path, text, { mode: 0o600 });
+}
+/** Files of a desk that is not bound yet: `desk open` waits up to five minutes for its session. */
+const LAID_MS = 10 * 60_000;
+/** Deletes the files of groups that no desk follows any more; one of them can hold tokens. `chat`: that one at once.
+ * A running session keeps the settings it was started with. */
+export function clearDesks(members: readonly { chat: string; desk?: DeskNote }[], env: NodeJS.ProcessEnv, at: number, chat?: string): void {
+  const dir = deskDir(env), kept = new Set(members.filter((m) => m.desk !== undefined).map((m) => m.chat));
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    const of = /^(oc_\w+)\.(?:md|settings\.json|mcp\.json)$/.exec(name)?.[1];
+    if (of === undefined || kept.has(of)) continue;
+    try { if (of === chat || at - statSync(join(dir, name)).mtimeMs >= LAID_MS) rmSync(join(dir, name), { force: true }); } catch { /* gone already, or next time */ }
+  }
 }
 export const trusted = (env: NodeJS.ProcessEnv): boolean => json(join(env.HOME || homedir(), ".claude.json")).projects?.[deskDir(env)]?.hasTrustDialogAccepted === true;
 

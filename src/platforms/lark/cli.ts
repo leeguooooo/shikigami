@@ -5,7 +5,7 @@ import { Desk, receiverRunning } from "./oncall.ts";
 import { asleep, dropDrafts, heldDrafts, hold, tell, tellStop } from "./oncall-ask.ts";
 import { exec } from "./oncall-jump.ts";
 import { fresh, freshMessages, openClaude, type FreshDeps } from "./fresh.ts";
-import { deskMessages, lay as layDesk, plan as planDesk, tellGrown, trusted } from "./desk.ts";
+import { clearDesks, deskMessages, lay as layDesk, plan as planDesk, tellGrown, trusted } from "./desk.ts";
 import { startOf } from "./reopen.ts";
 import { cover } from "./cover.ts";
 // `shikigami lark …`: the shared wake commands (src/wake-cli.ts) for Lark, plus the Lark-only ones:
@@ -126,6 +126,7 @@ export function larkWake(lang: Locale): WakeCli {
       if (Date.now() - measured >= SIZES_MS) {
         measured = Date.now();
         const s = readState(c.env), p = party(s), tabs = readTabs(c.env);
+        clearDesks(p.members, c.env, Date.now());
         // Not while somebody waits for an answer, the user is at it or the session is closed. A trusted group waits for the day: the user hears of it.
         await tellGrown(p.members.filter((m) => m.desk !== undefined && p.unanswered?.[m.chat] === undefined && tabs[m.owner]?.gone !== true && !(me !== undefined && held(s, m.chat, me)) && !(m.trusted !== undefined && asleep(Date.now()))), lang, Date.now(), {
           size: (owner) => claudeContext(owner.replace(/^claude-/, ""), c.env),
@@ -166,7 +167,7 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   if (sub === "_refresh" && !rest.length && !parsed.flags.size) return refresh(()=>W.readPoller(env),interval=>W.ensurePoller(interval,env));
   if (sub === "oncall" && (!parsed.flags.size || (rest[0] === "bar" && parsed.flags.size === 1 && parsed.flags.has("json")))) return oncall(rest, {
     members: () => party(readState(env)).members,
-    leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null,
+    leave: (chat, owner) => party(readState(env)).members.some((m) => m.chat === chat && m.owner === owner) && leaveParty(chat, env) !== null && (clearDesks(party(readState(env)).members, env, Date.now(), chat), true),
     transfer: (chat, owner, to) => transferParty(chat, owner, to, env),
   }, (explicit) => W.resolveOwner(explicit, L, env));
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
@@ -241,8 +242,8 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
     const mode = flag("mode");
     if (what !== "open" || rest.length !== 2 || (mode !== undefined && !["default", "auto", "acceptEdits", "plan"].includes(mode))) throw new Error(D.usage);
     const d = planDesk(chat, flag("project") ?? process.cwd(), { env, lang, mode });
-    for (const line of [...d.left.mcp.map(D.left), ...d.left.read.map(D.noFile)]) console.error(line);
-    if (parsed.flags.has("dry-run")) { console.log(JSON.stringify({ ...d.note, left: d.left, command: ["claude", ...d.start.args!], cwd: d.start.cwd })); return; }
+    for (const line of [...d.left.mcp.map(D.left), ...d.left.read.map(D.noFile), ...d.left.rules.map(D.noRule)]) console.error(line);
+    if (parsed.flags.has("dry-run")) { console.log(JSON.stringify({ ...d.note, rules: d.rules, left: d.left, command: ["claude", ...d.start.args!], cwd: d.start.cwd })); return; }
     if (member !== undefined && parsed.flags.has("all")) throw new Error(D.keeps);
     const deps = freshDeps(chat), asks = !trusted(env), patience = asks ? 5 * 60_000 : undefined, brief = briefOf();
     if (asks) console.error(D.trust(d.start.cwd));
@@ -253,7 +254,7 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
       const session = seen === null ? undefined : (JSON.parse(seen) as { session_id?: string }).session_id;
       layDesk(d, env);
       const made = await openClaude({ args: d.start.args!, cwd: d.start.cwd, tab: partyTitle(name) || name, task: D.wait(name) + (brief?.trim() ? "\n\n" + briefing(env, chat, brief, H).join("\n") : ""), room: session === undefined ? { label: partyTitle(name) || name } : { session }, patience }, deps);
-      if (made === "none") throw new Error(D.noTab);
+      if (made === "none") { clearDesks(party(readState(env)).members, env, Date.now(), chat); throw new Error(D.noTab); }
       if ("late" in made) throw new Error(D.notUp(made.late));
       to = made.up;
       await cmdLark({ positional: ["party", "join", chat], flags: new Map<string, string | true>([["to", to], ["keep", true], [parsed.flags.has("all") ? "all" : "mention-only", true]]) }, lang, env);
@@ -263,21 +264,25 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
     await W.reportPoller(L, env);
     return;
   }
-  if (sub === "party") return partyCommand(rest, parsed, lang, env, {
-    moved: (chat) => (party(readState(env)).members.some((m) => m.chat === chat && m.former !== undefined) ? movedOn(readState(env), chat, whoAmI(env)) : undefined),
-    dropHeld: (chat) => { if (receiverRunning()) dropDrafts(new Desk(), chat); },
-    hold: async (m) => {
-      if (!receiverRunning()) throw new Error(partyMessages(lang).partyHoldOff);
-      const desk = new Desk(), got = await hold(desk, W.resolveOwner(undefined, L, env), m);
-      return got === "go" ? { go: true } : { go: false, id: got.id };
-    },
-    stopped: (m) => tellStop(new Desk(), m.title, m.why),
-    resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
-    selfUser: async (run) => (await selfIds(run)).user,
-    followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env, "user", true),
-    reportPoller: () => W.reportPoller(L, env),
-    autostartPlan: () => larkAutostartPlan(env),
-  });
+  if (sub === "party") {
+    await partyCommand(rest, parsed, lang, env, {
+      moved: (chat) => (party(readState(env)).members.some((m) => m.chat === chat && m.former !== undefined) ? movedOn(readState(env), chat, whoAmI(env)) : undefined),
+      dropHeld: (chat) => { if (receiverRunning()) dropDrafts(new Desk(), chat); },
+      hold: async (m) => {
+        if (!receiverRunning()) throw new Error(partyMessages(lang).partyHoldOff);
+        const desk = new Desk(), got = await hold(desk, W.resolveOwner(undefined, L, env), m);
+        return got === "go" ? { go: true } : { go: false, id: got.id };
+      },
+      stopped: (m) => tellStop(new Desk(), m.title, m.why),
+      resolveOwner: (explicit) => W.resolveOwner(explicit, L, env),
+      selfUser: async (run) => (await selfIds(run)).user,
+      followed: (run, chat) => nameAfterChat(run, chat, flag("to"), env, "user", true),
+      reportPoller: () => W.reportPoller(L, env),
+      autostartPlan: () => larkAutostartPlan(env),
+    });
+    if (rest[0] === "leave") clearDesks(party(readState(env)).members, env, Date.now(), rest[1]);
+    return;
+  }
 
   switch (sub) {
     case "migrate": {

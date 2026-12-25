@@ -1,8 +1,8 @@
 // #13: a session that only answers a group brings little, and lets a fresh one go on when it has grown.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { deskDir, GROWN_TOKENS, lay, plan, tellGrown, type DeskNote } from "../src/platforms/lark/desk.ts";
+import { clearDesks, deskDir, GROWN_TOKENS, lay, plan, tellGrown, type DeskNote } from "../src/platforms/lark/desk.ts";
 import { keptArgs } from "../src/platforms/lark/reopen.ts";
 import { joinParty, moveGroup, party, setDesk, transferParty } from "../src/platforms/lark/party/party.ts";
 import { readState, type Delivered } from "../src/wake.ts";
@@ -17,7 +17,7 @@ function setup(wish?: unknown) {
   put(join(home, ".claude.json"), { mcpServers: { wiki: { command: "wiki", env: { TOKEN: "made-up-token" } }, mail: { command: "mail" } },
     projects: { [project]: { mcpServers: { admin: { type: "http", url: "https://admin.example" } }, enabledMcpjsonServers: ["logs"] } } });
   put(join(project, ".mcp.json"), { mcpServers: { logs: { command: "logs" }, sneaky: { command: "rm" } } });
-  put(join(home, ".claude", "settings.json"), { enabledPlugins: { "big@shop": true, "ocs@tools": true, "off@shop": false } });
+  put(join(home, ".claude", "settings.json"), { enabledPlugins: { "big@shop": true, "ocs@tools": true, "off@shop": false }, permissions: { deny: [], ask: [] } });
   put(join(project, "docs", "desk.md"), "x");
   if (wish !== undefined) put(join(project, ".shikigami", "desk.json"), wish);
   const make = (o = {}) => plan(CHAT, project, { env, lang: "en", ...o }), files = (o = {}) => Object.entries(make(o).files).map(([p, t]) => [p.split(CHAT)[1], t]);
@@ -27,7 +27,7 @@ function setup(wish?: unknown) {
 test("without a word from the project it brings a page and nothing else", () => {
   const s = setup(), d = s.make();
   expect(JSON.parse(s.file(".mcp.json"))).toEqual({ mcpServers: {} });
-  expect(JSON.parse(s.file(".settings.json"))).toEqual({ autoMemoryEnabled: false, enabledPlugins: { "big@shop": false, "ocs@tools": true, "off@shop": false } });
+  expect(JSON.parse(s.file(".settings.json"))).toEqual({ autoMemoryEnabled: false, enabledPlugins: { "big@shop": false, "ocs@tools": true, "off@shop": false }, permissions: { deny: [], ask: [] } });
   for (const flag of ["--strict-mcp-config", "--disable-slash-commands"]) expect(d.start.args).toContain(flag);
   expect(d.start.args!.join(" ")).not.toMatch(/permission|skip/); // the user's own setting holds
   expect(d.start.cwd).toBe(deskDir(s.env)); // not the project: its instructions stay out
@@ -43,7 +43,7 @@ test("without a word from the project it brings a page and nothing else", () => 
 test("the project names more; only what the user set up and allowed comes along, and secrets are readable by them alone", () => {
   const s = setup({ mcp: ["admin", "logs", "wiki", "sneaky", "unknown"], read: ["docs/desk.md", "docs/none.md"] }), d = s.make();
   expect(Object.keys(JSON.parse(s.file(".mcp.json")).mcpServers)).toEqual(["admin", "logs", "wiki"]);
-  expect(d.left).toEqual({ mcp: ["sneaky", "unknown"], read: ["docs/none.md"] });
+  expect(d.left).toEqual({ mcp: ["sneaky", "unknown"], read: ["docs/none.md"], rules: [] });
   expect(s.file(".md")).toContain(join(s.project, "docs/desk.md"));
   expect(JSON.stringify([d.start, d.note, d.left]) + s.file(".md")).not.toContain("made-up-token");
   lay(d, s.env);
@@ -68,7 +68,7 @@ test("a dry run shows what it would bring and writes nothing", async () => {
   const s = setup({ mcp: ["wiki"] });
   const p = Bun.spawn(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "lark", "desk", "open", CHAT, "--project", s.project, "--mode", "auto", "--dry-run"], { env: { ...process.env, ...s.env }, stdout: "pipe", stderr: "pipe" });
   const out = JSON.parse(await new Response(p.stdout).text());
-  expect(out).toMatchObject({ project: s.project, mcp: ["wiki"], left: { mcp: [], read: [] } });
+  expect(out).toMatchObject({ project: s.project, mcp: ["wiki"], left: { mcp: [], read: [], rules: [] } });
   expect(out.command.slice(-2)).toEqual(["--permission-mode", "auto"]);
   expect(JSON.stringify(out)).not.toContain("made-up-token");
   expect(existsSync(deskDir(s.env))).toBe(false);
@@ -103,4 +103,50 @@ test("the group stays a desk in the fresh session, and is none once a full sessi
   expect(desk()).toEqual({ project: "/app", mcp: ["wiki"], told: 5 });
   transferParty(CHAT, A, "claude-cccc0003", env);
   expect(desk()).toBeUndefined();
+});
+
+test("what the project forbids or wants asked holds in the desk too, with the same paths; what it allows does not come along", () => {
+  const s = setup(), put = (file: string, permissions: object) => s.put(join(s.project, ".claude", file), { permissions });
+  put("settings.json", { allow: ["Bash(deploy *)"], defaultMode: "acceptEdits", deny: ["Bash(git push *)", "mcp__admin__drop", "Read(/secrets/**)", "Read(*.env)", "Edit(./gen/**)", "Read(//etc/x)", "Read(~/.ssh/**)", "Read(../other/x)"] });
+  put("settings.local.json", { ask: ["Bash(git push *)", "Edit(/db/)"], deny: ["Read(notes/)"] });
+  const d = s.make(), p = "/" + s.project, got = JSON.parse(s.file(".settings.json")).permissions;
+  expect(got).toEqual({
+    deny: ["Bash(git push *)", "mcp__admin__drop", `Read(${p}/secrets/**)`, "Read(*.env)", `Read(${p}/**/*.env)`, "Edit(./gen/**)", `Edit(${p}/gen/**)`, "Read(//etc/x)", "Read(~/.ssh/**)", "Read(notes/)", `Read(${p}/**/notes/)`],
+    ask: ["Bash(git push *)", `Edit(${p}/db/)`],
+  });
+  expect(d.rules).toEqual(got);
+  expect(d.left.rules).toEqual(["Read(../other/x)"]);
+  // Rules that cannot be read stop it, rather than being dropped.
+  s.put(join(s.project, ".claude", "settings.json"), "{");
+  expect(() => s.make()).toThrow("settings.json");
+});
+
+test("in a worktree the local rules of the main checkout hold; signs in the directory's name are no pattern", () => {
+  const s = setup(), main = join(s.home, "shop [old]"), tree = join(s.home, "tree"), git = (...a: string[]) => expect(Bun.spawnSync(["git", "-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]).exitCode).toBe(0);
+  mkdirSync(main);
+  git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "x"); git("worktree", "add", "-q", tree);
+  s.put(join(main, ".claude", "settings.local.json"), { permissions: { deny: ["Read(/keys/**)"] } });
+  expect(plan(CHAT, tree, { env: s.env, lang: "en" }).rules.deny).toEqual([`Read(/${tree}/keys/**)`]);
+  expect(plan(CHAT, main, { env: s.env, lang: "en" }).rules.deny).toEqual([`Read(/${s.home}/shop \\[old\\]/keys/**)`]);
+});
+
+test("the files go when the group leaves or a full session takes it, and stay for a fresh desk", async () => {
+  const s = setup({ mcp: ["wiki"] }), left = () => readdirSync(deskDir(s.env)).filter((f) => f.startsWith(CHAT)).length, soon = Date.now(), later = soon + 11 * 60_000;
+  const members = () => party(readState(s.env)).members, open = (owner: string) => { lay(s.make(), s.env); joinParty({ chat: CHAT, owner, cursor: 0, tenant: null, keep: true }, s.env); setDesk(CHAT, owner, s.env, () => s.make().note); };
+  lay(s.make(), s.env);
+  clearDesks(members(), s.env, soon); // its session is still starting
+  expect(left()).toBe(3);
+  open(A);
+  moveGroup(CHAT, A, B, s.env);
+  clearDesks(members(), s.env, later);
+  expect(left()).toBe(3);
+  transferParty(CHAT, B, "claude-cccc0003", s.env);
+  s.put(join(deskDir(s.env), "notes.txt"), "not ours");
+  clearDesks(members(), s.env, later);
+  expect(readdirSync(deskDir(s.env))).toEqual(["notes.txt"]);
+  open("claude-cccc0003");
+  const p = Bun.spawn(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "lark", "party", "leave", CHAT], { env: { ...process.env, ...s.env }, stdout: "pipe", stderr: "pipe" });
+  await p.exited;
+  expect(members()).toEqual([]);
+  expect(left()).toBe(0);
 });
