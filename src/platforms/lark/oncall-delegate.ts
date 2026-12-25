@@ -169,7 +169,7 @@ export const delegateWords: Record<Locale, Words> = {
     objected: (yes, no, said) => "↪️ " + yes + " 同意过，后来 " + no + " 反对" + (said ? "：「" + said + "」" : "") + "。会话还没动手，已经停下，等你定。", late: (no, text, said) => "⚠️ " + no + " 反对一件已经动手的事" + (said ? "：「" + said + "」" : "") + "。会话已经收到，会先停下。事情是：" + text, nudge: "这个你看行吗？回这条就行",
   },
   en: {
-    title: "People who decide for you", none: "Nobody yet. Tell a session “ask Karl about things in this group” or “about this project”: it suggests that, and you confirm it here",
+    title: "People who decide for you", none: "Nobody yet. Tell a session “ask Tess about things in this group” or “about this project”: it suggests that, and you confirm it here",
     scope: enScope, set: (s, p) => enScope(s) + ": " + names(p, ", "), graveOn: "also what is high-risk", grave: "Also what is high-risk", plain: "Ask me what is high-risk", end: "End", drop: (n) => "Remove " + n,
     wish: (s, p, by) => "Suggested, " + enScope(s) + ": " + names(p, ", ") + " (by " + by + ")", agree: "Agree", dismiss: "No",
     confirm: (s, p) => (s.kind === "all" ? "Ask " + names(p, ", ") + " instead of you about the requests of every session? This affects all groups and direct chats, except groups and projects with people of their own. " : "Ask " + names(p, ", ") + " instead of you about requests for the " + enScope(s) + "? ")
@@ -189,7 +189,7 @@ export const delegateWords: Record<Locale, Words> = {
     objected: (yes, no, said) => "↪️ " + yes + " が承認したあと、" + no + " が反対しました" + (said ? "：「" + said + "」" : "") + "。セッションは着手前に止めました。あなたが決めてください。", late: (no, text, said) => "⚠️ 着手済みのことに " + no + " が反対しています" + (said ? "：「" + said + "」" : "") + "。セッションには伝え、止めるようにしました。内容: " + text, nudge: "こちら、いかがでしょうか？このメッセージに返信ください",
   },
   es: {
-    title: "Quién decide por ti", none: "Nadie todavía. Dile a una sesión «en este grupo pregunta a Karl» o «para este proyecto»: lo propone y tú lo confirmas aquí",
+    title: "Quién decide por ti", none: "Nadie todavía. Dile a una sesión «en este grupo pregunta a Tess» o «para este proyecto»: lo propone y tú lo confirmas aquí",
     scope: esScope, set: (s, p) => esScope(s) + ": " + names(p, ", "), graveOn: "también lo de alto riesgo", grave: "También lo de alto riesgo", plain: "Lo de alto riesgo, a mí", end: "Quitar", drop: (n) => "Quitar a " + n,
     wish: (s, p, by) => "Propuesta, " + esScope(s) + ": " + names(p, ", ") + " (de " + by + ")", agree: "De acuerdo", dismiss: "No",
     confirm: (s, p) => (s.kind === "all" ? "¿Preguntar a " + names(p, ", ") + " en vez de a ti lo que pida cualquier sesión? Afecta a todos los grupos y chats directos, salvo los grupos y proyectos con personas propias. " : "¿Preguntar a " + names(p, ", ") + " en vez de a ti lo que surja en el " + esScope(s) + "? ")

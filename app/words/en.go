@@ -180,7 +180,7 @@ var en = Text{
 	},
 	TrustSection: "Trust", TrustAll: "Trust all colleagues", TrustAllSub: "Everybody of your organisation in Lark, nobody from outside",
 	TrustedList: "People and groups you trust", NobodyTrusted: "Nobody yet. What others want you to agree to is asked first",
-	DelegateSection: "People who decide for you", NoDelegates: "Nobody yet. Tell a session “ask Karl about this group”: it suggests that, and you confirm it here",
+	DelegateSection: "People who decide for you", NoDelegates: "Nobody yet. Tell a session “ask Tess about this group”: it suggests that, and you confirm it here",
 	GraveToo: "Also what is high-risk", GraveSub: "What cannot be undone, production, deleting data, spending, and access or secrets. While off, these come to you",
 	EndIt: "End", LookAt: "Look…", NotThem: "No",
 	ScopeName: func(scope, name string) string {

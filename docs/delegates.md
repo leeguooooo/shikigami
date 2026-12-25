@@ -6,7 +6,7 @@ Sessions put what they may not decide themselves [to you](oncall.md#decisions-th
 
 ## Set it up
 
-Tell a session: "for this group, ask Karl" or "ask Karl and Mia about project Starmap". It looks the people up in Lark and suggests them. The suggestion waits for you on the on-call tab under **People who decide for you**, and in the Mac app under **Settings > People who decide for you**. Read who it is and what they would decide, then agree. A suggestion lapses after three days.
+Tell a session: "for this group, ask Tess" or "ask Tess and Mia about project Starmap". It looks the people up in Lark and suggests them. The suggestion waits for you on the on-call tab under **People who decide for you**, and in the Mac app under **Settings > People who decide for you**. Read who it is and what they would decide, then agree. A suggestion lapses after three days.
 
 | Setting | Counts for |
 | --- | --- |

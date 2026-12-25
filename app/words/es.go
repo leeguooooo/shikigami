@@ -172,7 +172,7 @@ var es = Text{
 	},
 	TrustSection: "Confianza", TrustAll: "Confiar en todos los colegas", TrustAllSub: "Todos los de tu organización en Lark, nadie de fuera",
 	TrustedList: "Personas y grupos de confianza", NobodyTrusted: "Nadie todavía. Lo que pidan los demás se te consulta antes",
-	DelegateSection: "Quién decide por ti", NoDelegates: "Nadie todavía. Dile a una sesión «en este grupo pregunta a Karl»: lo propone y tú lo confirmas aquí",
+	DelegateSection: "Quién decide por ti", NoDelegates: "Nadie todavía. Dile a una sesión «en este grupo pregunta a Tess»: lo propone y tú lo confirmas aquí",
 	GraveToo: "También lo de alto riesgo", GraveSub: "Lo que no se puede deshacer, producción, borrar datos, gastos y accesos o secretos. Si está apagado, se te pregunta a ti",
 	EndIt: "Quitar", LookAt: "Ver…", NotThem: "No",
 	ScopeName: func(scope, name string) string {
