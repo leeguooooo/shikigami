@@ -88,7 +88,9 @@ SIMCTL_CHILD_SHIKIGAMI_DEMO=normal xcrun simctl launch booted com.leeguooooo.shi
 The simulator has no camera: copy the link on the Mac and paste it there, or `xcrun simctl openurl booted <link>`.
 Mail and chat apps do not open links of the app's own scheme. `shikigami lark oncall phone` therefore gives out one to
 a small page, `pair/index.html` on the branch `gh-pages`, which opens the app. For a real phone,
-`testflight.sh --upload` builds the app, has Apple sign it and sends it to TestFlight.
+`testflight.sh --upload` builds the app, has Apple sign it and sends it to TestFlight. After the Mac app is released,
+`phone/autorelease.sh` does that by itself with the same version, if `ASC_KEY_ID` and `ASC_ISSUER_ID` were given to
+`autorelease.sh --install` and something changed that the phone shows.
 `PAIR_REAL=1 go test ./pair` tries the tunnel over the real relays.
 
 | | |
