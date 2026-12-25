@@ -180,6 +180,19 @@ var en = Text{
 	},
 	TrustSection: "Trust", TrustAll: "Trust all colleagues", TrustAllSub: "Everybody of your organisation in Lark, nobody from outside",
 	TrustedList: "People and groups you trust", NobodyTrusted: "Nobody yet. What others want you to agree to is asked first",
+	DelegateSection: "People who decide for you", NoDelegates: "Nobody yet. Tell a session “ask Tess about this group”: it suggests that, and you confirm it here",
+	GraveToo: "Also what is high-risk", GraveSub: "What cannot be undone, production, deleting data, spending, and access or secrets. While off, these come to you",
+	EndIt: "End", LookAt: "Look…", NotThem: "No",
+	ScopeName: func(scope, name string) string {
+		switch scope {
+		case "group":
+			return fmt.Sprintf("Group “%s”", name)
+		case "project":
+			return fmt.Sprintf("Project “%s”", name)
+		}
+		return "Everywhere"
+	},
+	SuggestedBy: named("Suggested by “%s”, waits for you"), WaitsFor: named("Waiting for %s"),
 	LearnSection: "Who does what", KeepLearning: "Learn from Lark chats", LearnOff: "Not learning. What was noted is kept", LearnSoon: "Starts in a moment",
 	ForgetAll: "Forget everything", ForgetSub: "Deletes what was noted about who does what, and stops learning", Forget: "Forget…",
 	Learned: named("Last look %s. Goes on with new messages"),
@@ -235,6 +248,8 @@ var en = Text{
 		desk.Leave:    {Title: named("Stop following “%s”?"), Body: body("You stay in the group, and the session stays open."), Yes: "Stop following", Danger: true},
 		desk.Trust:    {Title: named("Trust “%s”?"), Body: body("The AI may agree to what they ask and do it without asking you." + stillAsksEn), Yes: "Trust"},
 		desk.Free:     {Title: fixed("Switch on Free hand?"), Body: body("Every session then does what can be undone without asking you, including production releases, changes to test systems and access opened for a while. Each step is noted with how to undo it, and you get a summary at 9:00 and 21:00. Deleting data, spending, revoking a key in use and anything else that cannot be undone is left undone, without a message to you: it is in the same summary, and is done only if you say so. The session itself judges what can be undone. Requests that wait for you now go back to their sessions, to follow this rule."), Yes: "Switch on"},
+		desk.Appoint:  {Title: fixed("Let them decide for you?"), Body: body("Check who it is, and what they would decide."), Yes: "Agree"},
+		desk.Grave:    {Title: fixed("Let them decide high-risk matters too?"), Body: body("Otherwise these always come to you."), Yes: "Let them decide", Danger: true},
 		desk.TrustAll: {Title: fixed("Trust all colleagues?"), Body: body("The AI may agree to what anybody of your organisation in Lark asks and do it without asking you. People from outside are not included." + stillAsksEn), Yes: "Trust all colleagues"},
 		desk.Learn:    {Title: fixed("Learn from Lark chats?"), Body: body("Reads the chats you wrote in during the last 30 days, at most 40. The text goes to the model that writes the drafts. The result stays on this Mac."), Yes: "Start learning"},
 		desk.Forget:   {Title: fixed("Forget who does what?"), Body: body("Everything noted is deleted, and learning stops. This cannot be undone."), Yes: "Forget everything", Danger: true},
@@ -244,6 +259,7 @@ var en = Text{
 		desk.Open: named("Opened “%s”"), desk.Close: named("Closed “%s”. It opens again at any time"),
 		desk.Agree: fixed("Agreed. The session goes on"), desk.Refuse: fixed("The session was told not to"), desk.Later: fixed("You are asked again at 9:00"),
 		desk.Cover: named("Covering “%s”"), desk.Hold: named("Paused “%s”"), desk.TurnOff: named("Turned off “%s”"), desk.Leave: named("No longer following “%s”"),
+		desk.Appoint: fixed("Set"), desk.Unappoint: fixed("Ended"),
 		desk.Unwatch: fixed("No longer waiting for that mail"), desk.MailStart: fixed("Looking for new mail"),
 		desk.Reopen: named("Reopened the session of “%s”"), desk.Forget: fixed("Everything is forgotten"),
 	},

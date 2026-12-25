@@ -124,6 +124,7 @@ Mac 上的[值班服务](docs/oncall.zh-CN.md#安装)从 v0.4.0 起支持群代�
 | --- | --- |
 | 用一条自己的飞书任务验证轮询 | [配置影子模式](docs/configuration.zh-CN.md#先验证读取) |
 | 离开时让式神代答飞书 | [24 小时值班](docs/oncall.zh-CN.md) |
+| 某个群或项目的事让同事替你定 | [让别人替你决定](docs/delegates.zh-CN.md) |
 | 到时候帮你问人一句，有回音叫你 | [跟进](docs/oncall.zh-CN.md#跟进到时候帮你问一句) |
 | 等同事回复后唤醒原来的开发会话 | [飞书消息跟进](docs/lark.md) · [钉钉、微信、Slack、Telegram 和邮件](docs/platforms.zh-CN.md#回复唤醒) |
 | 把一个私聊交给专门的会话 | [交接私聊](docs/handoff.zh-CN.md) |

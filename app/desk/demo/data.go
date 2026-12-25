@@ -29,7 +29,7 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 	s := desk.Snapshot{
 		Version: "0.27.0", Started: ago(3*24*60 + 75), Checked: now.Add(-12 * time.Second), Healthy: 0.992, WeChatReady: true,
 	}
-	s.Mail = &desk.Mailbox{}
+	s.Mail, s.Delegates = &desk.Mailbox{}, []desk.Delegate{}
 	if scene == Empty {
 		s.Healthy, s.Started, s.WeChatReady = 1, ago(4), false
 		return s
@@ -39,6 +39,7 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 			Text: n["a1"]},
 		{ID: "a2", From: n["s1"], At: ago(23), CanOpen: true, CanLater: true, To: n["c2"],
 			Text: n["a2"]},
+		{ID: "a3", From: n["s3"], At: ago(31), CanOpen: true, WaitsFor: n["c1"], Text: n["a3"]},
 	}
 	s.Chats = []desk.Chat{
 		{ID: "c1", Name: n["c1"], App: desk.Lark, Scope: desk.Person, State: desk.Covered, Session: desk.Idle, Trusted: true, Last: ago(2)},
@@ -83,6 +84,8 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 		{Tag: tags[5], People: 1, Rule: desk.RuleOff},
 	}
 	s.Free = &desk.FreeHand{On: true, Done: 3}
+	s.Delegates = []desk.Delegate{{ID: "group:c2", Scope: "group", Name: n["c2"], People: []desk.Decider{{ID: "p1", Name: n["c1"]}, {ID: "p2", Name: n["c4"]}}}}
+	s.Suggested = []desk.Delegate{{ID: "all", Scope: "all", From: n["s2"], People: []desk.Decider{{ID: "p5", Name: n["p5"]}}}}
 	s.Learning = desk.Learning{On: true, Last: ago(140), Known: 7}
 	switch scene {
 	case Paused:

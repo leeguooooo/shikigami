@@ -114,12 +114,12 @@ func TestReturnDoesNotAgree(t *testing.T) {
 	b.click("同意…")
 	b.tt.Key(0, ui.KeyEnter)
 	b.settle()
-	if n := len(b.m.snap.Peek().Asks); n != 2 {
+	if n := len(b.m.snap.Peek().Asks); n != 3 {
 		t.Fatalf("%d requests left", n)
 	}
 	b.click("同意…")
 	b.click("同意")
-	if n := len(b.m.snap.Peek().Asks); n != 1 {
+	if n := len(b.m.snap.Peek().Asks); n != 2 {
 		t.Fatalf("%d requests left", n)
 	}
 }

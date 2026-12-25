@@ -172,6 +172,19 @@ var es = Text{
 	},
 	TrustSection: "Confianza", TrustAll: "Confiar en todos los colegas", TrustAllSub: "Todos los de tu organización en Lark, nadie de fuera",
 	TrustedList: "Personas y grupos de confianza", NobodyTrusted: "Nadie todavía. Lo que pidan los demás se te consulta antes",
+	DelegateSection: "Quién decide por ti", NoDelegates: "Nadie todavía. Dile a una sesión «en este grupo pregunta a Tess»: lo propone y tú lo confirmas aquí",
+	GraveToo: "También lo de alto riesgo", GraveSub: "Lo que no se puede deshacer, producción, borrar datos, gastos y accesos o secretos. Si está apagado, se te pregunta a ti",
+	EndIt: "Quitar", LookAt: "Ver…", NotThem: "No",
+	ScopeName: func(scope, name string) string {
+		switch scope {
+		case "group":
+			return fmt.Sprintf("Grupo «%s»", name)
+		case "project":
+			return fmt.Sprintf("Proyecto «%s»", name)
+		}
+		return "En todas partes"
+	},
+	SuggestedBy: named("Propuesta de «%s», espera tu respuesta"), WaitsFor: named("Espera a %s"),
 	LearnSection: "Quién hace qué", KeepLearning: "Aprender de los chats de Lark", LearnOff: "No está aprendiendo. Lo anotado se conserva", LearnSoon: "Empieza enseguida",
 	ForgetAll: "Olvidar todo", ForgetSub: "Borra lo anotado sobre quién hace qué y deja de aprender", Forget: "Olvidar…",
 	Learned: named("Última lectura %s. Sigue con los mensajes nuevos"),
@@ -227,6 +240,8 @@ var es = Text{
 		desk.Leave:    {Title: named("¿Dejar de seguir «%s»?"), Body: body("Sigues en el grupo y la sesión no se cierra."), Yes: "Dejar de seguir", Danger: true},
 		desk.Trust:    {Title: named("¿Confiar en «%s»?"), Body: body("La IA podrá aceptar lo que pida y hacerlo sin preguntarte." + stillAsksEs), Yes: "Confiar"},
 		desk.Free:     {Title: fixed("¿Activar Vía libre?"), Body: body("Todas las sesiones harán sin preguntarte lo que se puede deshacer, incluidas las publicaciones en producción, los cambios en entornos de prueba y los accesos abiertos por un tiempo. Cada paso se anota con cómo deshacerlo, y recibes un resumen a las 9:00 y a las 21:00. Borrar datos, gastar, anular una clave en uso y todo lo que no se puede deshacer no se hace, y tampoco se te escribe: sale en el mismo resumen y solo se hace si lo dices. Lo juzga la propia sesión. Las peticiones que esperan ahora vuelven a sus sesiones para seguir esta regla."), Yes: "Activar"},
+		desk.Appoint:  {Title: fixed("¿Que decidan por ti?"), Body: body("Comprueba quién es y qué decidiría."), Yes: "De acuerdo"},
+		desk.Grave:    {Title: fixed("¿Que decidan también lo de alto riesgo?"), Body: body("Si no, siempre se te pregunta a ti."), Yes: "Que decidan", Danger: true},
 		desk.TrustAll: {Title: fixed("¿Confiar en todos los colegas?"), Body: body("La IA podrá aceptar lo que pidan los de tu organización en Lark y hacerlo sin preguntarte. Los de fuera no cuentan." + stillAsksEs), Yes: "Confiar en todos"},
 		desk.Learn:    {Title: fixed("¿Aprender de los chats de Lark?"), Body: body("Lee los chats en los que escribiste en los últimos 30 días, 40 como máximo. El texto va al modelo que escribe los borradores. El resultado se queda en este Mac."), Yes: "Empezar a aprender"},
 		desk.Forget:   {Title: fixed("¿Olvidar quién hace qué?"), Body: body("Se borra todo lo anotado y se deja de aprender. No se puede deshacer."), Yes: "Olvidar todo", Danger: true},
@@ -236,6 +251,7 @@ var es = Text{
 		desk.Open: named("«%s» está abierta"), desk.Close: named("«%s» está cerrada. Puedes reabrirla cuando quieras"),
 		desk.Agree: fixed("Aceptado. La sesión sigue adelante"), desk.Refuse: fixed("Se avisó a la sesión de que no lo haga"), desk.Later: fixed("Se te vuelve a preguntar a las 9:00"),
 		desk.Cover: named("Cubriendo «%s»"), desk.Hold: named("«%s» en pausa"), desk.TurnOff: named("«%s» desactivado"), desk.Leave: named("Ya no se sigue «%s»"),
+		desk.Appoint: fixed("Listo"), desk.Unappoint: fixed("Quitado"),
 		desk.Unwatch: fixed("Ya no se espera ese correo"), desk.MailStart: fixed("Buscando correo nuevo"),
 		desk.Reopen: named("La sesión de «%s» está abierta otra vez"), desk.Forget: fixed("Todo olvidado"),
 	},

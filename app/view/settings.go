@@ -51,6 +51,7 @@ func (m *Model) settings() {
 			line()
 			m.trustedList()
 		})
+		m.delegateSection()
 		section(t.LearnSection, func() {
 			setting(t.KeepLearning, func() string {
 				l := at().Learning

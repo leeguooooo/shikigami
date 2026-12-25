@@ -166,6 +166,19 @@ var zh = Text{
 	},
 	TrustSection: "信任", TrustAll: "信任所有同事", TrustAllSub: "飞书里本公司的同事，不含外部的人",
 	TrustedList: "单独信任", NobodyTrusted: "还没有。没信任的人要你答应什么，都会先问你",
+	DelegateSection: "替你决定的人", NoDelegates: "还没有。跟会话说「这个群的事问某某」，它提出来，你在这里确认",
+	GraveToo: "高风险的也由 TA 定", GraveSub: "撤不回的事、发生产、删数据、花钱、给权限或密钥。关着时仍然问你",
+	EndIt: "撤掉", LookAt: "看一下…", NotThem: "不用",
+	ScopeName: func(scope, name string) string {
+		switch scope {
+		case "group":
+			return fmt.Sprintf("群「%s」", name)
+		case "project":
+			return fmt.Sprintf("项目「%s」", name)
+		}
+		return "全局"
+	},
+	SuggestedBy: named("「%s」提的，等你确认"), WaitsFor: named("在等 %s 答复"),
 	LearnSection: "熟悉分工", KeepLearning: "从飞书聊天里学习", LearnOff: "没有在学习。记住的会保留", LearnSoon: "马上开始",
 	ForgetAll: "全部忘掉", ForgetSub: "删掉记住的分工，并停止学习", Forget: "忘掉…",
 	Learned: func(ago string) string { return ago + "学过一次，有新消息会接着学" },
@@ -221,6 +234,8 @@ var zh = Text{
 		desk.Leave:    {Title: named("不再跟进「%s」？"), Body: body("你仍在群里，会话也不会关。"), Yes: "不再跟进", Danger: true},
 		desk.Trust:    {Title: named("信任「%s」？"), Body: body("对方托的事，AI 可以直接替你答应、直接做。" + stillAsks), Yes: "信任"},
 		desk.Free:     {Title: fixed("打开「放手做」？"), Body: body("所有会话，能撤回的事都直接做，不再问你，包括发生产、改测试环境、临时放开权限。每件先记下怎么撤回，9 点和 21 点汇总给你。删数据、花钱、作废正在用的密钥，还有别的撤不回的事，会话不做，也不发消息问你，写进同一份汇总，你说一声才做。能不能撤回由会话自己判断。现在等你决定的请示会退回给会话，按这个规则重来。"), Yes: "打开"},
+		desk.Appoint:  {Title: fixed("由 TA 替你决定？"), Body: body("看清下面写的是哪些人、管哪些事。"), Yes: "同意"},
+		desk.Grave:    {Title: fixed("高风险的也由 TA 定？"), Body: body("平时这些事都要问你本人。"), Yes: "交给 TA", Danger: true},
 		desk.TrustAll: {Title: fixed("信任所有同事？"), Body: body("飞书里本公司的同事托的事，AI 可以直接替你答应、直接做，外部的人除外。" + stillAsks), Yes: "信任所有同事"},
 		desk.Learn:    {Title: fixed("从飞书聊天里学习？"), Body: body("会读你最近 30 天说过话的聊天，最多 40 个。内容交给写草稿的模型处理，结果只存在这台 Mac。"), Yes: "开始学习"},
 		desk.Forget:   {Title: fixed("忘掉所有分工？"), Body: body("记住的内容会删掉，学习也会停。这一步不能撤销。"), Yes: "全部忘掉", Danger: true},
@@ -230,6 +245,7 @@ var zh = Text{
 		desk.Open: named("已打开「%s」"), desk.Close: named("已关闭「%s」，随时能开回来"),
 		desk.Agree: fixed("已同意，会话会接着做"), desk.Refuse: fixed("已告诉会话不要做"), desk.Later: fixed("明早 9 点再问你"),
 		desk.Cover: named("已接管「%s」"), desk.Hold: named("已暂停「%s」"), desk.TurnOff: named("已关闭「%s」"), desk.Leave: named("不再跟进「%s」"),
+		desk.Appoint: fixed("设好了"), desk.Unappoint: fixed("撤掉了"),
 		desk.Unwatch: fixed("不等这封邮件了"), desk.MailStart: fixed("开始查新邮件了"),
 		desk.Reopen: named("「%s」的会话已重新打开"), desk.Forget: fixed("已全部忘掉"),
 	},

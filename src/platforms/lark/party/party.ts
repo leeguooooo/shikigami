@@ -1,5 +1,6 @@
 import { investigationHint } from "../investigation.ts";
-import {control, covered, enqueue, held, heldBy, markHuman, unspeak} from "../routing.ts";
+export { selfNameHits } from "../self-name.ts";
+import {control, covered, enqueue, held, heldBy, isAnswer, markHuman, unspeak} from "../routing.ts";
 import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
 import { concerned, knows } from "../know.ts";
@@ -111,6 +112,8 @@ export interface PartyState {
   sends: Record<string, number>;
   /** chat → when a send started and is not known to have finished. */
   pending: Record<string, number>;
+  /** message → who is asked in it for a session (oncall-deputy.ts): their reply is that session's, and wakes nobody else. */
+  asked?: Record<string, string[]>;
   /** Ids our agent sent. */
   sent: string[];
   /** Ids of our own messages (agent or typed): a reply to one is a reply to us. */
@@ -156,23 +159,6 @@ export const ASK_TTL_MS = 3 * 86_400_000;
 export const ASK_PENDING = "OneSecond";
 
 export { commitmentHits } from "../commitment.ts";
-
-/** The user's own names that `text` uses, outside an @-mention (#130): the agent speaks as the user, so naming
- * them reads as the user talking about themselves in the third person. ASCII names match as whole words, any case. */
-export function selfNameHits(text: string, names: ReadonlyArray<string>): string[] {
-  const hits = new Set<string>();
-  for (const raw of names) {
-    const name = raw.trim();
-    if ([...name].length < 2) continue;
-    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // Not inside an identifier: a branch (fix/leo-zt1-x), a path (/Users/leo/), a mail (leo@…) or a host (leo.dev).
-    const re = /^[\x00-\x7f]+$/.test(name)
-      ? new RegExp("(?<![A-Za-z0-9_@/.\\-])" + esc + "(?![A-Za-z0-9_@/\\-]|\\.\\w)", "i")
-      : new RegExp("(?<![A-Za-z0-9_@/.\\-])" + esc + "(?![A-Za-z0-9_@/\\-]|\\.\\w)");
-    if (re.test(text)) hits.add(name);
-  }
-  return [...hits];
-}
 
 export { verdict };
 
@@ -489,7 +475,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       } else {
         const state = party(readState(env));
         const current = state.members.find((x) => x.chat === chat);
-        const kind = current === undefined ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
+        const kind = current === undefined || isAnswer(readState(env), m) ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
         if (current !== undefined) countTurn(m, chat, kind === "mention" || kind === "reply", env);
         if (current !== undefined && kind !== null) {
           if (batch.length === 0) beforeBatch = reached;

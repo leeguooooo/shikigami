@@ -42,13 +42,15 @@ import { ANSWER_MS, Trials } from "./oncall-trial.ts";
 import { requestHits } from "./request.ts";
 import { TRUSTED, trusts, type Trusted } from "./trust.ts";
 import { openAsks, pollAsks, standing } from "./oncall-ask.ts";
+import { settings, wishes } from "./oncall-delegate.ts";
+import { pollDelegates } from "./oncall-deputy.ts";
 import { freeHand, given } from "./oncall-mandate.ts";
 import { byMessage, followList, followups } from "./followup.ts";
 import { background, careOf, knowStatus, larkReader, learn, reviewed } from "./know.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
-import { binding, control, held, publish } from "./routing.ts";
+import { binding, control, held, isAnswer, publish } from "./routing.ts";
 import { handed, UNREAD_MS } from "./absent-holder.ts";
 import { canWait, handedTo, updateState, readState } from "../../wake.ts";
 import { larkTime, type LarkMessage } from "./chat.ts";
@@ -163,7 +165,7 @@ export class Desk {
     return read;
   }
   /** When reactions were last read: on open requests, and on the menu. */
-  looked = { asks: 0, menu: "", menuAt: 0 };
+  looked = { asks: 0, menu: "", menuAt: 0, chats: {} as Record<string, number> };
   /** Opens the closed session of a group again. */
   reopen = reopener(process.env, exec);
 
@@ -305,10 +307,12 @@ export class Desk {
       review: reviewed(this),
       know: this.app === "lark" ? knowStatus(this) : null,
       followups: followList(this),
-      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text, readOnly: a.readOnly, blocked: a.blocked, offer: a.offer, mandate: a.mandate, final: a.final, left: a.left, later: a.later, follow: a.follow })).sort((a, b) => (a.later ?? 0) - (b.later ?? 0)),
+      asks: openAsks(this).map((a) => ({ id: a.id, owner: a.owner, at: a.at, text: a.text, readOnly: a.readOnly, blocked: a.blocked, offer: a.offer, mandate: a.mandate, final: a.final, left: a.left, later: a.later, follow: a.follow, to: a.to, moved: a.moved })).sort((a, b) => (a.later ?? 0) - (b.later ?? 0)),
       mandates: this.plan() ? given(this) : [],
       free: this.plan() ? freeHand(this) : null,
       reads: this.plan() ? standing(this) : [],
+      delegates: this.app === "lark" && this.plan() ? settings(this) : [],
+      wishes: this.app === "lark" && this.plan() ? wishes(this) : [],
       writing: rooms.filter((r) => r.run && r.status === "drafting").map((r) => r.run!),
       scope: p?.allSince
         ? "all"
@@ -755,9 +759,11 @@ export class Desk {
       this.save(p, r, "review", "gap");
       return;
     }
+    // An answer to what a session asked there goes to that session.
+    const wake = messages.some((x) => x.reply_to) ? this.wake() : undefined;
     const fresh = assignment
       ? messages.filter((m) => assignment.ids.includes(m.message_id!))
-      : messages.slice(0, cut);
+      : messages.slice(0, cut).filter((x) => !wake || !isAnswer(wake, x));
     const m = fresh[0];
     // What the chat's own session sent is not the owner speaking.
     const said = this.get<string[]>("said:" + t.chat) ?? [];
@@ -1307,6 +1313,7 @@ export class Desk {
     this.api.owner = this.plan().owner;
     await this.control();
     await this.alerts();
+    await pollDelegates(this);
     await pollAsks(this);
     await remind(this);
   }

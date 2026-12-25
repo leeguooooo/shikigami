@@ -4,6 +4,7 @@ import type { Plan, Target } from "./oncall-policy.ts";
 import { binding } from "./routing.ts";
 import { decide, letGo, postpone, recall } from "./oncall-ask.ts";
 import { morning, soon } from "./oncall-later.ts";
+import { dropWish, endDelegates, setDelegates, setGrave } from "./oncall-delegate.ts";
 import { end } from "./oncall-mandate.ts";
 import { EVERYBODY } from "./trust.ts";
 import { cancel, followList, move, otherTimes } from "./followup.ts";
@@ -33,6 +34,11 @@ export type Act =
   | { do: "end"; id: string }
   /** Every session does what can be undone without asking, or no longer. */
   | { do: "free"; on: boolean }
+  /** People who decide for the user: agree to a suggestion (`at`: when it was made), or not; end a setting or take one person off it; high-risk matters too (`at`: when it was set). */
+  | { do: "delegate"; key: string; at: number }
+  | { do: "nodelegate"; key: string }
+  | { do: "undelegate"; key: string; id?: string }
+  | { do: "grave"; key: string; at: number; on: boolean }
   /** A follow-up: drop it, choose another time, or move it. `when` is read like the user's own words, such as "2026-12-24 09:00". */
   | { do: "follow"; what: "cancel" | "times"; id: string }
   | { do: "follow"; what: "move"; id: string; when: string }
@@ -151,6 +157,16 @@ export async function perform(desk: Desk, act: Act, panel: Panel | undefined, no
     case "free":
       if (act.on && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
       letGo(desk, act.on, now);
+      return undefined;
+    case "delegate":
+      if (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined) throw Error("Expired");
+      setDelegates(desk, act.key, act.at, now);
+      return undefined;
+    case "nodelegate": dropWish(desk, act.key); return undefined;
+    case "undelegate": endDelegates(desk, act.key, act.id); return undefined;
+    case "grave":
+      if (act.on && (panel?.kind !== "ask" || panel.then !== act || fresh(panel, now) === undefined)) throw Error("Expired");
+      setGrave(desk, act.key, act.at, act.on);
       return undefined;
     case "answer":
       // A yes needs the whole request on the screen first.

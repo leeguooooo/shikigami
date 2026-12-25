@@ -24,7 +24,7 @@ func service(t *testing.T) (*Service, *time.Time) {
 func TestAsksFirst(t *testing.T) {
 	ctx := context.Background()
 	for _, a := range []desk.Action{
-		{Do: desk.CoverAll}, {Do: desk.GoLive}, {Do: desk.TrustAll}, {Do: desk.Free}, {Do: desk.Learn}, {Do: desk.Forget},
+		{Do: desk.CoverAll}, {Do: desk.GoLive}, {Do: desk.TrustAll}, {Do: desk.Free}, {Do: desk.Learn}, {Do: desk.Forget}, {Do: desk.Appoint, ID: "all"}, {Do: desk.Grave, ID: "group:c2"},
 		{Do: desk.Trust, ID: "c2"}, {Do: desk.Leave, ID: "c2"}, {Do: desk.Agree, ID: "a1"}, {Do: desk.Cover, ID: "o1"}, {Do: desk.Cover, ID: "c11"},
 	} {
 		d, _ := service(t)
