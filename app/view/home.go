@@ -99,10 +99,10 @@ func (m *Model) hero() {
 	})
 }
 
-// due is the requests that wait for an answer now, without those put off or
-// left undone.
+// due is the requests that wait for the user now, without those put off, left
+// undone or put to somebody else.
 func due(asks []desk.Ask) []desk.Ask {
-	return slices.DeleteFunc(slices.Clone(asks), func(a desk.Ask) bool { return a.Left || !a.Later.IsZero() })
+	return slices.DeleteFunc(slices.Clone(asks), func(a desk.Ask) bool { return a.Left || a.WaitsFor != "" || !a.Later.IsZero() })
 }
 
 // forYou is the requests of the sessions, a line each. Agreeing shows the
@@ -111,7 +111,7 @@ func (m *Model) forYou() {
 	t := m.T
 	of := func() []desk.Ask { return m.snap.Get().Asks }
 	section(t.ForYou, func() {
-		ui.For(of, func(a desk.Ask) string { return fmt.Sprint(a.ID, a.Later.Unix(), a.CanLater) }, func(a desk.Ask) {
+		ui.For(of, func(a desk.Ask) string { return fmt.Sprint(a.ID, a.Later.Unix(), a.CanLater, a.WaitsFor) }, func(a desk.Ask) {
 			between(func() bool { l := of(); return len(l) == 0 || l[0].ID == a.ID })
 			m.ask(a)
 		})
@@ -136,6 +136,9 @@ func (m *Model) ask(a desk.Ask) {
 	first, _, _ := strings.Cut(a.Text, "\n")
 	if !a.Later.IsZero() {
 		first = t.AsksAgain(a.Later) + " · " + first
+	}
+	if a.WaitsFor != "" {
+		first = t.WaitsFor(a.WaitsFor) + " · " + first
 	}
 	answers := func() {
 		if a.CanLater {

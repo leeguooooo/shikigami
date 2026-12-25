@@ -164,6 +164,19 @@ var ja = Text{
 	},
 	TrustSection: "信頼", TrustAll: "同僚全員を信頼", TrustAllSub: "Lark の自社の同僚全員。社外の人は含みません",
 	TrustedList: "信頼する人とグループ", NobodyTrusted: "まだいません。ほかの人への約束は先に確認します",
+	DelegateSection: "代わりに決める人", NoDelegates: "まだいません。セッションに「このグループのことは○○さんに聞いて」と伝えると提案が出るので、ここで確認してください",
+	GraveToo: "高リスクのことも任せる", GraveSub: "元に戻せないこと、本番、データ削除、支払い、権限や秘密情報。オフの間はあなたに確認します",
+	EndIt: "解除", LookAt: "確認…", NotThem: "不要",
+	ScopeName: func(scope, name string) string {
+		switch scope {
+		case "group":
+			return fmt.Sprintf("グループ「%s」", name)
+		case "project":
+			return fmt.Sprintf("プロジェクト「%s」", name)
+		}
+		return "すべて"
+	},
+	SuggestedBy: named("「%s」からの提案、確認待ち"), WaitsFor: named("%s の返事待ち"),
 	LearnSection: "誰が何を担当", KeepLearning: "Lark のチャットから学ぶ", LearnOff: "学習は停止中。記録は残っています", LearnSoon: "まもなく始まります",
 	ForgetAll: "すべて忘れる", ForgetSub: "担当の記録を消し、学習を停止します", Forget: "忘れる…",
 	Learned: named("%sに学習。新着があれば続けて学びます"),
@@ -221,6 +234,8 @@ var ja = Text{
 		desk.Leave:    {Title: named("「%s」の担当を終了しますか？"), Body: body("グループには残り、セッションも閉じません。"), Yes: "担当を終了", Danger: true},
 		desk.Trust:    {Title: named("「%s」を信頼しますか？"), Body: body("頼まれたことを、AI が確認なしで引き受けて実行できます。" + stillAsksJa), Yes: "信頼する"},
 		desk.Free:     {Title: fixed("「おまかせ」をオンにしますか？"), Body: body("すべてのセッションが、元に戻せる作業を確認なしで行います。本番リリース、テスト環境の変更、一時的な権限の開放も含みます。戻し方を先に記録し、9 時と 21 時にまとめて知らせます。データ削除、支払い、使用中の鍵の無効化など、元に戻せないことは実行せず、確認のメッセージも送りません。同じまとめに載せ、あなたの返事があったときだけ行います。戻せるかどうかはセッションが判断します。いま判断待ちの依頼は差し戻し、この規則でやり直させます。"), Yes: "オンにする"},
+		desk.Appoint:  {Title: fixed("この人に決めてもらいますか？"), Body: body("誰が、何を決めるのかを確認してください。"), Yes: "同意する"},
+		desk.Grave:    {Title: fixed("高リスクのことも任せますか？"), Body: body("ふだんは必ずあなたに確認します。"), Yes: "任せる", Danger: true},
 		desk.TrustAll: {Title: fixed("同僚全員を信頼しますか？"), Body: body("Lark の自社の同僚から頼まれたことを、AI が確認なしで引き受けて実行できます。社外の人は含みません。" + stillAsksJa), Yes: "同僚全員を信頼"},
 		desk.Learn:    {Title: fixed("Lark のチャットから学びますか？"), Body: body("直近 30 日に発言したチャットを、最大 40 件読みます。内容は下書きを書くモデルに渡され、結果はこの Mac だけに保存します。"), Yes: "学習を始める"},
 		desk.Forget:   {Title: fixed("担当の記録をすべて忘れますか？"), Body: body("記録をすべて消し、学習を停止します。元に戻せません。"), Yes: "すべて忘れる", Danger: true},
@@ -230,6 +245,7 @@ var ja = Text{
 		desk.Open: named("「%s」を開きました"), desk.Close: named("「%s」を閉じました。いつでも開き直せます"),
 		desk.Agree: fixed("承認しました。セッションが続けます"), desk.Refuse: fixed("実行しないよう伝えました"), desk.Later: fixed("明日の朝 9 時にもう一度確認します"),
 		desk.Cover: named("「%s」の対応を始めました"), desk.Hold: named("「%s」を一時停止しました"), desk.TurnOff: named("「%s」の対応を終了しました"), desk.Leave: named("「%s」の担当を終了しました"),
+		desk.Appoint: fixed("設定しました"), desk.Unappoint: fixed("解除しました"),
 		desk.Unwatch: fixed("このメールを待つのをやめました"), desk.MailStart: fixed("新着メールの確認を始めました"),
 		desk.Reopen: named("「%s」のセッションを開き直しました"), desk.Forget: fixed("すべて忘れました"),
 	},

@@ -91,6 +91,8 @@ type Ask struct {
 	// To is the chat the text goes to, for a message held back; empty for
 	// an action.
 	To string
+	// WaitsFor names who is asked instead of the user; empty when it is theirs.
+	WaitsFor string
 	// CanOpen: the session's tab can be shown.
 	CanOpen bool
 	// CanLater: the user can put it off until the morning.
@@ -266,10 +268,13 @@ type Snapshot struct {
 	Rules    []TagRule
 
 	// Free is nil when shikigami is too old to say.
-	Free     *FreeHand
-	TrustAll bool
-	Trusts   []Trusted
-	Learning Learning
+	Free *FreeHand
+	// Delegates is nil when shikigami is too old to say.
+	Delegates []Delegate
+	Suggested []Delegate
+	TrustAll  bool
+	Trusts    []Trusted
+	Learning  Learning
 
 	// Mail is nil when shikigami is too old to say.
 	Mail *Mailbox
@@ -309,6 +314,13 @@ const (
 	TrustAll    Verb = "trustall"
 	DistrustAll Verb = "distrustall"
 
+	// People who decide for the user: what a session suggested, and what is set.
+	Appoint   Verb = "delegate"
+	Dismiss   Verb = "nodelegate"
+	Unappoint Verb = "undelegate"
+	Grave     Verb = "grave"
+	Ungrave   Verb = "ungrave"
+
 	AddTag   Verb = "tag"
 	SetRule  Verb = "rule"
 	Right    Verb = "right"
@@ -338,6 +350,8 @@ type Action struct {
 	Name string `json:"-"` // to show; never decides anything
 	Tag  string `json:"tag,omitempty"`
 	Rule Rule   `json:"rule,omitempty"`
+	// Person is the one to take off a setting; empty for all of them.
+	Person string `json:"person,omitempty"`
 }
 
 // Question is what the service wants to hear a yes to before it acts. The

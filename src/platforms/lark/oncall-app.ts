@@ -15,7 +15,8 @@ import { pollerPath, readState, removeWatch } from "../../wake.ts";
 import { chatPlatform } from "../index.ts";
 import { home, receiverRunning, type Desk } from "./oncall.ts";
 import { localeOf } from "../../i18n.ts";
-import { marks, toChat, type Ask } from "./oncall-ask.ts";
+import { marks, toChat, waitsFor, type Ask } from "./oncall-ask.ts";
+import { delegateWords, settingOf, settings, wishes, type Scope } from "./oncall-delegate.ts";
 import { Phones, sessionAsks } from "./oncall-phone.ts";
 import { clockText, words as followWords } from "./followup.ts";
 import { roster } from "./oncall-absent.ts";
@@ -47,10 +48,10 @@ class Refused extends Error { constructor(public code: Code, message: string = c
 /** Opens something on this Mac and changes nothing about on-call. */
 const LOOKING = ["chat", "session", "open", "pin", "unpin"] as const;
 const ACTING = ["pause", "resume", "all", "unall", "trial", "live", "cover", "hold", "off", "leave", "review", "direct", "reopen", "agree", "refuse", "later",
-  "trust", "distrust", "trustall", "distrustall", "free", "unfree", "tag", "rule", "right", "wrong", "learn", "stoplearn", "forget", "retry", "close", "unwatch", "mailstart"] as const;
+  "trust", "distrust", "trustall", "distrustall", "free", "unfree", "delegate", "nodelegate", "undelegate", "grave", "ungrave", "tag", "rule", "right", "wrong", "learn", "stoplearn", "forget", "retry", "close", "unwatch", "mailstart"] as const;
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
 /** What the app asks for. It names things by ID only: everything else is looked up here. */
-type Wish = { do: Verb; id: string; app: Desk["app"]; tag: string; rule: string };
+type Wish = { do: Verb; id: string; app: Desk["app"]; tag: string; rule: string; person: string };
 type Part = { desk: Desk; act: Act };
 /** The one question that is on the screen. */
 type Open = { id: string; plans: string; parts: { desk: Desk; act: Act; panel: Panel }[]; work?: { at: number; do: () => Promise<void> } };
@@ -149,7 +150,7 @@ export class AppSession {
     const a = (raw ?? {}) as Record<string, unknown>;
     const verb = [...LOOKING, ...ACTING].find((v) => v === a.do);
     if (verb === undefined) return Promise.reject(new Refused("unknown"));
-    const wish: Wish = { do: verb, id: text(a.id), app: a.app === "wechat" ? "wechat" : "lark", tag: text(a.tag, 16).trim(), rule: text(a.rule) };
+    const wish: Wish = { do: verb, id: text(a.id), app: a.app === "wechat" ? "wechat" : "lark", tag: text(a.tag, 16).trim(), rule: text(a.rule), person: text(a.person) };
     // Opening something takes long and does not wait for the switches.
     if (verb === "chat" || verb === "session") return this.open(wish);
     if (verb === "open") return this.resume(wish.id);
@@ -313,6 +314,19 @@ export class AppSession {
       case "trustall": return { parts: [{ desk: lark, act: { do: "trust", id: EVERYBODY, name: "" } }] };
       case "distrustall": return { parts: [{ desk: lark, act: { do: "distrust", id: EVERYBODY, name: "" } }] };
       case "free": case "unfree": return { parts: [{ desk: lark, act: { do: "free", on: w.do === "free" } }] };
+      case "delegate": case "nodelegate": {
+        const x = wishes(lark, this.deps.now()).find((x) => x.key === w.id), l = this.locale ?? localeOf(lark.get("locale"));
+        if (!x) throw new Refused("gone");
+        return w.do === "nodelegate" ? { parts: [{ desk: lark, act: { do: "nodelegate", key: x.key } }] }
+          : { parts: [{ desk: lark, act: { do: "delegate", key: x.key, at: x.at } }], name: x.people.map((p) => p.name).join(", "), detail: delegateWords[l].confirm(x.scope, x.people) };
+      }
+      case "undelegate": case "grave": case "ungrave": {
+        const x = settingOf(lark, w.id), l = this.locale ?? localeOf(lark.get("locale")), who = x?.people.find((p) => p.id === w.person);
+        if (!x || (w.person !== "" && !who)) throw new Refused("gone");
+        const name = who?.name ?? x.people.map((p) => p.name).join(", ");
+        if (w.do === "undelegate") return { parts: [{ desk: lark, act: { do: "undelegate", key: x.key, ...(who ? { id: who.id } : {}) } }], name };
+        return { parts: [{ desk: lark, act: { do: "grave", key: x.key, at: x.at, on: w.do === "grave" } }], name, ...(w.do === "grave" ? { detail: delegateWords[l].confirmGrave(x.scope, x.people) } : {}) };
+      }
       case "learn": case "stoplearn": case "forget":
         return { parts: [{ desk: lark, act: { do: "know", what: w.do === "learn" ? "start" : w.do === "forget" ? "forget" : "stop" } }] };
       case "agree": case "refuse": {
@@ -487,6 +501,7 @@ export class AppSession {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  private scope(s: Scope) { return { scope: s.kind, name: s.kind === "group" ? s.title : s.kind === "project" ? [s.project, ...s.names].join(" / ") : "" }; }
   state() {
     const lark = this.desk, fault = this.fault();
     if (fault === "setup") return { version, fault };
@@ -504,9 +519,11 @@ export class AppSession {
       weChatReady: wechat !== undefined, weChatAll: wechat !== undefined && (wechat.plan().allSince > 0 || wechat.get<Paused | null>("paused")?.all === true),
       // While one app sends for real, this must not claim that nothing goes out.
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : lark.trial(),
-      asks: sessionAsks(lark).sort((a, b) => (a.later ?? 0) - (b.later ?? 0)).map((a) => ({ id: a.id, ...(a.left ? { left: true } : {}), ...(a.later ? { later: iso(a.later) } : a.follow || a.left ? {} : { canLater: true }), from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
+      asks: sessionAsks(lark).sort((a, b) => (a.later ?? 0) - (b.later ?? 0)).map((a) => ({ id: a.id, ...(a.left ? { left: true } : {}), ...(a.later ? { later: iso(a.later) } : a.follow || a.left || a.to ? {} : { canLater: true }), ...(a.to ? { waitsFor: waitsFor(a.to) } : {}), from: this.sessionName(a.owner), at: iso(a.at), canOpen: this.deps.hasRex() && (tabs[a.owner]?.block !== undefined || this.live.some((l) => l.keys.includes(a.owner.toLowerCase()))),
         ...(a.message_for ? { to: this.nameOf(lark, a.message_for.chat), text: this.request(a, this.message(a)) } : { text: this.request(a, a.text) }) })),
       chats: this.desks.flatMap((d) => this.chats(d, tabs)), contacts: this.contacts(), rules, rex: this.deps.hasRex(), mail: this.mail(),
+      delegates: settings(lark).map((x) => ({ id: x.key, ...this.scope(x.scope), people: x.people, grave: x.grave === true })),
+      suggested: wishes(lark, this.deps.now()).map((x) => ({ id: x.key, ...this.scope(x.scope), people: x.people, from: this.sessionName(x.by) })),
       free: { on: s.free !== null, done: s.free?.count ?? 0 }, trustAll: s.trustAll, trusts: this.desks.flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
       learning: { known: k?.noted ?? 0, on: k?.on ?? false, last: iso(k?.at), ...(k?.on && k.left > 0 ? { done: k.total - k.left + 1, total: k.total } : {}) },
     };

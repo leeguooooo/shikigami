@@ -14,6 +14,7 @@ import type { Target as Chat } from "./oncall-policy.ts";
 import { touchBar } from "./oncall-bar.ts";
 import { EVERYBODY } from "./trust.ts";
 import { askWords, laterTime, laterWords, marks } from "./oncall-ask.ts";
+import { delegateWords } from "./oncall-delegate.ts";
 import { freeWords, mandateWords } from "./oncall-mandate.ts";
 import { order, type Fact, type Rule } from "./know.ts";
 import { clockText, timeText, words as followText, type Followed } from "./followup.ts";
@@ -159,7 +160,7 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   for (const a of s.asks) {
     const block = links.pane(a.owner);
     lines.push("  " + time(a.at, lang) + "  " + safe(a.owner), ...whole(a.text), ...marks(a, lang).map((x) => "    " + x), ...(a.later ? ["    " + laterWords[lang].at(laterTime(a.later, lang))] : []));
-    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [askWords[lang].button, a.offer ? act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true, always: true } }) : undefined], [w.noDo, act({ do: "answer", id: a.id, yes: false })], ...(a.later || a.follow || a.left ? [] : (["hour", "morning"] as const).map((to): To[number] => [laterWords[lang][to], act({ do: "later", id: a.id, to })])), [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
+    put("  ", [[w.yesDo, act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true } })], [askWords[lang].button, a.offer ? act({ do: "ask", name: a.text, then: { do: "answer", id: a.id, yes: true, always: true } }) : undefined], [w.noDo, act({ do: "answer", id: a.id, yes: false })], ...(a.later || a.follow || a.left || a.to ? [] : (["hour", "morning"] as const).map((to): To[number] => [laterWords[lang][to], act({ do: "later", id: a.id, to })])), [w.session, block === undefined ? undefined : { kind: "pane", block }]]);
   }
   if (s.reads.length > 0) lines.push("", askWords[lang].list);
   for (const r of s.reads) {
@@ -196,7 +197,7 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
   ]);
   if (panel?.kind === "ask") {
     const name = panel.name === "" ? w.everything : safe(panel.name);
-    lines.push("", panel.then.do === "live" ? w.askLive : panel.then.do === "free" ? freeWords[lang].confirm : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? (panel.then.always ? askWords[lang].confirm : w.askYes) : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name));
+    lines.push("", ...(panel.then.do === "delegate" || panel.then.do === "grave" ? whole(panel.name) : [panel.then.do === "live" ? w.askLive : panel.then.do === "free" ? freeWords[lang].confirm : panel.then.do === "know" ? (panel.then.what === "forget" ? w.askForget : w.askLearn) : panel.then.do === "same" ? d.askJoin(safe(panel.then.keep), safe(panel.then.drop)) : panel.then.do === "answer" ? (panel.then.always ? askWords[lang].confirm : w.askYes) : panel.then.do === "trust" ? (panel.then.id === EVERYBODY ? w.askTrustAll : w.askTrust(name)) : s.trial && panel.then.do !== "leave" ? w.askTrial(app && panel.name === "" ? w.wechat : name) : app && panel.then.do === "all" ? w.askWechat : (panel.then.do !== "leave" ? w.ask : panel.then.direct ? w.dropDirect : w.drop)(name)]));
     if (panel.then.do === "answer") lines.push(...whole(panel.name));
     put("  ", [[w.yes, act(panel.then)], [w.no, act({ do: "close" })]]);
   } else if (panel?.kind === "times") {
@@ -295,6 +296,16 @@ function section(s: Status, lang: Locale, links: Links, app?: "wechat"): { lines
     put(h.title, [s.free ? [h.off, act({ do: "free", on: false })] : [h.on, act({ do: "ask", name: "", then: { do: "free", on: true } })]]);
     lines.push("  " + (s.free ? h.state(s.free.count) : h.hint));
     for (const x of s.free?.last ?? []) lines.push("    " + time(x.at, lang) + "  " + safe(x.text).slice(0, 60) + (x.text.length > 60 ? "…" : ""));
+    lines.push("");
+  }
+  if (!app) {
+    const g = delegateWords[lang];
+    lines.push(g.title);
+    if (s.delegates.length === 0 && s.wishes.length === 0) lines.push("  " + g.none);
+    for (const x of s.delegates) wrap("  " + safe(g.set(x.scope, x.people)) + (x.grave ? " · " + g.graveOn : ""), [
+      x.grave ? [g.plain, act({ do: "grave", key: x.key, at: x.at, on: false })] : [g.grave, act({ do: "ask", name: g.confirmGrave(x.scope, x.people), then: { do: "grave", key: x.key, at: x.at, on: true } })],
+      ...(x.people.length > 1 ? x.people.map((p): To[number] => [label(g.drop(p.name)), act({ do: "undelegate", key: x.key, id: p.id })]) : []), [g.end, act({ do: "undelegate", key: x.key })]]);
+    for (const x of s.wishes) put("  🙋 " + safe(g.wish(x.scope, x.people, x.by)), [[g.agree, act({ do: "ask", name: g.confirm(x.scope, x.people), then: { do: "delegate", key: x.key, at: x.at } })], [g.dismiss, act({ do: "nodelegate", key: x.key })]]);
     lines.push("");
   }
   put(w.trusted, [app ? ["", undefined] : s.trustAll ? [w.distrustAll, act({ do: "distrust", id: EVERYBODY, name: "" })] : [w.trustAll, act({ do: "ask", name: "", then: { do: "trust", id: EVERYBODY, name: "" } })], [w.addTrust, act({ do: "pick", scope: "person", trust: true })]]);

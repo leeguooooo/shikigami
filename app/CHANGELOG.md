@@ -1,5 +1,10 @@
 # Shikigami for Mac
 
+## 0.2.5
+
+- Settings has the people who decide for you: confirm whom a session suggests, take somebody off, end a setting, or let them decide high-risk matters too. Needs shikigami 0.44.0.
+- A request that somebody else was asked about says whom it waits for, and does not count as waiting for you.
+
 ## 0.2.4
 
 - With Free hand on, sessions no longer ask about what cannot be undone. They leave it, and it is in your summary at 9:00 and 21:00. In the app it is listed, and does not count as waiting.

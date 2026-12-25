@@ -64,7 +64,7 @@ func TestPhoneSwitches(t *testing.T) {
 	}
 	b.click("同意…")
 	b.click("同意")
-	if n := len(b.m.snap.Peek().Asks); n != 1 {
+	if n := len(b.m.snap.Peek().Asks); n != 2 {
 		t.Fatalf("%d requests left", n)
 	}
 	b.click("对话")

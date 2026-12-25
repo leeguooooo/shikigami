@@ -148,6 +148,7 @@ func (d *Service) Load(ctx context.Context) (desk.Snapshot, error) {
 	c := d.s
 	c.Asks, c.Chats, c.Rules = slices.Clone(c.Asks), slices.Clone(c.Chats), slices.Clone(c.Rules)
 	c.Contacts = slices.Clone(c.Contacts)
+	c.Delegates, c.Suggested = slices.Clone(c.Delegates), slices.Clone(c.Suggested)
 	if c.Mail != nil {
 		c.Mail = &desk.Mailbox{Trouble: c.Mail.Trouble, Items: slices.Clone(c.Mail.Items)}
 	}
@@ -177,6 +178,17 @@ func (d *Service) needs(a desk.Action) (detail string, yes bool) {
 					return words.For(d.lang).ToChat(x.To) + "\n" + x.Text, true
 				}
 				return x.Text, true
+			}
+		}
+		return "", true
+	case desk.Appoint, desk.Grave:
+		for _, x := range slices.Concat(d.s.Suggested, d.s.Delegates) {
+			if x.ID == a.ID {
+				var names []string
+				for _, p := range x.People {
+					names = append(names, p.Name)
+				}
+				return words.For(d.lang).ScopeName(x.Scope, x.Name) + ": " + strings.Join(names, ", "), true
 			}
 		}
 		return "", true
@@ -383,6 +395,32 @@ func (d *Service) apply(a desk.Action) error {
 		s.Free = &desk.FreeHand{On: true}
 	case desk.Unfree:
 		s.Free = &desk.FreeHand{}
+	case desk.Appoint, desk.Dismiss:
+		i := slices.IndexFunc(s.Suggested, func(x desk.Delegate) bool { return x.ID == a.ID })
+		if i < 0 {
+			return errGone
+		}
+		x := s.Suggested[i]
+		s.Suggested = slices.Delete(slices.Clone(s.Suggested), i, i+1)
+		if a.Do == desk.Appoint {
+			x.From = ""
+			s.Delegates = append(slices.DeleteFunc(slices.Clone(s.Delegates), func(y desk.Delegate) bool { return y.ID == x.ID }), x)
+		}
+	case desk.Unappoint, desk.Grave, desk.Ungrave:
+		i := slices.IndexFunc(s.Delegates, func(x desk.Delegate) bool { return x.ID == a.ID })
+		if i < 0 {
+			return errGone
+		}
+		s.Delegates = slices.Clone(s.Delegates)
+		x := &s.Delegates[i]
+		if a.Do != desk.Unappoint {
+			x.Grave = a.Do == desk.Grave
+			return nil
+		}
+		x.People = slices.DeleteFunc(slices.Clone(x.People), func(p desk.Decider) bool { return a.Person == "" || p.ID == a.Person })
+		if len(x.People) == 0 {
+			s.Delegates = slices.Delete(s.Delegates, i, i+1)
+		}
 	case desk.TrustAll:
 		s.TrustAll = true
 	case desk.DistrustAll:

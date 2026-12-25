@@ -99,6 +99,9 @@ type Text struct {
 	TrustSection, TrustAll, TrustAllSub, TrustedList, NobodyTrusted               string
 	FreeHand, FreeSub                                                             string
 	FreeDone                                                                      func(n int) string
+	DelegateSection, NoDelegates, GraveToo, GraveSub, EndIt, LookAt, NotThem      string
+	ScopeName                                                                     func(scope, name string) string
+	SuggestedBy, WaitsFor                                                         func(name string) string
 	LearnSection, KeepLearning, LearnOff, LearnSoon, ForgetAll, ForgetSub, Forget string
 	Learned                                                                       func(ago string) string
 	Reading                                                                       func(done, total int) string

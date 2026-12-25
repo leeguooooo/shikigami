@@ -15,7 +15,10 @@ import { selfCommand } from "../../idle.ts";
 import { Desk, home, receiverRunning } from "./oncall.ts";
 import { intent } from "./oncall-policy.ts";
 import { note, project, say, setProject, trial, trusted } from "./oncall-session.ts";
-import { ask, asked, instead } from "./oncall-ask.ts";
+import { ask, asked, instead, waitsFor } from "./oncall-ask.ts";
+import { delegate } from "./oncall-delegate.ts";
+import { askThem, begin, goesTo } from "./oncall-deputy.ts";
+import { projectOf } from "../../sessions/history.ts";
 import { covers, end, FREE, given, HOURS, isFree, note as noteStep } from "./oncall-mandate.ts";
 import { phone } from "./oncall-phone.ts";
 import { byMessage, followup } from "./followup.ts";
@@ -183,29 +186,42 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
   if (op === "note") return note(desk, rest);
   if (op === "trusted") return trusted(desk, rest);
   if (op === "asked") return asked(desk, rest);
+  if (op === "delegate") return delegate(desk, rest, () => { if (!session) throw Error("Only for a session"); return session(); });
+  if (op === "start") {
+    if (rest.length !== 1) throw Error("start <id>, right before you begin with what oncall ask was about");
+    const a = await begin(desk, rest[0]!);
+    return console.log("Go (" + a.id + ")" + (a.state === "words" ? ", as far as these words allow it: " + a.words : "") + ". Only what was asked. If somebody objects later, a message wakes you: stop then.");
+  }
   if (op === "phone") return phone(desk, rest, { now: Date.now, sleep: Bun.sleep, start: () => desk.exec("open", "-g", "-b", "com.leeguooooo.shikigami.app"), running: receiverRunning });
   if (op === "followup") return followup(desk, rest, receiverRunning, session);
   if (op === "know") return know(desk, rest);
   if (op === "ask") {
-    const usage = "ask [--read-only] [--blocked] [--single] [--changes] [--final <what cannot be undone>] <text> [<session>], or for a kind of work: ask --for <hours, at most " + HOURS + "> [--with <session,session>] <scope>";
+    const usage = "ask [--read-only] [--blocked] [--single] [--changes] [--final <what cannot be undone>] [--chat <oc_… the group it is about> [--reply-to <om_…>]] [--project <name>] [--user] <text> [<session>], or for a kind of work: ask --for <hours, at most " + HOURS + "> [--with <session,session>] <scope>";
     const left = [...rest], value = (flag: string) => { const i = left.indexOf(flag); return i < 0 ? undefined : (left.splice(i, 2)[1] ?? ""); };
-    const hours = value("--for"), others = value("--with"), final = value("--final"), flag = (x: string) => rest.includes(x);
-    const plain = left.filter((x) => !["--read-only", "--blocked", "--single", "--changes"].includes(x));
+    const hours = value("--for"), others = value("--with"), final = value("--final"), chat = value("--chat"), under = value("--reply-to"), project = value("--project"), flag = (x: string) => rest.includes(x);
+    const plain = left.filter((x) => !["--read-only", "--blocked", "--single", "--changes", "--user"].includes(x));
     if (plain.length < 1 || plain.length > 2 || plain.some((x) => /^--[a-z-]+$/.test(x)) || !session) throw Error(usage);
     if (hours !== undefined ? !(Number(hours) > 0 && Number(hours) <= HOURS) || plain.length > 1 || left.length > 1 : others !== undefined) throw Error(usage);
     if (final !== undefined && (!final.trim() || final.length > 300 || hours !== undefined)) throw Error(usage);
+    if ((chat !== undefined && !/^oc_\w+$/.test(chat)) || (under !== undefined && (!chat || !/^om_\w+$/.test(under))) || project === "" || ((hours !== undefined || flag("--user")) && (chat ?? project) !== undefined)) throw Error(usage);
     if (!receiverRunning()) throw Error(t.asking);
     const owner = session(plain[1]);
-    const why = instead(desk, owner, plain[0]!, { readOnly: flag("--read-only"), changes: flag("--changes"), single: flag("--single"), blocked: flag("--blocked"), final: final !== undefined, mandate: hours !== undefined });
+    const about = { ...(final !== undefined ? { final: final.trim() } : {}), readOnly: flag("--read-only"), blocked: flag("--blocked"), relayed: plain[1] !== undefined };
+    // The project is the repository this runs in, unless the session names another one.
+    const place = { ...(chat ? { chat } : {}), ...(under ? { under } : {}), project: project ?? projectOf(process.cwd()).name };
+    const other = hours === undefined && !flag("--user") && desk.plan() !== undefined && "to" in goesTo(desk, place, plain[0]!, about);
+    const why = instead(desk, owner, plain[0]!, { other, readOnly: flag("--read-only"), changes: flag("--changes"), single: flag("--single"), blocked: flag("--blocked"), final: final !== undefined, mandate: hours !== undefined });
     if (why) throw Error(why);
     if (hours !== undefined) {
       const a = await ask(desk, owner, plain[0]!, undefined, undefined, { mandate: { hours: Number(hours), with: [...new Set((others ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => session(x)))].filter((x) => x !== owner) } });
       return console.log("Asked the user for a mandate (" + a.id + "). The answer wakes " + a.owner + " and the other sessions. Until then it allows nothing. Go on with work that needs no yes.");
     }
-    const a = await ask(desk, owner, plain[0]!, undefined, undefined, { ...(final !== undefined ? { final: final.trim() } : {}), readOnly: flag("--read-only"), blocked: flag("--blocked"), relayed: plain[1] !== undefined });
+    const put = flag("--user") || !desk.plan() ? { ask: await ask(desk, owner, plain[0]!, undefined, undefined, about) } : await askThem(desk, owner, plain[0]!, place, about, detectLang()), a = put.ask;
+    if (a.to) return console.log("Asked " + waitsFor(a.to) + (a.to.chat ? " in the group " + a.to.title : " in a direct chat") + " instead of the user (" + a.id + "), who set that they decide here." + (a.to.posts.some((p) => p.message) ? "" : " It goes out as soon as it can, not at night.") + " The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes. Do not ask or remind them yourself.");
+    const instead_ = "why" in put && put.why ? { nobody: "", grave: " It went to the user: high-risk matters stay with them.", blocked: " It went to the user: only they can lift a check of your host.", shown: " It went to the user: they want to see first what goes out there.", held: " It went to the user: that chat is paused, or on-call only tries out replies.", gone: " It went to the user: the people set for this could not be reached there." }[put.why] : "";
     if (a.via === "standing") return console.log("Agreed (" + a.id + "): the user lets this session do read-only work without asking, and sees this record. Only read: no writing, deleting, messages, releases, spending or values of secrets. It lifts no check of your host: if that refuses, stop and tell the user in this session.");
     if (a.left) return console.log("Not done, and the user is not asked (" + a.id + "): they do not want questions. It is in their next summary, at 9:00 or 21:00. Look for a way that can be undone and reaches the same: switch off instead of delete, copy first, add the new key before the old one goes. Then oncall act and do it. If there is none, leave it and go on with the rest. Do not do it before they say so; if they do, that wakes " + a.owner + ".");
-    return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes." + (a.pooled ? " It is listed with others in the next message, not at night. Go on with other work." : ""));
+    return console.log("Asked the user (" + a.id + "). The answer wakes " + a.owner + ". Do nothing of it before that: no answer is not a yes." + (a.pooled ? " It is listed with others in the next message, not at night. Go on with other work." : "") + instead_);
   }
   if (op === "act") {
     const left = [...rest], value = (flag: string) => { const i = left.indexOf(flag); return i < 0 ? undefined : (left.splice(i, 2)[1] ?? ""); };

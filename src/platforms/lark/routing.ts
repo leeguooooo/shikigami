@@ -40,13 +40,31 @@ type Control = {
 };
 type Shared = WakeState & {
   routing?: Control;
-  party?: { members?: Binding[] };
+  party?: { members?: Binding[]; names?: string[]; sent?: string[]; mine?: string[]; pending?: Record<string, number>; asked?: Record<string, string[]> };
 };
 export function control(state: WakeState) {
   return (state as Shared).routing;
 }
 export function binding(s: WakeState, chat: string) {
   return (s as Shared).party?.members?.find((m) => m.chat === chat);
+}
+/** The user's names, as Lark shows them. */
+export const ownNames = (s: WakeState): string[] => (s as Shared).party?.names ?? [];
+/** What sessions sent from the user's account. */
+export const agentSent = (s: WakeState): string[] => (s as Shared).party?.sent ?? [];
+/** An answer to what a session asked somebody (oncall-deputy.ts): it goes to that session, and nobody else deals with it. */
+export const isAnswer = (s: WakeState, m: { reply_to?: string | null; sender?: { id?: string } }): boolean =>
+  typeof m.reply_to === "string" && (s as Shared).party?.asked?.[m.reply_to]?.includes(m.sender?.id ?? "") === true;
+/** A question to these people is going out, or went out as `id`: the group's session must not take it for the user speaking. */
+export function asking(env: NodeJS.ProcessEnv, chat: string | undefined, to: string[], id?: string, at = Date.now()): void {
+  updateState(env, (s) => {
+    const p = ((s as Shared).party ??= {});
+    if (id === undefined) { if (chat) p.pending = { ...p.pending, [chat]: at }; return; }
+    if (chat && p.pending) delete p.pending[chat];
+    p.sent = [...(p.sent ?? []), id].slice(-2000);
+    p.mine = [...(p.mine ?? []), id].slice(-2000);
+    p.asked = Object.fromEntries([...Object.entries(p.asked ?? {}), [id, to] as const].slice(-100));
+  });
 }
 export function publish(
   env: NodeJS.ProcessEnv,
