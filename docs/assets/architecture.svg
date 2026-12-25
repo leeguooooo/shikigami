@@ -98,5 +98,5 @@ text{font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif;fill:#14294a}
 <path d="M875 788H934" stroke="#2559b0" fill="none" stroke-width="2.6" stroke-linejoin="round"   marker-end="url(#a0)"/>
 <text x="948" y="794" class="body" text-anchor="start">Original session</text>
 <text x="50" y="846" class="key" text-anchor="start">PLATFORMS</text>
-<text x="253" y="846" class="body" text-anchor="start">&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram · mail (wake)</text>
+<text x="253" y="846" class="body" text-anchor="start">&lt;im&gt;:  lark (tasks, groups, wake, party)  /  dingtalk (tasks, wake)  /  wechat · slack · telegram · mail · x (wake)</text>
 </svg>

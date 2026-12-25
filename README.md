@@ -90,7 +90,7 @@ Set `RUN_ID` to the ID of an active run. The Rex console supports pause, continu
 
 **Two paths share one signed-in identity.** The task controller schedules new work and checks the result. The reply poller wakes an existing session with `ocs dm`. It keeps its own cursors under `$OCS_HOME/<platform>`, separate from the task database.
 
-- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk, wechat-use for WeChat, Slack's Web API with your own user token, Telegram's MTProto as your account, and mail-use for mail. The default Lark setup requires no new app.
+- **Platforms handle conversation.** Each one is an adapter over the platform's own CLI, signed in as you: [lark-cli](https://github.com/larksuite/cli) for Lark, [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) for DingTalk, wechat-use for WeChat, Slack's Web API with your own user token, Telegram's MTProto as your account, mail-use for mail, and chrome-use for replies on X. The default Lark setup requires no new app.
 - **Shikigami tracks the handoff.** Local SQLite records events, approvals, runs, outgoing messages and audit history. After a restart, the controller checks each run by ID and holds uncertain work for review.
 - **[Open Cross Session](https://github.com/leeguooooo/open-cross-session) (OCS) manages execution.** Check `ocs capabilities` for managed runs and available hosts such as Codex, Claude Code and Pi. The bundled isolated worker targets macOS.
 
@@ -126,7 +126,7 @@ Already using `ocs lark`? [Move the poller](docs/lark.md#migrate-from-ocs-lark) 
 | Have Lark answered while you are away | [On call](docs/oncall.md) |
 | Let a colleague decide for a group or a project | [Let somebody else decide](docs/delegates.md) |
 | Have somebody asked later, and hear the answer | [Follow-ups](docs/oncall.md#follow-ups-ask-somebody-later) |
-| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack, Telegram and mail](docs/platforms.md#message-wake) |
+| Wake a session when a colleague replies | [Lark messages](docs/lark.md) · [DingTalk, WeChat, Slack, Telegram, mail and X](docs/platforms.md#message-wake) |
 | Give a direct chat to a session of its own | [Hand a chat over](docs/handoff.md) |
 | Run tasks from DingTalk todos | [Platforms](docs/platforms.md#dingtalk) |
 | Add another chat or task platform | [Writing a platform](docs/platforms.md#adding-a-platform) |

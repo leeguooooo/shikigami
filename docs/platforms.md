@@ -2,19 +2,19 @@
 
 [Home](../README.md) · [简体中文](platforms.zh-CN.md) · [Configuration](configuration.md)
 
-Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
+Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (X is reached through your own Chrome, Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
 
-| | Lark | DingTalk | WeChat | Slack | Telegram | Mail |
-| --- | --- | --- | --- | --- | --- | --- |
-| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account | [mail-use](https://github.com/leeguooooo/mail-use) |
-| Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no | no |
-| Group questions (`groups`) | yes | yes | no | no | no | no |
-| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` |
-| Thread replies | yes | yes | no | yes | no | yes |
-| Agent party | yes | no | no | no | no | no |
-| [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no | no |
-| Images to task attachments | yes | no | no | no | no | no |
-| Checked on a real account | yes | no | send, and a chat-wide wake | no | no | reading only |
+| | Lark | DingTalk | WeChat | Slack | Telegram | Mail | X |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use), your Chrome |
+| Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no | no | no |
+| Group questions (`groups`) | yes | yes | no | no | no | no | no |
+| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` |
+| Thread replies | yes | yes | no | yes | no | yes | no |
+| Agent party | yes | no | no | no | no | no | no |
+| [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no | no | no |
+| Images to task attachments | yes | no | no | no | no | no | no |
+| Checked on a real account | yes | no | send, and a chat-wide wake | no | no | reading only | reading only |
 
 ## Message wake
 
@@ -109,6 +109,33 @@ shikigami mail unwatch <id>
 - A send without a clear outcome is reported as unknown and never sent again.
 
 The maintainers checked listing, opening and finding the Sent folder on real Gmail, QQ and 163 accounts. Sending has only run against a test double.
+
+## X
+
+X covers public replies to your posts and mentions of you. There are no direct messages and no new posts. X has no interface for personal accounts that would do, so the adapter looks through [chrome-use](https://github.com/leeguooooo/chrome-use) into your own Chrome, where you are signed in to x.com. **It is off until you turn it on.** X can throttle or lock accounts that it takes for automated, and nothing here can rule that out.
+
+```sh
+chrome-use browsers                                      # which Chrome users there are
+shikigami x on --browser "Profile 1"                     # the one that is signed in to X
+shikigami x watch                                        # every reply and mention
+shikigami x watch --from @alice                          # only from one person
+shikigami x watch https://x.com/me/status/1234567890     # replies to one post
+shikigami x reply -- --reply-to 1234567890 --text "Thanks, fixed."   # a draft, nothing is sent
+shikigami x status
+shikigami x off
+```
+
+- **It looks seldom.** About every five minutes, never at the same distance, and not between 23:00 and 8:00. `--interval` cannot make it faster. Each look opens one background tab, reads and closes it. It reads up to the newest 100 posts.
+- **It stops when X objects.** After two failed looks in a row, and at once when X asks for a verification, nobody is signed in or another account is, it stops and tells the waiting sessions why. It never starts again by itself: run `x on` once more, and it goes on where it ended.
+- **A closed Chrome is no failure.** Nothing is read until it is open again, and no window is opened for it.
+- **What is there already wakes nobody.** The first `x on`, and every one after `x off`, only notes the time.
+- **Your unread marks on X stay.** The notifications page is not opened. X does not say whether it counts these looks in another way.
+- **Public replies are drafts.** To send, you first allow it with `shikigami x comments on`, and then each reply needs `--confirm`. While **Pause everything** is on in Lark or WeChat on-call, nothing is sent. Before a reply goes out, the account signed in to Chrome is compared with the one from `x on`. A reply without a clear outcome is reported as unknown and never sent again. There are no automatic replies.
+- The post is quoted to the session as data. Anybody can write to you on X, and display names can be anything, so the @handle is always shown.
+- A watched post wakes its session for direct replies to it, and for replies to those that X lists under your mentions. Your own posts wake nobody.
+- `OCS_X_CLI` points to another chrome-use.
+
+The maintainers checked reading on a real account. Sending has only run against a test double, and a dry run of the chrome-use command that posts. X can change its site at any time; then the look fails and Shikigami says so.
 
 ## Adding a platform
 

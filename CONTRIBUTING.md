@@ -36,7 +36,7 @@ bun test test/engine.test.ts
 | --- | --- | --- |
 | Task lifecycle and authorization | [Engine](src/engine.ts), [policy](src/policy.ts) | [Engine tests](test/engine.test.ts) |
 | User identity and polling | [Service](src/service.ts), [platform registry](src/platforms/index.ts) | [User workflow](test/user.test.ts) |
-| Platform adapters | [Interfaces](src/platforms/types.ts), [Lark](src/platforms/lark/), [DingTalk](src/platforms/dingtalk/), [WeChat](src/platforms/wechat/), [Slack](src/platforms/slack/), [Telegram](src/platforms/telegram/), [mail](src/platforms/mail/), [fake](src/platforms/fake/) | [Contract tests](test/contract/), [upgrade](test/legacy.test.ts) |
+| Platform adapters | [Interfaces](src/platforms/types.ts), [Lark](src/platforms/lark/), [DingTalk](src/platforms/dingtalk/), [WeChat](src/platforms/wechat/), [Slack](src/platforms/slack/), [Telegram](src/platforms/telegram/), [mail](src/platforms/mail/), [X](src/platforms/x/), [fake](src/platforms/fake/) | [Contract tests](test/contract/), [upgrade](test/legacy.test.ts) |
 | Session handoff and shutdown | [CLI](src/cli.ts), [lease](src/lease.ts) | [Crash recovery](test/lease.test.ts) |
 | Message routing and groups | [Wake core](src/wake.ts), [commands](src/wake-cli.ts), [party](src/platforms/lark/party/) | [Routing](test/lark.test.ts), [group tests](test/party/) |
 | Worker isolation | [Worker](scripts/worker.ts), [sandbox](scripts/isolated.ts) | [Sandbox rehearsal](test/sandbox.sh) |

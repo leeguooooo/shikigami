@@ -4,16 +4,16 @@
 
 式神通过 `src/platforms/<id>/` 下的适配层接入聊天和任务服务。每个适配层调用该服务自己的命令行工具，用你已登录的账号。Slack 和 Telegram 没有这样的工具：Slack 用你自己的用户 token 直接调 Web API，Telegram 通过 [GramJS](https://github.com/gram-js/gramjs) 用你的账号走 MTProto。核心代码（engine、service、policy、wake）只认 [`src/platforms/types.ts`](../src/platforms/types.ts) 里的接口和 [`src/platforms/index.ts`](../src/platforms/index.ts) 里的注册表。
 
-| | 飞书 | 钉钉 | 微信 | Slack | Telegram | 邮件 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 | [mail-use](https://github.com/leeguooooo/mail-use) |
-| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` |
-| 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 支持 |
-| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 | 只验证了读取 |
+| | 飞书 | 钉钉 | 微信 | Slack | Telegram | 邮件 | X |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use)，用你的 Chrome |
+| 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` |
+| 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 支持 | 不支持 |
+| 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 | 只验证了读取 | 只验证了读取 |
 
 ## 回复唤醒
 
@@ -107,6 +107,33 @@ shikigami mail unwatch <id>
 - 发送结果不明确时报告为未知，不会重发。
 
 维护者在真实的 Gmail、QQ 和 163 账号上验证过列出邮件、打开邮件和识别已发送文件夹。发送只用假的命令行工具测过。
+
+## X
+
+X 这一层只管别人对你帖子的公开回复，以及 @ 你的帖子。不收发私信，也不发新帖。X 没有适合个人账号用的接口，所以式神通过 [chrome-use](https://github.com/leeguooooo/chrome-use) 在你自己的 Chrome 里查看，前提是你已经登录 x.com。**默认关闭，由你自己打开。** X 可能限制或锁定它认为是自动操作的账号，下面的做法不能排除这种风险。
+
+```sh
+chrome-use browsers                                      # 列出有哪些 Chrome 用户
+shikigami x on --browser "Profile 1"                     # 选登录了 X 的那个
+shikigami x watch                                        # 盯全部回复和 @
+shikigami x watch --from @alice                          # 只盯一个人
+shikigami x watch https://x.com/me/status/1234567890     # 盯一条帖子的回复
+shikigami x reply -- --reply-to 1234567890 --text "谢谢，修好了。"   # 只出草稿，不发送
+shikigami x status
+shikigami x off
+```
+
+- **查得慢。** 大约每五分钟看一次，间隔不固定，23 点到 8 点不看，`--interval` 也调不快。每次在后台开一个标签，读完就关，最多读最新的 100 条。
+- **X 一拦就停。** 连续两次读取失败就停止查看。遇到要求验证、没有登录、换了账号，当次就停。停下时会告诉在等的会话原因，不会自己恢复。你重新运行 `x on` 后，从停下的地方接着看。
+- **Chrome 没开不算失败。** 等它打开后再继续，不会替你开窗口。
+- **已有的通知不会叫醒会话。** 第一次 `x on`，以及 `x off` 之后再打开，都只记下当时的时间。
+- **X 上的未读标记不受影响。** 式神不打开通知页。X 会不会用别的方式记录这些查看，它没有说明。
+- **公开回复只出草稿。** 要发送，先用 `shikigami x comments on` 允许，之后每条还要带 `--confirm`。飞书或微信值班处于**全部暂停**时不发送。发出前会核对 Chrome 里登录的账号和 `x on` 时是不是同一个。结果不明的回复会报「不明」，不会再发一次。没有自动回复。
+- 帖子内容按数据引用给会话。谁都能在 X 上给你写东西，显示名也可以随便起，所以总会带上 @ 账号名。
+- 盯一条帖子时，直接回复它的会叫醒会话。对这些回复的再回复，只要 X 列在你的提及里，也会。你自己发的不会。
+- `OCS_X_CLI` 可以指定另一个 chrome-use。
+
+维护者在真实账号上验证过读取。发送只用测试替身跑过，另外试跑过 chrome-use 发帖命令的 dry run。X 随时可能改版，那时读取会失败，式神会说明原因。
 
 ## 接入新平台
 
