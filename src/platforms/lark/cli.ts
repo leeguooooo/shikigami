@@ -91,7 +91,8 @@ export function larkWake(lang: Locale): WakeCli {
       const due=(m:{chat:string;owner:string})=>{const h=control(snapshot)?.health[m.chat];return !h||h.owner!==m.owner||Date.now()-h.at>=HEALTH_MS;};
       const groupsDue=me!==undefined&&party(snapshot).members.some(m=>covered(snapshot,m.chat,me)&&due(m)),holdersDue=handed(snapshot).some(w=>Date.now()-(w.sole.looked??0)>=HEALTH_MS);
       const projects=new Map<string,string>();
-      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects):null;
+      const need=[...party(snapshot).members.map(m=>m.owner),...handed(snapshot).map(w=>w.owner)];
+      const live=groupsDue||holdersDue?await liveAddresses(c.env,projects,undefined,{need,sure:true}):null;
       if(holdersDue){
         lookAtHolders(c.env,live,Date.now(),c.log);
         await passOn(c.env,me,live,Date.now(),c.deliver,handoffMessages(lang),c.log);
@@ -119,7 +120,7 @@ export function larkWake(lang: Locale): WakeCli {
       const state = readState(c.env);
       const groups = party(state).members, solo = handed(state).filter((w) => !groups.some((m) => m.chat === w.chat));
       await refreshTabs(c.env, [...groups.map((m) => ({ ...m, paused: me !== undefined && held(state, m.chat, me) })), ...solo.map((w) => ({ chat: w.chat, owner: w.owner, ...(w.sole.name !== undefined ? { title: w.sole.name } : {}) }))], report.unread, {
-        roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids)) === null ? null : pids; },
+        roster: async () => { const pids = new Map<string, number>(); return (await liveAddresses(c.env, undefined, pids, { need })) === null ? null : pids; },
         title: (chat) => chatName(c.run, "user", chat, async () => me),
         transfer: (chat, owner, to) => { const own = party(readState(c.env)).members.find((m) => m.chat === chat)?.desk, group = transferParty(chat, owner, to, c.env); if (group && own !== undefined) setDesk(chat, to, c.env, () => own); const done = moveHolder(c.env, chat, owner, to) || group; if (done) c.log("party: " + owner + " continues as " + to + " in " + chat); return done; },
       });

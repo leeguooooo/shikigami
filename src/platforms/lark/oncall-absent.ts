@@ -1,7 +1,8 @@
 // A group agent whose session was closed (docs/oncall.md, "When a group's agent is gone"): ask the owner in their
 // self-chat what to do, with taps instead of commands. Nothing changes until they tap.
-import { spawn } from "node:child_process";
 import type { Desk } from "./oncall.ts";
+import { who } from "../../live.ts";
+import { askOcs } from "../../wake-cli.ts";
 import { localeOf, type Locale } from "../../i18n.ts";
 import { menu, safe, picks, type Option } from "./oncall-menu.ts";
 
@@ -103,19 +104,11 @@ const words = {
   },
 } satisfies Record<Locale, unknown>;
 
-/** Sessions on this Mac that can be woken; null when the roster could not be read. */
-export function liveSessions(): Promise<{ sessions: Session[]; keys: Set<string> } | null> {
-  return new Promise((resolve) => {
-    let out = "";
-    const child = spawn("ocs", ["who", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => { child.kill("SIGTERM"); resolve(null); }, 15_000);
-    child.stdout.on("data", (c: Buffer) => { out += c.toString("utf8"); });
-    child.on("error", () => { clearTimeout(timer); resolve(null); });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      try { resolve(code === 0 ? roster(JSON.parse(out)) : null); } catch { resolve(null); }
-    });
-  });
+/** Sessions on this Mac that can be woken; null when the roster could not be read. `need`: an answer from a moment ago
+ * will do for a look at these owners (who() in live.ts). Without it ocs is asked. */
+export async function liveSessions(need?: readonly string[]): Promise<{ sessions: Session[]; keys: Set<string> } | null> {
+  const data = await who(process.env, () => askOcs(process.env), need && { need });
+  return data && roster(data);
 }
 
 export function roster(data: { entries?: Record<string, any>[] }) {
@@ -138,7 +131,7 @@ export async function remind(desk: Desk, now = Date.now()) {
   const members = desk.party?.members() ?? [];
   if (!members.length || desk.get("drill") || now - (desk.get<number>("absentAt") ?? 0) < CHECK_MS) return;
   desk.set("absentAt", now);
-  const live = await desk.sessions();
+  const live = await desk.sessions(members.map((m) => m.owner));
   if (!live) return;
   const due: { m: Member; a: Absence }[] = [];
   for (const m of members) {

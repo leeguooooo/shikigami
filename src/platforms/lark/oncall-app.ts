@@ -19,6 +19,7 @@ import { marks, toChat, waitsFor, type Ask } from "./oncall-ask.ts";
 import { delegateWords, settingOf, settings, wishes, type Scope } from "./oncall-delegate.ts";
 import { Phones, sessionAsks } from "./oncall-phone.ts";
 import { clockText, words as followWords } from "./followup.ts";
+import { who } from "../../live.ts";
 import { roster } from "./oncall-absent.ts";
 import { serviceLabel, touchBar } from "./oncall-bar.ts";
 import { pausedChats, perform, type Act, type Panel, type Paused } from "./oncall-controls.ts";
@@ -531,10 +532,10 @@ export class AppSession {
 
   /** Looks at the sessions on this Mac. */
   async lookAtSessions(): Promise<void> {
-    const out = await this.deps.run("ocs", "who", "--json");
-    if (out === null) return;
+    const data = await who(process.env, () => this.deps.run("ocs", "who", "--json"), { need: [] });
+    if (data === null) return;
     try {
-      const data = JSON.parse(out) as { entries?: { id?: string; pid?: number }[] }, pids = new Map(data.entries?.map((e) => [e.id, e.pid]));
+      const pids = new Map((data.entries as { id?: string; pid?: number }[]).map((e) => [e.id, e.pid]));
       this.live = roster(data)?.sessions.map((s) => ({ id: s.id, name: s.name, busy: s.busy, keys: s.keys, pid: pids.get(s.id) })) ?? this.live;
       this.files.clear();
     } catch { /* next look */ }

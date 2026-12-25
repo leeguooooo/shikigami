@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { bar, openLink } from "../src/platforms/lark/oncall-bar.ts";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { perform, type Paused } from "../src/platforms/lark/oncall-controls.ts";
@@ -54,6 +54,54 @@ test("WeChat starts on standby, covers named chats only, and starts over with an
   account = "wxid_other1";
   await wechat.round(desk);
   expect(wechat.plan()).toMatchObject({ owner: "wxid_other1", targets: {} });
+});
+
+test("who is signed in to WeChat is remembered for a minute of reading; drafts and sending ask again, and a failure forgets it", async () => {
+  let asked = 0, me = ME, failing = false;
+  const api = new WechatApi("wechat-use", async (args) => failing ? { code: 1, stdout: "", stderr: "broken" } : { code: 0, stderr: "", stdout: args[0] === "send" ? '{"ok":true,"sent":true}' : JSON.stringify({ rows: [] }) },
+    (chat) => { asked++; return { expected_account: me, resolved_wxid: chat }; }, 1);
+  const d = new WechatDesk(api, tempDir("oncall-wechat-")), start = Date.now(), target = { chat: LIN, scope: "person" as const, peer: LIN, name: "小林", since: 1 };
+  try {
+    d.set("plan", { owner: ME, epoch: "one", allSince: 0, targets: { [LIN]: target }, excluded: [] });
+    for (let i = 0; i < 10; i++) { setSystemTime(start + i * 5000); await d.round(desk); }
+    expect(asked).toBe(1);
+    await api.membership();
+    await api.say(LIN, "好");
+    expect(asked).toBe(3);
+    // Another account: nothing is drafted or sent from it, also before the minute is over.
+    me = "wxid_other1";
+    await expect(api.membership()).rejects.toThrow("account changed");
+    await expect(api.say(LIN, "好")).rejects.toThrow("changed");
+    me = ME; failing = true;
+    await d.round(desk);
+    expect(d.get<string>("error")).toBeTruthy();
+    me = "wxid_other1"; failing = false;
+    await d.round(desk); // seen in the next round, not after the minute
+    expect(d.plan()).toMatchObject({ owner: "wxid_other1", targets: {} });
+  } finally { setSystemTime(); d.db.close(); }
+});
+
+test("another WeChat account is noticed before anything it shows is used, also within the minute", async () => {
+  let me = ME, asked = 0, sessions: object[] = [];
+  const api = new WechatApi("wechat-use", async (args) => ({ code: 0, stderr: "", stdout: JSON.stringify({ rows: args[0] === "sessions" ? sessions : [] }) }),
+    (chat) => { asked++; return { expected_account: me, resolved_wxid: chat }; }, 1);
+  const d = new WechatDesk(api, tempDir("oncall-wechat-")), start = Date.now();
+  try {
+    d.set("plan", { owner: ME, epoch: "one", allSince: 1, targets: {}, excluded: [] });
+    for (let i = 0; i < 4; i++) { setSystemTime(start + i * 5000); await d.round(desk); }
+    const quiet = asked;
+    setSystemTime(start + 20_000); await d.round(desk);
+    expect(asked).toBe(quiet); // nothing new, nobody asked
+    me = "wxid_other1"; sessions = [{ username: LIN, display_name: "小林", last_timestamp: Math.floor(start / 1000) + 20, last_msg_type: 1 }];
+    setSystemTime(start + 25_000); await d.round(desk);
+    expect(d.rooms()).toEqual([]);
+    setSystemTime(start + 30_000); await d.round(desk);
+    expect(d.plan()).toMatchObject({ owner: "wxid_other1", allSince: 0, targets: {} });
+    // Seen first by the check before a send: the next round starts over too.
+    me = ME; await expect(api.membership()).rejects.toThrow("account changed");
+    setSystemTime(start + 35_000); await d.round(desk);
+    expect(d.plan()).toMatchObject({ owner: ME });
+  } finally { setSystemTime(); d.db.close(); }
 });
 
 test("only people and groups can be picked", async () => {
@@ -503,9 +551,10 @@ test("a closed WeChat is opened while somebody is covered, and a missing sign-in
     await d.round(desk);
     expect([d.get("error"), d.get("asked-login")]).toEqual([null, null]);
     shut = true; running = false; d.set("opened", Date.now() - 31 * 60_000);
+    setSystemTime(Date.now() + 61_000); // who is signed in is remembered for a minute
     await d.round(desk);
     expect(opened).toHaveLength(2);
-  } finally { d.db.close(); }
+  } finally { setSystemTime(); d.db.close(); }
 });
 test.skipIf(process.platform !== "darwin")("shikigami wechat oncall status works while WeChat is closed", () => {
   const home = tempDir("wechat-status-");
