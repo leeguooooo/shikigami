@@ -166,6 +166,13 @@ export interface ChatSource {
 export interface CliResult { code: number | null; stdout: string; stderr: string }
 export type CliRun = (args: readonly string[]) => Promise<CliResult>;
 
+/** Tells which chats have nothing new without reading each of them. Whatever it cannot tell is read as usual. */
+export interface Activity {
+  /** `read`: when the chat was last read. That, or the later moment up to which nothing new came since. */
+  quietAt(chat: string, read: number): number;
+  look(run: CliRun, now: number): Promise<void>;
+}
+
 /** The message side of a platform, used by the wake core (src/wake.ts) and `shikigami <platform> …`. */
 export interface ChatPlatform {
   /** Also the state directory under OCS_HOME, the ocs sender name and the CLI subcommand. */

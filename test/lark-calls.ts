@@ -3,6 +3,7 @@
 // numbers are lower. test/lark-calls.test.ts prints the table. To compare with an older version, copy both files into its tree.
 import { setSystemTime } from "bun:test";
 import { join } from "node:path";
+import { ChatActivity } from "../src/platforms/lark/activity.ts";
 import { larkMessages } from "../src/platforms/lark/i18n.ts";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { pollAsks } from "../src/platforms/lark/oncall-ask.ts";
@@ -23,6 +24,7 @@ export const minute = (at: number) => { const d = new Date(at); return d.getFull
 /** What a call is for, from its arguments. */
 export function why(args: readonly string[]): string {
   const [area, what] = args, has = (x: string) => args.includes(x);
+  if (what === "+chat-list") return "list of chats";
   if (area === "auth") return "who is logged in";
   if (what === "reactions") return "reactions";
   if (what === "+chat-messages-list") return has("--user-id") ? "notes to self" : has("--page-all") ? (args[args.indexOf("--chat-id") + 1]!.startsWith("oc_watch") ? "answers waited for" : "new messages in groups") : "topics";
@@ -32,6 +34,8 @@ export function why(args: readonly string[]): string {
 export class Lark {
   calls: Call[] = [];
   said: Said[] = [];
+  /** Chats of the user that nobody follows. */
+  others: string[] = [];
   reactions: { reaction_type: { emoji_type: string }; operator: { operator_id: string; operator_type: string } }[] = [];
   note(args: readonly string[]) { this.calls.push({ at: Date.now(), why: why(args), args }); }
   /** Takes the place of lark-cli. */
@@ -41,6 +45,11 @@ export class Lark {
     if (args[1] === "reactions") return ok({ items: this.reactions, has_more: false });
     if (args[1] === "+messages-mget") return ok({ messages: [] });
     if (args[1] === "chats") return ok({ chat_mode: "group", name: "Group" });
+    if (args[1] === "+chat-list") {
+      const last = new Map(this.others.map((chat) => [chat, 0]));
+      for (const m of this.said) if (m.at <= Date.now()) last.set(m.chat, Math.max(last.get(m.chat) ?? 0, m.at));
+      return ok({ chats: [...last].sort((a, b) => b[1] - a[1]).map(([chat_id]) => ({ chat_id })), has_more: false });
+    }
     if (args[1] !== "+chat-messages-list") return ok({ message_id: "om_new" + this.calls.length });
     const chat = args.includes("--user-id") ? "oc_self" : value("--chat-id"), from = args.includes("--start") ? Date.parse(value("--start")) : 0;
     const messages = this.said.filter((m) => m.chat === chat).map((m, i) => ({
@@ -56,6 +65,8 @@ export type Setup = {
   busy?: number;
   /** Messages whose answers are waited for, asked yesterday. */
   watched?: number;
+  /** Chats nobody follows, with a message in one of them every ten seconds. */
+  others?: number;
   /** A request to the user from yesterday, and an old menu. */
   asked?: boolean;
 };
@@ -68,6 +79,7 @@ export async function callsInAMinute(setup: Setup): Promise<Record<string, numbe
   for (const chat of chats) { lark.said.push({ chat, id: "om_old_" + chat.slice(3), at: old - HOUR }); joinParty({ chat, owner: "claude-aaaa0001", cursor: 1, tenant: null, all: true, keep: true }, env, old); }
   for (let i = 0; i < (setup.watched ?? 0); i++) registerWatch({ id: "om_asked" + i, chat: "oc_watch" + i, as: "user", owner: "claude-aaaa0001", ttlMs: 7 * 24 * HOUR, chatWide: false, position: 1 }, env, old);
   for (const chat of chats.slice(0, setup.busy ?? 0)) for (let m = -15; m < 12; m++) lark.said.push({ chat, id: "om_" + chat.slice(3) + "_" + (m + 15), at: start + m * MIN });
+  for (let i = 0; i < (setup.others ? 80 : 0); i++) lark.said.push({ chat: "oc_other" + (i * 7 % setup.others!), id: "om_other" + i, at: start - 2 * MIN + i * 10_000 });
   lark.said.push({ chat: "oc_self", id: "om_note", at: old - HOUR, by: ME });
   const api = new OncallApi(ME);
   api.run = lark.run as typeof api.run;
@@ -83,12 +95,13 @@ export async function callsInAMinute(setup: Setup): Promise<Record<string, numbe
     lark.reactions = [{ reaction_type: { emoji_type: "Pin" }, operator: { operator_id: ME, operator_type: "user" } }];
   }
   let heard = old, full = 0;
+  const activity = new ChatActivity();
   const L = larkMessages("en"), deliver = async () => 0, log = () => {};
   const poller = async () => {
     const at = Date.now(), due = at - full >= 20_000;
     if (due) full = at;
-    const one = await pollOnce({ env, run: lark.run, full: due, now: Date.now, log, selfIds: { user: ME }, deliver, text: L });
-    const two = await pollParty({ env, run: lark.run, full: due, now: Date.now, log, selfUser: ME, deliver, text: partyNoteText("en") });
+    const one = await pollOnce({ env, run: lark.run, full: due, activity, now: Date.now, log, selfIds: { user: ME }, deliver, text: L });
+    const two = await pollParty({ env, run: lark.run, full: due, activity, now: Date.now, log, selfUser: ME, deliver, text: partyNoteText("en") });
     if (one.delivered + two.delivered > 0) heard = at;
     return pause(pace(5, at - heard), 0, []);
   };

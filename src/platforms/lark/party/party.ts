@@ -21,7 +21,8 @@ import type { DeskNote } from "../desk.ts";
 // count: there it stops only when agents have been answering each other with no person in between. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
-import { canWait, each, readState, updateState, type Delivered } from "../../../wake.ts";
+import { canWait, isQuiet, each, readState, updateState, type Delivered } from "../../../wake.ts";
+import type { Activity } from "../../types.ts";
 import { CHAT_ID_RE, THREAD_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
@@ -390,6 +391,8 @@ export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeK
 export interface PartyPollDeps {
   /** false: leave the user's reactions on asks for a later round. */
   full?: boolean;
+  /** Which quiet groups can be left out because nothing came there. */
+  activity?: Activity;
   env: NodeJS.ProcessEnv;
   run: LarkRun;
   deliver: (owner: string, text: string, later?: boolean) => Promise<Delivered>;
@@ -439,7 +442,11 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     // The user paused it: nothing there wakes anybody, so it is only kept up to date.
     if (paused && now() - read < PAUSED_POLL_MS) { rests.add(chat); return; }
     // Its topics keep their own time.
-    if (!paused && canWait(now(), Math.max(member.active, snapshot.heard?.[chat] ?? 0, state.heard?.["user:" + chat] ?? 0, state.heard?.["bot:" + chat] ?? 0), read)) return;
+    if (!paused) {
+      const heard = Math.max(member.active, snapshot.heard?.[chat] ?? 0, state.heard?.["user:" + chat] ?? 0, state.heard?.["bot:" + chat] ?? 0), waits = () => canWait(now(), heard, deps.activity?.quietAt(chat, read) ?? read);
+      if (waits()) return;
+      if (deps.activity && isQuiet(now(), heard)) { await deps.activity.look(deps.run, now()); if (waits()) return; }
+    }
     const from = Math.max(member.joined, snapshot.polled[chat] ?? 0) - 10 * 60_000;
     const listedAt = now();
     const parsed = parseLarkJson(await deps.run(["im", "+chat-messages-list", "--chat-id", chat, "--start", new Date(from).toISOString(),

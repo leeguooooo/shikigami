@@ -101,7 +101,10 @@ messages with `lark-cli im` like a person scrolling the chat: no app, no subscri
 The price is latency: a reply usually arrives within 10 seconds. A round starts every 5 seconds, sooner for three minutes after a message came in, and every 10 seconds after ten quiet minutes (`--interval` sets a fixed time).
 A chat in which nothing happened for an hour is read about every 20 seconds, both a Party group and a chat where an answer is
 waited for, so its next message can take that much longer. A new message, a message that the session sends there, joining or
-resuming brings the usual pace back at once. Topics of a group are still looked at every 30 seconds. A round
+resuming brings the usual pace back at once. With four or more chats to follow, one list of the latest 100 chats, sorted by
+activity, tells every 20 seconds which of the quiet ones have something new, and the others are not read. Each is still read every
+five minutes in case the list missed something. A chat that is not on the list, among its first five or waited for in a thread,
+and every quiet chat after a failed list, a start or a sleep, is read as above. Topics of a group are still looked at every 30 seconds. A round
 reads up to six chats at a time. When Lark says the calls come too often, the next round waits a minute.
 
 ## How it works
