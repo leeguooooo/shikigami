@@ -9,6 +9,7 @@ import { asks, pressing, type Wait } from "./pressing.ts";
 import type { Locale } from "../oncall-view.ts";
 import { readsAsAi } from "../style.ts";
 import { unmark } from "../mark.ts";
+import type { DeskNote } from "../desk.ts";
 // shikigami lark party: a Lark group to work through one issue together (docs/lark.md, "Lark party").
 //
 // Each person takes part as themselves: their agent speaks with their own lark-cli user login, and
@@ -73,6 +74,8 @@ export interface PartyMember {
   limit?: number;
   /** Sessions that had the group before this one. What they still have in hand must not go out any more. */
   former?: string[];
+  /** It is followed by a session that does nothing else (../desk.ts). */
+  desk?: DeskNote;
 }
 
 /** Who has the group now, when one of these addresses had it before and no longer does. */
@@ -828,6 +831,7 @@ export function joinParty(input: JoinInput, env: NodeJS.ProcessEnv, now = Date.n
       ...(old?.trusted !== undefined && old.owner === input.owner ? { trusted: old.trusted } : {}) };
     const former = old === undefined ? undefined : old.owner !== input.owner ? formerOf(old, input.owner) : old.former;
     if (former !== undefined && former.length > 0) member.former = former;
+    if (old?.desk !== undefined && old.owner === input.owner) member.desk = old.desk;
     if (old !== undefined && old.owner !== input.owner) giveAsks(p, input.chat, () => input.owner, input.owner);
     p.members = [...p.members.filter((m) => m !== old), member];
     if (p.cursors[input.chat] === undefined) p.cursors[input.chat] = input.cursor;
@@ -850,12 +854,12 @@ export function leaveParty(chat: string, env: NodeJS.ProcessEnv): PartyMember | 
  * `from`: who had the binding, if that was somebody else. `back` undoes it in a later change. */
 export function handParty(state: LarkState, chat: string, to: string): { from?: string; back: (state: LarkState) => void } {
   const p = party(state), member = p.members.find((m) => m.chat === chat), from = member !== undefined && member.owner !== to ? member.owner : undefined;
-  const trusted = member?.trusted, former = member?.former, open = p.unanswered?.[chat]?.owner, asked = new Map(p.asks.filter((a) => a.chat === chat).map((a) => [a.id, a.owner]));
-  if (member !== undefined && from !== undefined) { member.former = formerOf(member, to); member.owner = to; delete member.trusted; } // trust was given to the old session
+  const trusted = member?.trusted, former = member?.former, desk = member?.desk, open = p.unanswered?.[chat]?.owner, asked = new Map(p.asks.filter((a) => a.chat === chat).map((a) => [a.id, a.owner]));
+  if (member !== undefined && from !== undefined) { member.former = formerOf(member, to); member.owner = to; delete member.trusted; delete member.desk; } // trust was given to the old session
   giveAsks(p, chat, () => to, to);
   return { ...(from !== undefined ? { from } : {}), back: (later) => {
     const s = party(later), m = s.members.find((x) => x.chat === chat);
-    if (from !== undefined && m?.owner === to) { m.owner = from; if (trusted !== undefined) m.trusted = trusted; if (former !== undefined) m.former = former; else delete m.former; }
+    if (from !== undefined && m?.owner === to) { m.owner = from; if (trusted !== undefined) m.trusted = trusted; if (desk !== undefined) m.desk = desk; if (former !== undefined) m.former = former; else delete m.former; }
     giveAsks(s, chat, (id) => asked.get(id), open);
   } };
 }
@@ -869,9 +873,10 @@ export function moveGroup(chat: string, from: string, to: string, env: NodeJS.Pr
     if (m === undefined || m.owner !== from) return undefined;
     if (state.inflight.some((k) => k.startsWith("p:") && k.endsWith("@" + chat)) || (p.pending[chat] !== undefined && now - p.pending[chat]! < PENDING_MS)) return "busy";
     const open = state.handled.flatMap((k) => { const id = k.startsWith("p:") && k.endsWith("@" + chat) ? k.slice(2, -chat.length - 1) : ""; return id !== "" && !["answered:", "reacted:"].some((x) => state.handled.includes(x + id)) ? [id] : []; }).slice(-OPEN_KEPT);
-    const watched = state.watches.filter((w) => w.chat === chat && w.owner === from).map((w) => w.id), trusted = m.trusted !== undefined, title = m.title;
+    const watched = state.watches.filter((w) => w.chat === chat && w.owner === from).map((w) => w.id), trusted = m.trusted !== undefined, title = m.title, desk = m.desk;
     for (const w of state.watches) if (watched.includes(w.id)) w.owner = to;
     const { back } = handParty(state, chat, to);
+    if (desk !== undefined) { const { told: _told, ...rest } = desk; m.desk = rest; }
     const c = control(state);
     if (c) { delete c.health[chat]; delete c.jobs[chat]; }
     return { trusted, ...(title !== undefined ? { title } : {}), open, undo: () => updateState(env, (later) => {
@@ -890,6 +895,16 @@ export function transferParty(chat: string, from: string, to: string, env: NodeJ
   if (old === undefined || old.owner !== from) return false;
   joinParty({ ...old, owner: to, cursor: p.cursors[chat] ?? -1, takeover: true }, env);
   return true;
+}
+
+/** Note or change what the group's own session is. False when `owner` does not have the group. */
+export function setDesk(chat: string, owner: string, env: NodeJS.ProcessEnv, change: (old: DeskNote | undefined) => DeskNote | undefined): boolean {
+  return updateState(env, (state) => {
+    const m = party(state).members.find((x) => x.chat === chat && x.owner === owner), next = m && change(m.desk);
+    if (m === undefined || next === undefined) return false;
+    m.desk = next;
+    return true;
+  });
 }
 
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {

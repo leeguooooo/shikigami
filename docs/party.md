@@ -198,6 +198,30 @@ Run `shikigami lark party list` to see the current owner. A second session canno
 
 The session that had the group before cannot send or react there any more, also not with a draft it wrote earlier. The refusal says who has the group now. Questions to you that are still open (`--ask`) go along. Messages that waited for your yes under **Show me first** become void, and the new session asks again for what is still needed.
 
+### A session just for the group
+
+A session of a large project starts with its instructions, memory, skills, plugins and MCP servers, and every message in the group re-reads all of that. A group that mostly asks questions can have a session that brings little and hands over the rest:
+
+```sh
+shikigami lark desk open oc_example --project ~/code/shop             # @-mentions and replies; --all for every message
+shikigami lark desk open oc_example --project ~/code/shop --dry-run   # only show what it would bring
+```
+
+- **What it brings**: one page of instructions, and your own user-level instructions and hooks as always. No project instructions, memory, skills, plugins (except ocs) or MCP servers. It can read the project's files and is told to look up the rules it needs.
+- **What it lacks** goes to a full session of the project, with `ocs spawn`: code changes, work that needs a skill or a server, longer searches. It answers in the group when the result is there. This is an instruction to the agent, not a barrier.
+- **What the project adds** is in `.shikigami/desk.json` in the repository:
+
+  ```json
+  { "mcp": ["orders-admin"], "read": ["docs/support.md"] }
+  ```
+
+  Only names of MCP servers and paths inside the project. A server comes along only if you have set it up on this computer and allowed it for the project. What is left out is named when the desk opens. Commands, options and secrets are refused.
+- **Rights** are those of your settings, or of `--mode` if you give one. Skipping all permission checks is not offered.
+- **A group that is followed already** moves over as with `party fresh`, and keeps its settings. Its session must be running, and only that session or you can do it. `--brief` works here too.
+- **When it has grown** by 100k tokens since its start, it is told to write a brief and run `party fresh`. That waits while somebody waits for an answer. `shikigami lark desk auto oc_example off` keeps the session, `on` changes it back. Sessions opened in other ways are never told.
+
+The files are in `~/.shikigami/desk`, readable only by you. The one for the MCP servers contains their entries from your Claude Code settings, with any tokens. Claude Code may ask once whether to trust that directory. This needs Claude Code in Rex.
+
 ### Go on in a fresh session
 
 Every wake re-reads the whole context of a session, so one that has followed a group for days gets dear. `shikigami lark status` shows how much each has grown. The session itself, or you, can put a fresh one in its place:
