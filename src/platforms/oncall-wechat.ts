@@ -197,7 +197,10 @@ export class WechatApi implements DeskApi {
     }
     return found;
   }
-  async membership(): Promise<void> {}
+  /** Before a draft is written and before it is sent: still the same account? */
+  async membership(): Promise<void> {
+    if (this.identity() !== this.owner) throw Error("WeChat account changed");
+  }
   async get(): Promise<never> { throw Error("Not available in WeChat"); }
   async self(): Promise<never> { throw Error("Not available in WeChat"); }
 }
@@ -263,7 +266,9 @@ export class WechatDesk extends Desk {
   async round(main: Desk): Promise<void> {
     this.set("heartbeat", Date.now());
     try {
-      this.ready();
+      // Who is signed in is remembered for a minute, for reading. A draft and everything that sends ask WeChat again.
+      if (this.signedIn()) this.api.owner = this.plan().owner;
+      else this.ready();
       this.set("locale", localeOf(main.get("locale")));
       const p = this.plan();
       const busy = this.db.query("select 1 from local where k like 'cancel:%' limit 1").get();
@@ -273,6 +278,7 @@ export class WechatDesk extends Desk {
       this.set("failing", null);
       this.set("asked-login", null);
     } catch (e) {
+      this.account = undefined;
       let text = reasonOf(e, localeOf(main.get("locale")));
       // A short gap in reading is not an outage: only say so when it lasts. Counted from the first failed round, as
       // lastPoll also moves on when only some chats could be read.

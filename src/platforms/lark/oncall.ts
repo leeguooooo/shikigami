@@ -91,6 +91,9 @@ const AGAIN_MS = 15_000, AGAIN_FOR_MS = 30 * 60_000;
 const EARLIER = 10, EARLIER_MS = 7 * 86_400_000;
 /** How long the rounds go by the last look at who is logged in. */
 const ACCOUNT_MS = 60_000;
+/** Names of followed chats cost a request or two each. One that was not found is looked for again soon. */
+const NAME_MS = 6 * 3_600_000, NO_NAME_MS = 5 * 60_000;
+type Named = { name: string; at: number; by: string | undefined; session: string | undefined };
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const now = () => Date.now();
 const ocs = (...args: string[]) => invoke("ocs", args);
@@ -148,11 +151,11 @@ export class Desk {
   others: Desk[] = [];
   /** Drafts that were not sent, and what the user answered. */
   trials: Trials;
-  private account?: { owner: string; at: number };
+  protected account?: { owner: string; at: number };
   /** Is the user of the plan logged in? For reading only, and remembered for a minute: whatever sends asks api.identity() itself. */
-  private signedIn(): boolean {
+  protected signedIn(): boolean {
     const owner = this.plan()?.owner, last = this.account, age = now() - (last?.at ?? 0);
-    if (this.app === "lark" && last?.owner === owner && age >= 0 && age < ACCOUNT_MS) return true;
+    if (last !== undefined && last.owner === owner && age >= 0 && age < ACCOUNT_MS) return true;
     this.account = undefined;
     if (this.api.identity() !== owner) return false;
     this.account = { owner, at: now() };
@@ -330,15 +333,23 @@ export class Desk {
     };
   }
   async details(s = this.status()) {
-    const list = s.coverage.separate;
-    if (!list.length) return s;
+    const list = s.coverage.separate, by = this.plan()?.owner;
+    // One that was left and is followed again, or by another session, is looked up at once.
+    for (const { k } of this.db.query("select k from local where k like 'name:%'").all() as { k: string }[]) if (!list.some((x) => "name:" + x.chat === k)) this.db.run("delete from local where k=?", [k]);
+    const pending = list.filter((x) => {
+      if (x.name) return false;
+      const seen = this.get<Named>("name:" + x.chat), age = now() - (seen?.at ?? 0);
+      if (!seen || seen.by !== by || seen.session !== x.owner || age < 0 || age >= (seen.name ? NAME_MS : NO_NAME_MS)) return true;
+      x.name = seen.name;
+      return false;
+    });
+    if (!pending.length) return s;
     try {
       if (this.plan()?.owner !== this.api.identity()) return s;
     } catch {
       return s;
     }
     {
-      const pending = list.filter((x) => !x.name);
       const lookup = async () => {
         while (pending.length) {
           const item = pending.shift()!;
@@ -362,6 +373,7 @@ export class Desk {
           } catch {
             /* Keep the stable chat ID when access is unavailable. */
           }
+          this.set("name:" + item.chat, { name: item.name ?? "", at: now(), by, session: item.owner } satisfies Named);
         }
       };
       await Promise.all([lookup(), lookup()]);

@@ -12,6 +12,7 @@ import {
   readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type About, type Delivered, type NoteText, type Watch,
 } from "./wake.ts";
 import { acquireLock } from "./store.ts";
+import { ADDRESS_KEYS, who } from "./live.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
 import { pollerService, type PollerService } from "./poller-service.ts";
 import { claudeContext, claudeMemory } from "./claude-context.ts";
@@ -150,32 +151,30 @@ export function platformAutostartPlan(id: string, env: NodeJS.ProcessEnv, platfo
   return autostartPlan(platform, selfCommand(), env, home, service);
 }
 
-/** Lower-cased addresses `ocs who` lists as live (ids, names, workspace aliases); null when it could not tell. */
-export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>, pids?: Map<string, number>): Promise<Map<string, string> | null> {
-  const command = "ocs", args: string[] = [];
+/** Runs `ocs who --json`; null when it failed. */
+export function askOcs(env: NodeJS.ProcessEnv): Promise<string | null> {
   return new Promise((resolve) => {
     let out = "";
-    let done = false;
-    const child = spawn(command!, [...args, "who", "--json"], { env: cleanEnvironment(env, "ocs"), stdio: ["ignore", "pipe", "ignore"] });
-    const finish = (value: Map<string, string> | null) => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
+    const child = spawn("ocs", ["who", "--json"], { env: cleanEnvironment(env, "ocs"), stdio: ["ignore", "pipe", "ignore"] });
+    const finish = (value: string | null) => { clearTimeout(timer); resolve(value); };
     const timer = setTimeout(() => { child.kill("SIGTERM"); finish(null); }, 30_000);
     child.stdout.on("data", (c: Buffer) => { out += c.toString("utf8"); });
     child.on("error", () => finish(null));
-    child.on("close", (code) => {
-      if (code !== 0) return finish(null);
-      try {
-        const entries = (JSON.parse(out) as { entries?: Array<Record<string, unknown>> }).entries;
-        if (!Array.isArray(entries)) return finish(null);
-        // Every address a live session answers to → its id (claude-<8hex>, codex-<8hex>, …).
-        const map = new Map<string, string>();
-        for (const e of entries) {
-          const id = String(e.id ?? e.target ?? "");
-          for (const key of ["id", "name", "workspaceAlias", "address","target","threadId"]) if (typeof e[key] === "string") { const k=(e[key] as string).toLowerCase(); map.set(k,id); if(typeof e.cwd==="string")projects?.set(k,e.cwd); if(Number.isSafeInteger(e.pid)&&(e.pid as number)>0)pids?.set(k,e.pid as number); }
-        }
-        finish(map);
-      } catch { finish(null); }
-    });
+    child.on("close", (code) => finish(code === 0 ? out : null));
   });
+}
+
+/** Lower-cased addresses `ocs who` lists as live (ids, names, workspace aliases); null when it could not tell. `shared`: see who(). */
+export async function liveAddresses(env: NodeJS.ProcessEnv, projects?: Map<string,string>, pids?: Map<string, number>, shared?: { need: readonly string[] }): Promise<Map<string, string> | null> {
+  const data = await who(env, () => askOcs(env), shared);
+  if (data === null) return null;
+  // Every address a live session answers to → its id (claude-<8hex>, codex-<8hex>, …).
+  const map = new Map<string, string>();
+  for (const e of data.entries) {
+    const id = String(e.id ?? e.target ?? "");
+    for (const key of ADDRESS_KEYS) if (typeof e[key] === "string") { const k=(e[key] as string).toLowerCase(); map.set(k,id); if(typeof e.cwd==="string")projects?.set(k,e.cwd); if(Number.isSafeInteger(e.pid)&&(e.pid as number)>0)pids?.set(k,e.pid as number); }
+  }
+  return map;
 }
 
 

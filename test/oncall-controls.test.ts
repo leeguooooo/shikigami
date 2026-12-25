@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { fresh, pausedChats, perform, type Act, type Panel, type Paused } from "../src/platforms/lark/oncall-controls.ts";
 import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
@@ -128,6 +128,28 @@ test("turning a followed group off asks, then stops following it", async () => {
   expect(show().text).toContain("不再跟进「联调群」？");
   await press("确认");
   expect(left).toEqual(["oc_g claude-a"]);
+});
+
+test("the name of a followed chat is looked up once in six hours, soon again when there was none, and at once for a new session", async () => {
+  const start = Date.now(), follow = (owner?: string) => updateState(process.env, (s) => { (s as unknown as { party: { members: object[] } }).party.members = owner ? [{ chat: "oc_x", owner }] : [{ chat: "oc_g", owner: "claude-a", title: "联调群" }]; });
+  let asked = 0, name = "", broken = true;
+  desk.api.get = async () => { asked++; if (broken) throw Error("down"); return { chat_mode: "group", name }; };
+  const look = async (minutes: number) => { setSystemTime(start + minutes * 60_000); return (await desk.details()).coverage.separate.find((x) => x.chat === "oc_x")?.name; };
+  try {
+    follow("claude-a");
+    expect([await look(0), await look(1), asked]).toEqual(["", "", 1]);
+    broken = false; // still no name
+    expect([await look(6), await look(7), asked]).toEqual(["", "", 2]);
+    name = "Login QA";
+    expect([await look(12), await look(13), await look(360), asked]).toEqual(["Login QA", "Login QA", "Login QA", 3]);
+    name = "Login";
+    expect([await look(373), asked]).toEqual(["Login", 4]);
+    follow("claude-b");
+    expect([await look(374), asked]).toEqual(["Login", 5]);
+    follow(); await look(375);
+    follow("claude-b"); // left and followed again
+    expect([await look(376), asked]).toEqual(["Login", 6]);
+  } finally { setSystemTime(); }
 });
 
 test("choosing a person pages through recent chats, asks, then covers only that one", async () => {
