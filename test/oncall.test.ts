@@ -235,6 +235,7 @@ test("status pagination never drops a name", () => {
 test("self chat help and errors follow the command language without changing coverage", async () => {
   const api = new OncallApi(p.owner);
   const desk = new Desk(api, tempDir("desk-lang-"));
+  api.identity = () => p.owner;
   desk.set("plan", p);
   desk.set("self", "oc_self");
   let answer = "";

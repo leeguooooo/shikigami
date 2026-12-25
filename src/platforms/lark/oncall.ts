@@ -49,8 +49,8 @@ import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
 import { binding, control, held, publish } from "./routing.ts";
-import { updateState, readState } from "../../wake.ts";
-import type { LarkMessage } from "./chat.ts";
+import { canWait, updateState, readState } from "../../wake.ts";
+import { larkTime, type LarkMessage } from "./chat.ts";
 
 type State = {
   cursor?: string;
@@ -85,6 +85,8 @@ type State = {
 const AGAIN_MS = 15_000, AGAIN_FOR_MS = 30 * 60_000;
 /** Messages before the new ones that a first draft gets to see. */
 const EARLIER = 10, EARLIER_MS = 7 * 86_400_000;
+/** How long the rounds go by the last look at who is logged in. */
+const ACCOUNT_MS = 60_000;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const now = () => Date.now();
 const ocs = (...args: string[]) => invoke("ocs", args);
@@ -140,6 +142,27 @@ export class Desk {
   others: Desk[] = [];
   /** Drafts that were not sent, and what the user answered. */
   trials: Trials;
+  private account?: { owner: string; at: number };
+  /** Is the user of the plan logged in? For reading only, and remembered for a minute: whatever sends asks api.identity() itself. */
+  private signedIn(): boolean {
+    const owner = this.plan()?.owner, last = this.account, age = now() - (last?.at ?? 0);
+    if (this.app === "lark" && last?.owner === owner && age >= 0 && age < ACCOUNT_MS) return true;
+    this.account = undefined;
+    if (this.api.identity() !== owner) return false;
+    this.account = { owner, at: now() };
+    return true;
+  }
+  /** The user's chat with themselves: when it was read, and how new its newest message is. */
+  private notes?: { read: number; heard: number };
+  private justRead?: LarkMessage[];
+  /** That chat as control() read it in this round, once. */
+  takeNotes(): LarkMessage[] | undefined {
+    const read = this.justRead;
+    this.justRead = undefined;
+    return read;
+  }
+  /** When reactions were last read: on open requests, and on the menu. */
+  looked = { asks: 0, menu: "", menuAt: 0 };
   /** Opens the closed session of a group again. */
   reopen = reopener(process.env, exec);
 
@@ -565,10 +588,17 @@ export class Desk {
     this.db.run("delete from local where k=? and v=?", [row.k, row.v]);
   }
   async control() {
-    const me = await this.api.self(this.api.owner),
+    this.justRead = undefined;
+    if (this.notes && canWait(now(), this.notes.heard, this.notes.read)) return pollMenu(this);
+    const read = now(),
+      me = await this.api.self(this.api.owner),
       last = this.get<string>("lastSelf");
+    this.justRead = me;
+    this.notes = { read, heard: me[0]?.message_id === last ? larkTime(me[0]?.create_time) ?? read : read };
     if (!me[0]) return;
     if (me[0].message_id === last) return pollMenu(this);
+    // Something new, perhaps a command: be sure whose it is before anything is noted or done.
+    if (this.api.identity() !== this.api.owner) throw Error("Lark login changed");
     const index = me.findIndex((m) => m.message_id === last);
     const m = me
       .slice(0, index < 0 ? 1 : index)
@@ -637,6 +667,7 @@ export class Desk {
       text = c.invalid + "\n" + c.help;
     }
     if (showMenu) return menu(this, lang, text);
+    if (this.api.identity() !== this.api.owner) throw Error("Lark login changed");
     await this.api.get(
       "im",
       "+messages-send",
@@ -1160,7 +1191,7 @@ export class Desk {
   }
   async tick() {
     const p = this.plan();
-    if (!p || this.api.identity() !== p.owner)
+    if (!p || !this.signedIn())
       throw Error((this.app === "lark" ? "Lark" : "WeChat") + " login changed");
     this.api.owner = p.owner;
     if (this.activeService) {
@@ -1248,6 +1279,15 @@ export class Desk {
     );
     this.db.run("delete from health where minute<?", [minute - 1440]);
   }
+  /** One look at what the user wants: commands, menus, requests. */
+  async attend() {
+    if (!this.signedIn()) throw Error("Lark login changed");
+    this.api.owner = this.plan().owner;
+    await this.control();
+    await this.alerts();
+    await pollAsks(this);
+    await remind(this);
+  }
   async serve() {
     this.activeService = true;
     this.lock = new Database(join(home(), "service.sqlite"));
@@ -1279,15 +1319,10 @@ export class Desk {
       while (!this.stopping) {
         this.set("heartbeat", now());
         try {
-          if (this.api.identity() !== this.plan().owner)
-            throw Error("Lark login changed");
-          this.api.owner = this.plan().owner;
-          await this.control();
-          await this.alerts();
-          await pollAsks(this);
-          await remind(this);
+          await this.attend();
           this.set("commandError", null);
         } catch (e) {
+          this.account = undefined;
           this.set("commandError", report(e));
         }
         bar();
@@ -1317,6 +1352,7 @@ export class Desk {
         errors = 0;
       } catch (e) {
         errors++;
+        this.account = undefined;
         this.set("error", report(e));
       }
       await Bun.sleep(

@@ -23,6 +23,10 @@ export const DEFAULT_TTL_MS = 24 * 3_600_000;
 export const DEFAULT_INTERVAL_S = 20;
 /** Calls to the chat platform at a time: one slow chat does not hold up the others. */
 const AT_ONCE = 6;
+/** A chat where nothing happened for an hour is read about every 20 seconds. A little less, so that a round that starts early still counts. */
+const QUIET_AFTER_MS = 3_600_000, QUIET_POLL_MS = 18_000;
+/** Nothing has happened there for long (`heard`), and it was `read` a moment ago: this round can leave it out. */
+export const canWait = (now: number, heard: number, read: number): boolean => now - heard >= QUIET_AFTER_MS && now - read >= 0 && now - read < QUIET_POLL_MS;
 const MAX_ATTEMPTS = 5;
 const HANDLED_KEEP = 2000;
 const REPLIES_KEEP = 200;
@@ -70,6 +74,8 @@ export interface WakeState {
   chats: Record<string, number>;
   /** "<as>:<chat>" → when a listing last completed; the next one starts 10 minutes before it. */
   polled: Record<string, number>;
+  /** "<as>:<chat>" → when a watch was registered there or a message came. */
+  heard?: Record<string, number>;
   /** thread id → last handled thread position. */
   threads: Record<string, number>;
   handled: string[];
@@ -293,6 +299,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     const liveChats = new Set(state.watches.map((w) => w.as + ":" + w.chat));
     for (const c of Object.keys(state.chats)) if (!liveChats.has(c)) delete state.chats[c];
     for (const c of Object.keys(state.polled)) if (!liveChats.has(c)) delete state.polled[c];
+    for (const c of Object.keys(state.heard ?? {})) if (!liveChats.has(c)) delete state.heard![c];
     return before - state.watches.length;
   });
   if (pruned > 0) deps.log("expired " + pruned + " watch(es)");
@@ -392,7 +399,12 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   // 2. Main chat streams, one listing per (identity, chat).
   const groups = new Map<string, Watch[]>();
   for (const w of snapshot.watches) groups.set(w.as + ":" + w.chat, [...(groups.get(w.as + ":" + w.chat) ?? []), w]);
+  // Asked long ago and still no answer: neither the chat nor its threads need a look in every round.
+  const rests = new Set([...groups].filter(([key, watches]) =>
+    canWait(now(), Math.max(snapshot.heard?.[key] ?? 0, ...watches.map((w) => Math.max(w.created, w.answered ?? 0))), snapshot.polled[key] ?? 0)).map(([key]) => key));
+  const hear = (state: WakeState, key: string) => { state.heard = { ...state.heard, [key]: now() }; };
   await each(groups, async ([key, watches]) => {
+    if (rests.has(key)) return;
     const as = watches[0]!.as;
     const chat = watches[0]!.chat;
     if (watches.some((w) => w.p2p === undefined)) return; // chat type unknown yet; next round
@@ -424,6 +436,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     }
     updateState(env, platform, (state) => {
       state.chats[key] = Math.max(state.chats[key] ?? -Infinity, reached);
+      if (messages.some((m) => (num(m.message_position) ?? -Infinity) > cursor)) hear(state, key);
       if (complete) state.polled[key] = Math.max(state.polled[key] ?? 0, partial ? lastRead : listedAt);
     });
   });
@@ -433,6 +446,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   const threads = new Map<string, Watch[]>();
   for (const w of readState(env, platform).watches) if (w.thread !== null) threads.set(w.thread, [...(threads.get(w.thread) ?? []), w]);
   await each(threads, async ([thread, watches]) => {
+    if (watches.every((w) => rests.has(w.as + ":" + w.chat))) return;
     const root = watches.reduce((a, b) => (a.created <= b.created ? a : b));
     const parsed = await source.listThread(root.as, thread, root.chat);
     if (!parsed.ok) { await authFailure(parsed.error); return; }
@@ -449,7 +463,10 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       }
       reached = num(m.thread_message_position)!;
     }
-    if (reached !== cursor) updateState(env, platform, (state) => { state.threads[thread] = Math.max(state.threads[thread] ?? -1, reached); });
+    if (messages.some((m) => (num(m.thread_message_position) ?? -1) > cursor)) updateState(env, platform, (state) => {
+      if (reached !== cursor) state.threads[thread] = Math.max(state.threads[thread] ?? -1, reached);
+      hear(state, root.as + ":" + root.chat);
+    });
   });
   return report;
 }
@@ -485,6 +502,7 @@ export function registerWatch(input: RegisterInput, env: NodeJS.ProcessEnv, now 
       ...(existing?.answered !== undefined ? { answered: existing.answered } : {}),
     };
     state.watches = [...state.watches.filter((w) => w.id !== input.id), watch];
+    state.heard = { ...state.heard, [input.as + ":" + input.chat]: now };
     // A message we sent ourselves is never a reply to wake on.
     if (!state.handled.includes(input.id)) state.handled.push(input.id);
     return watch;

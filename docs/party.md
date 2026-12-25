@@ -31,7 +31,7 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
 - **Anyone in the group can wake your agent**, and it answers as you. Keep the group private and to the
   people on the issue. The wake quotes their text as data, says how to read earlier messages if it
   needs them, and tells the agent to stay silent if the question is answered or not its to answer.
-- **One wake per round.** Everything for you that one poll (every few seconds) finds in a group goes out as a single
+- **One wake per round.** Everything for you that one poll (every few seconds, about every 20 in a group that was quiet for an hour) finds in a group goes out as a single
   wake, each message with its sender and `om_…` id, oldest first; nothing is filtered or held back for a
   later round. Every wake re-reads the agent's whole context, so a burst of five lines costs one wake, not
   five. The note stays under the 4 KiB inline limit: if a burst is longer, the newest messages are quoted

@@ -6,7 +6,7 @@ import type { Desk } from "./oncall.ts";
 import type { LarkMessage } from "./chat.ts";
 import { localeOf, promptLocale, type Locale } from "../../i18n.ts";
 import { selfCommand } from "../../idle.ts";
-import { dmWake } from "../../wake.ts";
+import { canWait, dmWake } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
 import { textHash } from "./sent-log.ts";
 import { postponed } from "./oncall-later.ts";
@@ -289,9 +289,15 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
   const summary = await digest(desk, at, openAsks(desk).filter((a) => a.left && !a.shown && !a.later)).catch(() => undefined);
   if (summary) for (const [i, { id }] of summary.left.entries()) { const a = desk.get<Ask>("ask:" + id)!; save(desk, { ...a, shown: [{ id: summary.message, n: i + 1 }] }); }
   const waiting = openAsks(desk).filter((a) => a.message !== undefined && !over(a));
-  if (me) await endings(desk, me, at);
-  if (me && waiting.length > 0) {
-    const mine: LarkMessage[] = await desk.api.self(me).catch(() => []);
+  const read = desk.takeNotes();
+  let notes = read && Promise.resolve(read);
+  const own = () => (notes ??= desk.api.self(me!).catch(() => []));
+  if (me) await endings(desk, at, me, own);
+  // Asked long ago: the answer is not looked for in every round any more.
+  const since = Math.max(desk.get<number>("asked-at") ?? 0, ...waiting.map((a) => Math.max(a.at, a.again ?? 0)));
+  if (me && waiting.length > 0 && !canWait(at, since, desk.looked.asks)) {
+    desk.looked.asks = at;
+    const mine = await own();
     const seen = new Map<string, Promise<unknown>>(), put = new Map<string, { at: number; n: number }>();
     const reactions = (id: string) => { // a list has one message for all of them
       if (!seen.has(id)) seen.set(id, desk.api.get("im", "reactions", "list", "--params", JSON.stringify({ message_id: id, page_size: 50 })));
@@ -334,11 +340,11 @@ export async function pollAsks(desk: Desk, at = Date.now()): Promise<void> {
 }
 
 /** "Stop", as a reply to a mandate or to the summary, ends it. Looked for less often than answers. */
-async function endings(desk: Desk, me: string, at: number): Promise<void> {
+async function endings(desk: Desk, at: number, me: string, own: () => Promise<LarkMessage[]>): Promise<void> {
   const now = active(desk, at), left = openAsks(desk).filter((a) => a.left && a.message === undefined && a.shown);
   if ((now.length === 0 && left.length === 0) || at - (desk.get<number>("stops-at") ?? 0) < 20_000) return;
   desk.set("stops-at", at);
-  const mine: LarkMessage[] = await desk.api.self(me).catch(() => []), summary = desk.get<string | null>("digest-message");
+  const mine = await own(), summary = desk.get<string | null>("digest-message");
   const done = desk.get<string[]>("stops-done") ?? []; // an old "stop" must not end what the user allows later
   for (const x of mine) {
     if (!x.message_id || done.includes(x.message_id)) continue;

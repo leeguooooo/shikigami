@@ -3,6 +3,7 @@ import type { Desk } from "./oncall.ts";
 import { copy, render, type Locale } from "./oncall-view.ts";
 import type { Target } from "./oncall-policy.ts";
 import { absentTap, type AbsentAction } from "./oncall-absent.ts";
+import { canWait } from "../../wake.ts";
 
 const labels = {
   zh: {
@@ -296,6 +297,9 @@ async function picker(desk: Desk, lang: Locale, page: Page) {
 export async function pollMenu(desk: Desk) {
   const m = desk.get<Menu>("menu");
   if (!m || m.owner !== desk.api.owner) return;
+  // An old menu still works, a tap on it just takes some seconds longer.
+  if (desk.looked.menu === m.id && canWait(Date.now(), m.at, desk.looked.menuAt)) return;
+  Object.assign(desk.looked, { menu: m.id, menuAt: Date.now() });
   const { lang, options } = m,
     c = labels[lang],
     v = copy[lang];

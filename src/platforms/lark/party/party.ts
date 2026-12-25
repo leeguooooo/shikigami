@@ -17,7 +17,7 @@ import { unmark } from "../mark.ts";
 // count: there it stops only when agents have been answering each other with no person in between. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
-import { each, readState, updateState } from "../../../wake.ts";
+import { canWait, each, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, THREAD_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 
 export const LOOP_LIMIT = 10;
@@ -109,6 +109,8 @@ export interface PartyState {
   members: PartyMember[];
   cursors: Record<string, number>;
   polled: Record<string, number>;
+  /** chat → when a message was last found there, the group went on, or it was still paused. */
+  heard?: Record<string, number>;
   /** chat → messages our agent sent in a row (loop guard). */
   sends: Record<string, number>;
   /** chat → when a send started and is not known to have finished. */
@@ -421,8 +423,11 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     const chat = member.chat;
     const cursor = snapshot.cursors[chat];
     if (cursor === undefined) return;
+    const state = readState(env), paused = heldBy(state, chat, self, now()) === "paused", read = snapshot.polled[chat] ?? 0;
     // The user paused it: nothing there wakes anybody, so it is only kept up to date.
-    if (heldBy(readState(env), chat, self, now()) === "paused" && now() - (snapshot.polled[chat] ?? 0) < PAUSED_POLL_MS) { rests.add(chat); return; }
+    if (paused && now() - read < PAUSED_POLL_MS) { rests.add(chat); return; }
+    // Its topics keep their own time.
+    if (!paused && canWait(now(), Math.max(member.active, snapshot.heard?.[chat] ?? 0, state.heard?.["user:" + chat] ?? 0, state.heard?.["bot:" + chat] ?? 0), read)) return;
     const from = Math.max(member.joined, snapshot.polled[chat] ?? 0) - 10 * 60_000;
     const listedAt = now();
     const parsed = parseLarkJson(await deps.run(["im", "+chat-messages-list", "--chat-id", chat, "--start", new Date(from).toISOString(),
@@ -491,6 +496,8 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     }
     updateState(env, (s) => {
       const p = party(s);
+      // While it is paused too, so that it is read at once when the user lets it go on.
+      if ((paused || messages.length > 0) && p.cursors[chat] !== undefined) p.heard = { ...p.heard, [chat]: now() };
       if (reached !== cursor && p.cursors[chat] !== undefined) p.cursors[chat] = Math.max(p.cursors[chat]!, reached);
       if (complete && p.cursors[chat] !== undefined) p.polled[chat] = Math.max(p.polled[chat] ?? 0, partial ? lastRead : listedAt);
     });
@@ -738,7 +745,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
 }
 
 function forgetChat(p: PartyState, chat: string): void {
-  delete p.cursors[chat]; delete p.polled[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; delete p.topics?.[chat]; delete p.unanswered?.[chat];
+  delete p.cursors[chat]; delete p.polled[chat]; delete p.heard?.[chat]; delete p.sends[chat]; delete p.pending[chat]; delete p.times[chat]; delete p.reacts[chat]; delete p.emojis?.[chat]; delete p.settle[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; delete p.topics?.[chat]; delete p.unanswered?.[chat];
 }
 
 export interface JoinInput { allowPeer?:string; takeover?:boolean; chat: string; owner: string; cursor: number; tenant: string | null; title?: string; keep?: boolean; mentionOnly?: boolean; all?: boolean; bots?: "all" | string[] }
@@ -790,7 +797,7 @@ export function transferParty(chat: string, from: string, to: string, env: NodeJ
 }
 
 export function resumeParty(chat: string, env: NodeJS.ProcessEnv): void {
-  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; delete p.times[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; unspeak(state,chat); });
+  updateState(env, (state) => { const p = party(state); p.sends[chat] = 0; p.heard = { ...p.heard, [chat]: Date.now() }; delete p.times[chat]; delete p.turns?.[chat]; delete p.stopped?.[chat]; unspeak(state,chat); });
 }
 
 /** The loop guard counts per rolling hour in a standing group (--keep) or an --all group: those answer people all day

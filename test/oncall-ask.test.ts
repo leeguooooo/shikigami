@@ -182,7 +182,7 @@ test("single requests come as one list: numbers agree to some, a thumb to all", 
   await pollAsks(desk, t + 5 * HOUR);
   expect(sent).toHaveLength(2); // nothing new: not repeated
   mine = [reply("om_ask2", "同意 1、3")];
-  await pollAsks(desk, t + 5 * HOUR);
+  await pollAsks(desk, t + 5 * HOUR + MIN / 2); // an old request is looked at every 20 seconds
   expect([first, b, c].map((a) => stored(a.id).state)).toEqual(["yes", "no", "yes"]);
   mine = [];
   const d = await ask(desk, S, "第四件", t + 6 * HOUR), e = await ask(desk, S, "第五件", t + 6 * HOUR + 1), f = await ask(desk, S, "第六件", t + 6 * HOUR + 2);
