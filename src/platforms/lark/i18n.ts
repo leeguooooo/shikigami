@@ -5,7 +5,8 @@ const en = {
   usage: "usage: shikigami lark send|reply [--to <address>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply flags>\n" +
     "       shikigami lark oncall install | status | uninstall | followup add <name> '<time>' '<what to ask>' | <command>\n" +
     "       shikigami lark cover <open_id> [--for 15m] [--external <name>] [--reply-to <om_id>]\n" +
-    "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "       shikigami lark watch <om_id> [--to <address>] [--for <dur>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
+    "       shikigami lark handoff <open_id|oc_chat> --to <address> | --spawn [--brief <file>]\n" +
     "       shikigami lark migrate [--dry-run] | start|serve [--interval <seconds>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "       shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]\n" +
     "       shikigami lark party new <title> [--with <name|mail|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <address>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <names> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <text>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <n>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -37,6 +38,8 @@ const en = {
   replyHint: "Answer with:",
   stop: (origin: string) => "Got what you needed? Stop watching: shikigami lark unwatch " + origin,
   ended: "This was a --once watch: it has ended, nothing more will wake you for it.",
+  whole: (chat: string) => "This whole direct chat is yours. Report only what matters. When it is settled: shikigami lark unwatch " + chat,
+  suggest: (chat: string) => "You follow several chats and this one is getting long. A session of its own can take all of it, and you are no longer woken for each message: shikigami lark handoff " + chat + " --spawn --brief <file with what it needs to know>   (an open session: --to <address>). This is said once.",
   reminder: (ids: string[], as: string) => [
     "You just sent Lark message " + ids.join(", ") + " (as " + as + "). Decide whether you wait for an answer:",
     "- A question, or asking someone to confirm, decide or do something: watch it and you are woken when they reply:",
@@ -72,7 +75,8 @@ const zh: typeof en = {
   usage: "用法: shikigami lark send|reply [--to <地址>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply 的参数>\n" +
     "      shikigami lark oncall install | status | uninstall | followup add <名字> '<时间>' '<问什么>' | <交接指令>\n" +
     "      shikigami lark cover <open_id> [--for 15m] [--external <名字>] [--reply-to <om_id>]\n" +
-    "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "      shikigami lark watch <om_id> [--to <地址>] [--for <时长>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
+    "      shikigami lark handoff <open_id|oc_chat> --to <地址> | --spawn [--brief <文件>]\n" +
     "      shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "      shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <条数>]\n" +
     "      shikigami lark party new <标题> [--with <名字|邮箱|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <地址>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <名字> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <正文>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <条数>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -104,6 +108,8 @@ const zh: typeof en = {
   replyHint: "回复用：",
   stop: (origin) => "需要的回答已经拿到？停止监听：shikigami lark unwatch " + origin,
   ended: "这是 --once 的监听，已经结束，之后不会再因为它叫醒你。",
+  whole: (chat) => "这个私聊整个归你，只回报关键的事。事情办完后：shikigami lark unwatch " + chat,
+  suggest: (chat) => "你已经盯着好几处，这个私聊又聊长了。可以整个交给一个专门的会话，之后不会每条都叫醒你：shikigami lark handoff " + chat + " --spawn --brief <写了背景的文件>   （交给已开着的会话用 --to <地址>）。这句只提一次。",
   reminder: (ids, as) => [
     "你刚发了飞书消息 " + ids.join("、") + "（身份 " + as + "）。请判断要不要等回复：",
     "- 提问，或者请对方确认、决定、去做某件事：开始监听，对方回复时会叫醒你：",
@@ -150,10 +156,13 @@ const LIST = "https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im
 const ja: typeof en = {
   ...wakeMessages("ja", names),
   replyStyle: en.replyStyle,
+  whole: en.whole,
+  suggest: en.suggest,
   usage: "使い方: shikigami lark send|reply [--to <アドレス>] [--for <30m|8h|7d>] [--wide] [--once] -- <lark-cli im +messages-send|+messages-reply のオプション>\n" +
     "        shikigami lark oncall install | status | uninstall | followup add <名前> '<日時>' '<聞く内容>' | <コマンド>\n" +
     "        shikigami lark cover <open_id> [--for 15m] [--external <名前>] [--reply-to <om_id>]\n" +
-    "        shikigami lark watch <om_id> [--to <アドレス>] [--for <期間>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "        shikigami lark watch <om_id> [--to <アドレス>] [--for <期間>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
+    "        shikigami lark handoff <open_id|oc_chat> --to <アドレス> | --spawn [--brief <ファイル>]\n" +
     "        shikigami lark migrate [--dry-run] | start|serve [--interval <秒>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "        shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <件数>]\n" +
     "        shikigami lark party new <グループ名> [--with <名前|メール|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <アドレス>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <名前> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <本文>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <件数>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",
@@ -180,10 +189,13 @@ const ja: typeof en = {
 const es: typeof en = {
   ...wakeMessages("es", names),
   replyStyle: en.replyStyle,
+  whole: en.whole,
+  suggest: en.suggest,
   usage: "uso: shikigami lark send|reply [--to <dirección>] [--for <30m|8h|7d>] [--wide] [--once] -- <opciones de lark-cli im +messages-send|+messages-reply>\n" +
     "     shikigami lark oncall install | status | uninstall | followup add <nombre> '<cuándo>' '<qué preguntar>' | <comando>\n" +
     "     shikigami lark cover <open_id> [--for 15m] [--external <nombre>] [--reply-to <om_id>]\n" +
-    "     shikigami lark watch <om_id> [--to <dirección>] [--for <duración>] [--as user] [--wide] [--once] | unwatch <om_id> | list [--json]\n" +
+    "     shikigami lark watch <om_id> [--to <dirección>] [--for <duración>] [--as user] [--wide] [--once] | unwatch <om_id|oc_chat> | list [--json]\n" +
+    "     shikigami lark handoff <open_id|oc_chat> --to <dirección> | --spawn [--brief <archivo>]\n" +
     "     shikigami lark migrate [--dry-run] | start|serve [--interval <segundos>] [--once] | status [--json] | stop | autostart on|off | hook [install|uninstall]\n" +
     "     shikigami lark style samples|stats [<oc_chat> …] [--direct] [--days <1-90>] [--limit <n>]\n" +
     "     shikigami lark party new <título> [--with <nombre|correo|ou_id>,…] [--keep] [--all] | join <oc_chat> [--takeover] [--allow-peer <open_id>] [--to <dirección>] [--keep] [--mention-only | --all] [--bots | --from-app <cli_id,…>] | invite <oc_chat> --with <nombres> | announce <oc_chat> | send <oc_chat> [--reply-to <om_id>] [--ask] -- <texto>|- | react <oc_chat> <om_id> [emoji_type] | read <oc_chat> [--limit <n>] | resume <oc_chat> | limit <oc_chat> <1-60>|default | trust <oc_chat> on|off|log | leave <oc_chat> | list [--json]",

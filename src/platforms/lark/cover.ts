@@ -8,6 +8,7 @@ import { invoke } from "../../invoke.ts";
 import { passesChatCheck } from "../../chat-check.ts";
 import { replyStyle } from "../../reply-style.ts";
 import { commitmentHits } from "./commitment.ts";
+import { holder, readState } from "../../wake.ts";
 import {
   isExternalChatError,
   larkExtRunner,
@@ -106,6 +107,9 @@ export async function cover(
     chat ||= rows[0]?.chat_id || "";
     if (!chat || !rows[0]?.message_id || rows.some((m) => m.chat_id !== chat))
       throw Error("No stable direct chat");
+    // Read before every draft and every send: one session at a time answers here.
+    const session = holder(readState(process.env), chat);
+    if (session) throw Error("This chat was handed to " + session.owner + ". Not covered");
     return rows;
   }
   const ocs = (...args: string[]) => invoke("ocs", args);

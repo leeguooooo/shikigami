@@ -9,6 +9,7 @@ shikigami lark send -- --chat-id oc_xxx --text "Can I deploy the hotfix now?"   
 shikigami lark send -- --user-id ou_xxx --text "…"                                 # direct chat
 shikigami lark reply -- --message-id om_xxx --text "…" [--reply-in-thread]          # answer, keep watching
 shikigami lark watch om_xxx            # watch a message that was already sent with lark-cli
+shikigami lark handoff ou_xxx --to claude-1a2b3c4d   # give a whole direct chat to another session
 shikigami lark list | status | stop | unwatch om_xxx | autostart on|off
 ```
 
@@ -68,6 +69,20 @@ Where the reminder comes from, per host:
 backs the file up first and refuses a file that is not a JSON object. `shikigami lark hook uninstall`
 removes only that entry. The optional Pi extension lives in its own `shikigami.ts` file. Run `shikigami lark hook uninstall pi` to remove it. The hook prints nothing for any other command and never fails the tool call.
 
+## Hand a direct chat to another session
+
+`shikigami lark handoff <open_id|oc_chat> --to <address> | --spawn [--brief <file>]` moves a whole one-to-one chat to one session.
+The guide is in [handoff.md](handoff.md) ([简体中文](handoff.zh-CN.md)). How it is recorded:
+
+- The owner stays where it always was, on the watches in `state.json`. All watches of the chat, a party binding and open
+  `--ask` questions change owner in one write, and one watch is marked `sole`. The cursor is not touched, so a message that
+  nobody was woken for yet goes to the new session. The poller looks up the owner under the same lock right before each wake.
+- The brief is sent after that write. If `ocs dm` surely failed (exit 1, or it never started), everything goes back in one
+  write. An uncertain result counts as handed over, as for every wake, and the command says so.
+- While a chat has a `sole` watch, `send`, `reply`, `watch`, `unwatch`, `party send`, `party react` and `party join` of another session exit
+  with 4 and change nothing. `lark cover` stops. On-call leaves the chat alone, as it does for every watched chat.
+- It ends seven days after the last message, or with `shikigami lark unwatch <oc_chat>`.
+
 ## Agent party
 
 `shikigami lark party` turns a Lark group into a place where colleagues and their agents work one issue
@@ -117,6 +132,10 @@ reads up to six chats at a time. When Lark says the calls come too often, the ne
   (`ocs dm` also neutralizes protocol lines in it). The poller runs `ocs dm --json`: a wake that `ocs dm` parked
   because the owner has no live session exits 0 but is recorded, and `shikigami lark status` shows it. Only `shikigami lark reply` reaches Lark; the generic
   `Reply: ocs send …` line of the wake does not. `lark` is a reserved address.
+- **Not urgent.** Further messages of a direct chat that are neither a question nor a report of trouble, and the collected talk
+  of a `--all` group, are sent with `ocs dm --as-result` (ocs 0.9.53 or later). An idle session gets them at once. A session at work gets
+  them in one wake when its turn ends, after about two minutes at the latest. The first answer to a message, `--once`, questions and
+  trouble still go out at once. An older ocs delivers everything at once, as before.
 
 ### Delivery rules (same as the other receivers)
 

@@ -34,6 +34,7 @@ that is not shown here.
 | To ask someone and be woken by the answer | `shikigami lark send -- --chat-id <oc_chat> --text "…"` (or `--user-id <ou_id>`) |
 | Somebody asked later ("ask Karl tomorrow at nine if it is done") | `shikigami lark oncall followup add '<name>' '<time>' '<what to ask>'`, see [below](#asking-somebody-later) |
 | To wait for a reply to a message already sent | `shikigami lark watch <om_id>`; when you have the answer, `shikigami lark unwatch <om_id>` |
+| A direct chat given to a session of its own | `shikigami lark handoff <ou_id or oc_chat> --spawn --brief <file>`, or `--to <address>` for an open one; see [below](#handing-a-direct-chat-over) |
 | Someone or a group answered while they are away | `shikigami lark oncall cover <name>` or `cover group <name>` |
 | Every chat answered | `shikigami lark oncall cover all`, after they confirm that they mean all of Lark |
 | Everything back | `shikigami lark oncall take back`; one chat: `take back <name>` or `take back group <name>` |
@@ -87,6 +88,21 @@ shikigami lark party react <oc_chat> <om_id> <emoji>            # optional; the 
 - A refused send says why and shows the sentence. Fix that sentence and keep the facts. Do not go around the check with
   another tool.
 - If a send ends without a confirmed result, look in the chat before sending again.
+
+## Handing a direct chat over
+
+```sh
+shikigami lark handoff <ou_id|oc_chat> --to <address> --brief <file>   # or --spawn for a new session; --brief - reads stdin
+shikigami lark handoff <oc_chat> --to <your address>                   # take it back
+shikigami lark unwatch <oc_chat>                                       # yours, and settled: stop following it
+```
+
+- Worth it when you follow several chats and one direct chat goes on for long. A wake suggests it once. In the brief: what it is about,
+  what was promised, what is open, what it must not do. No secrets.
+- From then on only that session is woken and may write there. Refused because another session has the chat? Pass on what matters
+  with `ocs dm`. Take it back only if the user wants that or that session is gone. Do not send with lark-cli instead.
+- A chat was given to you: read the last messages first. Report to the session that gave it only when it is done or stuck, or
+  when you need a decision.
 
 ## Who does what
 
