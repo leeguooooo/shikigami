@@ -586,7 +586,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
         try {
           const report = await pollOnce({
             env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env),
-            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole },
+            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late },
             deliver,
             context: (owner) => claudeMemory(owner, env),
             authFailed: async (owners, error) => {

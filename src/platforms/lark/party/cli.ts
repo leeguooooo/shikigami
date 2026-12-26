@@ -18,7 +18,7 @@ import { pollerLogPath, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
 import { partyMessages, type PartyMessages } from "./i18n.ts";
 import {
-  looping, firstStop, ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
+  noteRefused, looping, firstStop, ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   guidance, noteReaction, setLabel,
   type GroupUser, type PartyMember, type PartyNoteText,
 } from "./party.ts";
@@ -370,7 +370,7 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
     if (!trusted && sendLimit(m) !== Infinity) console.log(L.partyLoopLeft(sendCount(p, m), sendLimit(m), hourlyGuard(m)));
     return;
   }
-  if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  if (refusals.length > 0) { noteRefused(chat, env); console.error(refusals.join("\n")); process.exitCode = 4; return; }
   if (care.review || upward || shown) {
     if (core.hold === undefined) throw new Error(L.partyHoldOff);
     const held = await core.hold({ chat, title: party(readState(env)).members.find((m) => m.chat === chat)?.title ?? chat, text: body });
