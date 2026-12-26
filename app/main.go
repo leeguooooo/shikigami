@@ -54,12 +54,17 @@ type app struct {
 	shown view.Glance
 	// updates: this build can update itself.
 	updates bool
+	// first: no choice about updates was made yet. renewed: how the window was
+	// before an update, else "".
+	first   bool
+	renewed string
 }
 
 func main() {
 	made := flag.Bool("demo", false, "show made-up data")
 	scene := flag.String("scene", string(demo.Normal), "with -demo: normal, paused, trial, offline, failed, loading or empty")
 	page := flag.String("page", "", "home, chats, sessions, mail, people or settings")
+	renewed := flag.String("renewed", "", "after an update: open or closed, as the window was")
 	theme := flag.String("theme", "", "light or dark; the system's when empty")
 	flag.Parse()
 
@@ -68,7 +73,7 @@ func main() {
 		mygo.App.SetLocale("") // the prototype set it, not the user
 	}
 	t := words.For(mygo.App.Locale())
-	a := &app{t: t}
+	a := &app{t: t, renewed: *renewed}
 	var svc desk.Service
 	if *made {
 		a.demo = demo.New(demo.Scene(*scene), t.Locale)
@@ -114,7 +119,11 @@ func main() {
 	mygo.App.SetName(t.AppName)
 	if dir, err := os.UserConfigDir(); err == nil {
 		// Not named after the app, whose name follows the language.
-		mygo.App.SetPath(mygo.PathUserData, filepath.Join(dir, "Shikigami"))
+		dir = filepath.Join(dir, "Shikigami")
+		mygo.App.SetPath(mygo.PathUserData, dir)
+		if a.first, err = keepIn(dir); err != nil {
+			log.Println("settings:", err)
+		}
 	}
 	if quietly {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
@@ -138,7 +147,7 @@ func main() {
 func (a *app) ready() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: a.t.AppName, Width: size[0], Height: size[1], MinWidth: 860, MinHeight: 560,
-		StateKey: stateKey, Hidden: quietly,
+		StateKey: stateKey, Hidden: quietly || a.renewed != "",
 		TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 52,
 		Vibrancy: mygo.VibrancySidebar,
 		Content:  ui.View(a.main),
@@ -146,6 +155,12 @@ func (a *app) ready() {
 	if quietly {
 		a.win.SetActiveAppearance(true)
 		a.win.ShowInactive()
+	}
+	if a.renewed == "open" {
+		a.win.ShowInactive()
+	}
+	if a.updates {
+		a.updating(a.first)
 	}
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if !e.Quitting {
@@ -164,6 +179,9 @@ func (a *app) ready() {
 		go a.phones()
 	}
 	a.m.Start()
+	if a.renewed == "closed" {
+		mygo.App.Hide() // whatever was in front stays there
+	}
 	if panelSoon != nil {
 		panelSoon(a)
 	}
