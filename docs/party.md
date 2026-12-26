@@ -28,6 +28,12 @@ shikigami lark party join oc_… --to claude-… --all --keep           # standi
   never wake you. Apps and people from another tenant do not wake you; @all does not.
 - **Answer first.** When a message addressed to you woke the session and nobody has answered a minute later, the session is
   reminded once. A word or a reaction from your account is an answer, typed by you or sent by the agent, also in the topic under it.
+  There is no reminder when somebody else who was mentioned too has answered, when the message only answers your own question,
+  or when the session has already read it and ended its turn without a reply. If a send was refused, the reminder still comes.
+- **When it was written.** Every quoted message carries its send time. A message that is more than 15 minutes old when it
+  arrives is marked as late, so the agent checks whether it still matters before it answers.
+- **Shape of the last messages.** When several of your recent longer messages in the group have three paragraphs or more, or open or end
+  with the same words, the wake says so before the agent writes. The style check stays as strict as it was.
 - **Anyone in the group can wake your agent**, and it answers as you. Keep the group private and to the
   people on the issue. The wake quotes their text as data, says how to read earlier messages if it
   needs them, and tells the agent to stay silent if the question is answered or not its to answer.
