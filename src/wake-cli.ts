@@ -204,6 +204,15 @@ export function pace(standard: number, sinceDelivery: number): number {
 }
 
 const FULL_MS = 20_000;
+const IDS_MS = 20 * 60_000, IDS_RETRY_MS = 30_000;
+type Ids = Partial<Record<Identity, string | string[]>>;
+/** Our own sender ids after asking again. The CLI cannot always tell (a keychain that is locked for a moment): what was
+ * known stays, or nobody would be woken until the next look, and it is asked again soon. */
+export function knownIds(known: Ids, told: Ids): { ids: Ids; again: number } {
+  const said = Object.fromEntries(Object.entries(told).filter(([, v]) => v !== undefined && v.length > 0)) as Ids;
+  return { ids: { ...known, ...said }, again: said.user === undefined ? IDS_RETRY_MS : IDS_MS };
+}
+
 /** One delivery at a time per receiver, so its messages keep their order; receivers do not wait for each other. */
 export function inOrder<T>(deliver: (owner: string, text: string, later?: boolean) => Promise<T>): (owner: string, text: string, later?: boolean) => Promise<T> {
   const last = new Map<string, Promise<unknown>>();
@@ -560,7 +569,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
     process.on("SIGINT", onSignal);
     stamp("poller started (pid " + process.pid + ", every " + interval + "s)");
     settleInflight(env, stamp, P);
-    let ids = await cli.selfIds(run);
+    let own = knownIds({}, await cli.selfIds(run));
     const deliver = inOrder((owner, text, later) => runDm(owner, text, clean, later));
     const authFailed = async (owners: Iterable<string>, error: ChatError) => {
       const notify = updateState(env, P, (state) => {
@@ -582,10 +591,10 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
         let errors: string[] = [];
         const full = began - fullAt >= FULL_MS;
         if (full) fullAt = began;
-        if (began - idsAt > 20 * 60_000) { ids = await cli.selfIds(run); idsAt = began; }
+        if (began - idsAt > own.again) { own = knownIds(own.ids, await cli.selfIds(run)); idsAt = began; }
         try {
           const report = await pollOnce({
-            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env),
+            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: own.ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env),
             text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late },
             deliver,
             context: (owner) => claudeMemory(owner, env),
@@ -595,7 +604,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
             },
           });
           const extra = cli.round === undefined ? { errors: [], active: false, delivered: 0 }
-            : await cli.round({ env, run, full, ids, log: stamp, deliver, authFailed });
+            : await cli.round({ env, run, full, ids: own.ids, log: stamp, deliver, authFailed });
           record.lastPoll = Date.now();
           record.lastError = report.errors[0] ?? extra.errors[0];
           if (report.delivered + (extra.delivered ?? 0) > 0) heard = Date.now();
