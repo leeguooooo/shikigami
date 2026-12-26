@@ -317,6 +317,9 @@ func (m *Model) copy(command string) {
 // Go shows a page.
 func (m *Model) Go(page string) { m.page.Set(page) }
 
+// Page is the one that shows.
+func (m *Model) Page() string { return m.page.Get() }
+
 // Toggle pauses everything, or goes on.
 func (m *Model) Toggle() {
 	if m.snap.Peek().Paused {

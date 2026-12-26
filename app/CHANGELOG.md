@@ -1,5 +1,10 @@
 # Shikigami for Mac
 
+## 0.2.6
+
+- New versions install by themselves. The app starts again when nobody has used the Mac for five minutes and its window is closed, or for two hours when it is open. It comes back the way you left it.
+- Remembers where its window was and what you chose about updates. Since 0.2.0 it forgot both.
+
 ## 0.2.5
 
 - Settings has the people who decide for you: confirm whom a session suggests, take somebody off, end a setting, or let them decide high-risk matters too. Needs shikigami 0.44.0.
