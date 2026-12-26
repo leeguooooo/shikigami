@@ -11,6 +11,7 @@ import {
   DEFAULT_INTERVAL_S, DEFAULT_TTL_MS, dmWake, matchText, noteWake, platformDir, pollOnce, pollerLogPath as wakePollerLogPath, pollerPath as wakePollerPath,
   readState, registerWatch, removeWatch, settleInflight, updateState, isAuthError, type About, type Delivered, type NoteText, type Watch,
 } from "./wake.ts";
+import { goHome } from "./place.ts";
 import { acquireLock } from "./store.ts";
 import { ADDRESS_KEYS, who } from "./live.ts";
 import { autostartPlan, autostartState, disableAutostart, enableAutostart, type AutostartPlan, type AutostartService } from "./lan-autostart.ts";
@@ -506,7 +507,7 @@ async function ensurePollerLocked(interval: number, env: NodeJS.ProcessEnv, serv
   const log = openSync(pollerLogPath(env), "a", 0o600);
   const [command, ...args] = selfCommand();
   const child = spawnDetached(command!, [...args, P.id, "serve", "--interval", String(interval)], {
-    env: larkEnvironment(env), stdio: ["ignore", log, log],
+    cwd: homedir(), env: larkEnvironment(env), stdio: ["ignore", log, log],
   });
   child.unref();
   const deadline = Date.now() + 5000;
@@ -558,6 +559,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
     } catch {
       throw new Error(L.pollerBusy(readPoller(env)?.pid ?? 0));
     }
+    if (!once) goHome();
     const clean = larkEnvironment(env);
     const run = cli.runner(bin, clean);
     const record: PollerRecord = { pid: process.pid, interval, started: Date.now(), code: codeStamp() };

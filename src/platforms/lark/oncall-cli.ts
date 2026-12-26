@@ -18,6 +18,7 @@ import { note, project, say, setProject, trial, trusted } from "./oncall-session
 import { ask, asked, instead, waitsFor } from "./oncall-ask.ts";
 import { delegate } from "./oncall-delegate.ts";
 import { askThem, begin, goesTo } from "./oncall-deputy.ts";
+import { keepPlace } from "../../place.ts";
 import { projectOf } from "../../sessions/history.ts";
 import { covers, end, FREE, given, HOURS, isFree, note as noteStep } from "./oncall-mandate.ts";
 import { phone } from "./oncall-phone.ts";
@@ -43,6 +44,7 @@ const xml = (x: string) =>
 export async function oncall(args: string[], party?: PartyActions, session?: (explicit?: string) => string) {
   process.umask(0o077);
   const t = setup[detectLang()];
+  if (["app", "serve", "supervise"].includes(args[0]!)) keepPlace();
   if (args[0] === "bar") {
     // Exit 1 hides it: on-call is not set up here.
     const shown = existsSync(servicePlist()) ? bar(withWechat(new Desk(undefined, undefined, party)), linksWork()) : null;
@@ -166,7 +168,8 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
       argv.map(xml).join("") +
       "</array>" +
       "<key>WorkingDirectory</key>" +
-      xml(process.cwd()) +
+      // Not a worktree, which goes when its branch is merged.
+      xml(projectOf(process.cwd()).dir) +
       "<key>EnvironmentVariables</key><dict><key>PATH</key>" +
       xml(process.env.PATH || "/usr/bin:/bin") +
       "<key>SHIKIGAMI_HOME</key>" +
