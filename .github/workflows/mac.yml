@@ -1,0 +1,23 @@
+name: Checks before a release
+# A pull request with release notes becomes a version. The release tests on a Mac too, but only after the tag exists:
+# v0.45.5 and v0.45.6 failed there and were never published.
+on:
+  pull_request:
+    paths: ["docs/releases/**", ".github/workflows/mac.yml"]
+concurrency:
+  group: mac-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test-mac:
+    # The runner the release tests on. Apple silicon runners queue for minutes.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun test
