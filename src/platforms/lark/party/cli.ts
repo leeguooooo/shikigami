@@ -16,7 +16,7 @@ import { larkMessages } from "../i18n.ts";
 import { autostartState, disableAutostart, enableAutostart, type AutostartPlan } from "../../../lan-autostart.ts";
 import { pollerLogPath, readState, updateState } from "../../../wake.ts";
 import { CHAT_ID_RE, LARK_EMOJI_TYPES, MESSAGE_ID_RE, larkCliPath, larkEmojiTypeLike, larkCliRunner, larkDir, parseLarkJson, isExternalChatError, larkExtRunner, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
-import { partyMessages, type PartyMessages } from "./i18n.ts";
+import { partyMessages, partyUse, type PartyMessages } from "./i18n.ts";
 import {
   noteRefused, looping, firstStop, ASK_PENDING, LOOP_LIMIT, MAX_LIMIT, sendLimit, setLimit, reactAs, unmarkDroppedAsk, beginSend, commitmentHits, selfNameHits, endSend, joinParty, leaveParty, party, partyGroupName, partyTitle, recordPromise, resumeParty, sendCount, setTrusted, withMentions, hourlyGuard,
   guidance, noteReaction, setLabel,
@@ -65,21 +65,23 @@ export function partyNoteText(lang: Locale): PartyNoteText {
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
 }
 
+/** What each command takes. The only list: ../cli.ts leaves the flags of `party` to it. */
+export const PARTY_FLAGS: Record<string, string[]> = {
+  new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "topic", "ask", "check", "long", "need", "checked", "fix"], status: [], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
+};
+
 /** `shikigami lark party …`: a Lark group to work through one issue, each person (and their agent) as themselves. */
 export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale, env: NodeJS.ProcessEnv, core: PartyCore): Promise<void> {
-  const L: Text = { ...larkMessages(lang), ...partyMessages(lang) };
   const action = rest[0];
+  const L: Text = { ...larkMessages(lang), ...partyMessages(lang), usage: partyUse(lang, action) };
   const flag = (name: string) => { const v = parsed.flags.get(name); return typeof v === "string" ? v : undefined; };
   if (parsed.flags.has("as-is")) {
     console.error("shikigami lark: --as-is disabled");
     process.exitCode = 4;
     return;
   }
-  const allowed: Record<string, string[]> = {
-    new: ["to", "with", "keep", "all", "bots", "from-app"], join: ["allow-peer","takeover","to", "keep", "mention-only", "all", "bots", "from-app"], announce: [], invite: ["with"], leave: [], send: ["reply-to", "topic", "ask", "check", "long", "need", "checked", "fix"], status: [], rules: [], label: [], react: [], read: ["limit"], resume: [], limit: [], trust: [], list: ["json"],
-  };
-  if (action === undefined || allowed[action] === undefined) throw new Error(L.usage);
-  for (const key of parsed.flags.keys()) if (!allowed[action]!.includes(key)) throw new Error(L.usage);
+  if (action === undefined || !Object.hasOwn(PARTY_FLAGS, action)) throw new Error(L.usage);
+  for (const key of parsed.flags.keys()) if (!PARTY_FLAGS[action]!.includes(key)) throw new Error(L.partyBadFlag(key, action) + "\n" + L.usage);
   if (action === "status") {
     if (rest.length !== 2) throw new Error(L.usage);
     const state = readState(env), p = party(state), m = p.members.find((x) => x.chat === rest[1]);

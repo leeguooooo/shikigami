@@ -181,10 +181,11 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
   const allowed: Record<string, string[]> = {
     cover: ["for", "reply-to", "external"], send: ["to", "for", "wide", "once"], reply: ["to", "for", "once"], watch: ["to", "for", "as", "wide", "once"], unwatch: [], list: ["json"], handoff: ["to", "spawn", "brief"], desk: ["project", "mode", "all", "brief", "dry-run"],
     migrate: ["json", "dry-run"], start: ["interval"], serve: ["interval", "once"], status: ["json"], stop: [], hook: [], autostart: [], style: ["days", "limit", "direct"],
-    party: ["brief", "allow-peer","takeover","to", "with", "reply-to", "limit", "json", "as-is", "need", "topic", "ask", "check", "long", "keep", "mention-only", "all", "bots", "from-app"],
+    party: [],
   };
   if (sub === undefined || allowed[sub] === undefined) throw new Error(L.usage);
-  for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
+  // `party` checks its own (PARTY_FLAGS): a second list here once refused --checked, which the check of a draft asks for.
+  if (sub !== "party") for (const key of parsed.flags.keys()) if (!allowed[sub]!.includes(key)) throw new Error(L.usage);
   if (sub === "cover" && rest.length === 1) return cover(rest[0]!, flag("for"), flag("reply-to"), flag("external"));
   if (sub === "hook") return hook(rest, L, env);
   if (process.platform === "win32" && sub==="migrate") {

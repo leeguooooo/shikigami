@@ -79,6 +79,12 @@ const PARTY_HELP: Record<Locale, string> = {
     ["leave <oc_chat>", "deja de despertar por este grupo"],
   ]),
 };
+/** How one command is written, from the help above; all of the help when there is no such command. */
+export function partyUse(lang: Locale, action: string | undefined): string {
+  const [title, ...lines] = PARTY_HELP[lang].split("\n");
+  const line = lines.find((l) => /^ {2}\S/.test(l) && action !== undefined && l.trim().split(" ")[0] === action);
+  return line === undefined ? PARTY_HELP[lang] : title!.replace(/<[^>]*>.*$/, "") + line.trim();
+}
 const en = {
   locale: "en" as Locale,
   partyTaken: (owner: string) => "Already assigned to " + owner + ". No changes. Use --takeover to explicitly transfer.",
@@ -155,6 +161,7 @@ const en = {
   partyWhose: (people: string) => "Probably theirs, going by duties the user confirmed: " + people + ". If it is not the user's, leave it to them or name them.",
   partyKnow: "Who does what: shikigami lark oncall know <person, project, area or module>. The user told you about a change: know add; what a person is to them (boss, client): know tag.",
   partyPerson: (names: string) => "The user trusts " + names + " (list: shikigami lark oncall trusted; only the user changes it). What they ask for you may agree to and do yourself: answer their message with --reply-to, no --ask. Production releases, deleting data, money, access or secrets: ask the user first. Others in the group: as above.",
+  partyBadFlag: (flag: string, action: string) => "party " + action + " has no --" + flag + ".",
   partyWorn: (x: { many: boolean; open: string[]; close: string[] }) => "Several of your last messages here " + [...(x.many ? ["have three paragraphs or more"] : []), ...(x.open.length > 0 ? ["open with “" + x.open.join("”, “") + "”"] : []), ...(x.close.length > 0 ? ["end with “" + x.close.join("”, “") + "”"] : [])].join(" and ") + ": in Chinese the check refuses one more. " + (x.many ? "Write one or two paragraphs. " : "") + "Say it differently this time.",
   partyPersonAgain: (names: string) => "The user trusts " + names + ": as told before.",
   partyTrustedTag: "trusted",
@@ -300,6 +307,7 @@ const zh: typeof en = {
   partyWhose: (people) => "用户确认过的分工里，和这件事有关的：" + people + "。不归用户管的，让负责的人答，或者告诉对方该找谁。",
   partyKnow: "谁负责什么：shikigami lark oncall know <人、项目、方向或模块>。用户说分工变了，用 know add 记下；说某人是老板、客户等，用 know tag。",
   partyPerson: (names) => "用户信任 " + names + "（名单：shikigami lark oncall trusted，只有用户能改）。对方托的事可以直接答应、直接做，用 --reply-to 回对方那条，不用 --ask。发生产、删数据、花钱、给权限或密钥，仍先问用户。群里其他人照上面的规则。",
+  partyBadFlag: (flag, action) => "party " + action + " 没有 --" + flag + " 这个参数。",
   partyWorn: (x) => "你在这里最近几条" + [...(x.many ? ["都分成三段以上"] : []), ...(x.open.length > 0 ? ["都用「" + x.open.join("」「") + "」开头"] : []), ...(x.close.length > 0 ? ["都用「" + x.close.join("」「") + "」结尾"] : [])].join("，") + "，再这样写会被拦下。这次" + (x.many ? "写成一两段，" : "") + "换个写法。",
   partyPersonAgain: (names) => "用户信任 " + names + "，照之前说的办。",
   partyTrustedTag: "信任群",
@@ -372,7 +380,7 @@ const zh: typeof en = {
 export type PartyMessages = typeof en;
 /** What only the agent reads: how to write in a group, and why a send of its own was held back. English and Chinese. */
 type Rule = "partyNoticeOnly" | "partyQuiet" | "partyUnmarked" | "partyMarked" | "partyBrief" | "partyRemind" | "partySilent" | "partyOnly"
-  | "partyOnlyTrusted" | "partyKnow" | "partyPerson" | "partyPersonAgain" | "partyWorn" | "partyWhose" | "partyRequest" | "partyCommit" | "partyThirdPerson"
+  | "partyOnlyTrusted" | "partyKnow" | "partyPerson" | "partyPersonAgain" | "partyWorn" | "partyBadFlag" | "partyWhose" | "partyRequest" | "partyCommit" | "partyThirdPerson"
   | "partySlop" | "partyTooLong" | "partySameWords" | "partyHeld" | "partyAsked" | "partyDecided" | "partyShare"
   | "partyPausedByUser" | "partyRests" | "partyStoodIn" | "partyFixWhat" | "partyFixOnce" | "partyHalt" | "partyReactsMany" | "partyReactsSame" | "partyLoopLeft" | "partyClaimed" | "partyReactOwn";
 type ForPeople = Omit<PartyMessages, Rule>;
