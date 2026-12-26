@@ -133,7 +133,9 @@ export interface WakeCli {
 /** A message the platform CLI just sent. position null = the poller looks it up. */
 export interface Sent { id: string; chat: string; as: Identity; position: number | null; thread: string | null; match?: Record<string, string>; about?: About }
 
-export interface PollerRecord { pid: number; interval: number; started: number; lastPoll?: number; lastError?: string; code?: string }
+export interface PollerRecord { pid: number; interval: number; started: number; lastPoll?: number; lastError?: string; code?: string;
+  /** Since when no call to the platform has worked. */
+  failing?: number }
 
 /** Which ocs build this process runs (path + mtime): a poller started before `ocs upgrade` is replaced on the next start. */
 export function codeStamp(): string {
@@ -561,8 +563,13 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
     }
     if (!once) goHome();
     const clean = larkEnvironment(env);
-    const run = cli.runner(bin, clean);
     const record: PollerRecord = { pid: process.pid, interval, started: Date.now(), code: codeStamp() };
+    const call = cli.runner(bin, clean);
+    const run: CliRun = async (args) => {
+      const r = await call(args);
+      if (r.code === 0) delete record.failing; else record.failing ??= Date.now();
+      return r;
+    };
     writePoller(record, env);
     let stopping = false;
     let wake: (() => void) | null = null;
