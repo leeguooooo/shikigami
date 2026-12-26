@@ -18,10 +18,10 @@ ${body}`);
   return r.stdout.toString().trim().split("\n");
 };
 
-test.skipIf(process.platform === "win32")("a deleted directory stops every program; going home at the start prevents it", () => {
+test.skipIf(process.platform === "win32")("a deleted directory stops every program on a Mac; going home at the start prevents it", () => {
   const home = realpathSync(tempDir("home-")), gone = join(home, "gone");
   mkdirSync(gone);
-  expect(run(gone, home, 'rmSync("../gone", { recursive: true }); console.log(await echo());')).toEqual(["cannot"]);
+  expect(run(gone, home, 'rmSync("../gone", { recursive: true }); console.log(await echo());')).toEqual([process.platform === "darwin" ? "cannot" : "ok"]);
   mkdirSync(gone);
   expect(run(gone, home, 'goHome(); rmSync("gone", { recursive: true }); console.log(await echo(), process.cwd());')).toEqual(["ok " + home]);
 });

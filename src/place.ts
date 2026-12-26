@@ -1,5 +1,5 @@
 // The directory a long-running process stands in. When that directory is deleted (a merged worktree, a temporary
-// folder), every program the process starts fails with ENOENT, whatever its path: a poller once read nothing for 32
+// folder), every program the process starts on a Mac fails with ENOENT, whatever its path: a poller once read nothing for 32
 // minutes that way. The poller goes home at the start; on call keeps its project and moves when it is gone.
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
