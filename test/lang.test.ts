@@ -58,7 +58,7 @@ function texts(table: object): [string, string][] {
     if (typeof v === "string") return [[k, v]];
     if (typeof v === "object" && v !== null) return texts(v);
     if (typeof v !== "function") return [];
-    for (const a of [args, [["a"], "b"], [true, "b", "c"], ["a", { mentioned: ["b"], missed: ["c"], plain: false, unthreaded: "d" }], ["a", null], [1, 2, false]]) try { const out = (v as (...x: unknown[]) => unknown)(...a); if (typeof out === "string") return [[k, out]]; } catch { /* other values */ }
+    for (const a of [args, [["a"], "b"], [true, "b", "c"], ["a", { mentioned: ["b"], missed: ["c"], plain: false, unthreaded: "d" }], ["a", null], [1, 2, false], [[0], 9e6]]) try { const out = (v as (...x: unknown[]) => unknown)(...a); if (typeof out === "string") return [[k, out]]; } catch { /* other values */ }
     throw Error("could not call " + k);
   });
 }

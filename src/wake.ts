@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, ocsHome } from "./store.ts";
 import { chatPlatform } from "./platforms/index.ts";
-import { localTime } from "./local-time.ts";
+import { localTime, sentAt } from "./local-time.ts";
 export { localTime };
 import { noteTold, remembered, type Context, type Told } from "./told.ts";
 import type { Activity, ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message } from "./platforms/types.ts";
@@ -265,6 +265,8 @@ export interface NoteText {
   ended: string;
   /** Shown instead of stop when the whole chat is this session's. */
   whole?: (chat: string) => string;
+  /** A line for messages that arrive long after they were sent. */
+  late?: (times: ReadonlyArray<number | null>, now: number) => string | undefined;
   /** One more line for this wake only. */
   aside?: string;
 }
@@ -272,7 +274,7 @@ export interface NoteText {
 export const matchText = (match: Readonly<Record<string, string>>): string => Object.entries(match).map(([k, v]) => k + ": " + v).join(", ");
 
 export function wakeNote(message: Message, watch: Watch, inThread: boolean, T: NoteText, platform: ChatPlatform = defaultChatPlatform()): string {
-  const name = message.sender?.name || message.sender?.id || "?";
+  const name = (message.sender?.name || message.sender?.id || "?") + sentAt(messageTime(message));
   let content = message.content ?? "";
   if (Buffer.byteLength(content) > NOTE_CONTENT_BYTES) {
     while (Buffer.byteLength(content) > NOTE_CONTENT_BYTES - 4) content = content.slice(0, Math.floor(content.length * 0.9));
@@ -435,7 +437,8 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     if (go === "hold") return "retry";
     if (!go) return "done";
     const context = deps.context?.(watch.owner) ?? null, told = remembered(readState(env, platform).told?.[watch.owner], context, now()).includes("style");
-    const text = { ...deps.text, ...(told && deps.text.styleAgain !== undefined ? { replyStyle: deps.text.styleAgain } : {}), ...(aside !== undefined ? { aside } : {}) };
+    const extra = [deps.text.late?.([messageTime(message)], now()), aside].filter((x) => x !== undefined).join("\n");
+    const text = { ...deps.text, ...(told && deps.text.styleAgain !== undefined ? { replyStyle: deps.text.styleAgain } : {}), ...(extra !== "" ? { aside: extra } : {}) };
     const code = await deps.deliver(watch.owner, wakeNote(message, watch, inThread, text, platform), deps.patient?.(message, watch) === true);
     const retry = code === null || code === 1;
     const gaveUp = updateState(env, platform, (state) => {

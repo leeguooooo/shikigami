@@ -28,6 +28,7 @@ import { readTabs, refreshTabs, rexBlockOf } from "./tabs.ts";
 import { recordSent } from "./sent-log.ts";
 import { styleCommand } from "./style.ts";
 import { installLarkHook, larkHookCommand, larkHookTargets, uninstallLarkHook } from "./hooks.ts";
+import { restedSince } from "../../live.ts";
 import type { AutostartPlan } from "../../lan-autostart.ts";
 import type { PollerService } from "../../poller-service.ts";
 import {
@@ -115,6 +116,7 @@ export function larkWake(lang: Locale): WakeCli {
         text: partyNoteText(lang), settleMs: 8_000, digestMs: 3 * 60_000,
         ended: (_chat, title) => tellStop(new Desk(), title, "idle"),
         context: (owner) => claudeMemory(owner, c.env),
+        rested: (owner) => restedSince(owner, c.env),
         deliver: c.deliver,
         onError: async (error) => {
           if (!isAuthError(error)) return;

@@ -5,7 +5,7 @@ import { readTrusted, trusts, type Trusted } from "../trust.ts";
 import { verdict } from "../verdict.ts";
 import { concerned, knows } from "../know.ts";
 import { noteTold, remembered, type Context } from "../../../told.ts";
-import { asks, pressing, type Wait } from "./pressing.ts";
+import { asks, pressing, TROUBLE, WAIT_MS, type Wait } from "./pressing.ts";
 import type { Locale } from "../oncall-view.ts";
 import { readsAsAi } from "../style.ts";
 import { unmark } from "../mark.ts";
@@ -21,6 +21,7 @@ import type { DeskNote } from "../desk.ts";
 // count: there it stops only when agents have been answering each other with no person in between. The count is taken before
 // lark-cli runs and the send is marked pending, so a message the poller lists before its id is
 // recorded is never mistaken for you typing.
+import { lateLine, sentAt } from "../../../local-time.ts";
 import { canWait, isQuiet, each, readState, updateState, type Delivered } from "../../../wake.ts";
 import type { Activity } from "../../types.ts";
 import { CHAT_ID_RE, THREAD_ID_RE, larkTime, parseLarkJson, type LarkError, type LarkMessage, type LarkRun, type LarkState } from "../chat.ts";
@@ -159,7 +160,7 @@ export interface PartyState {
    * and whether it concerns the user. */
   topics?: Record<string, { looked: number; threads: Record<string, { pos: number; at: number; ours: boolean }> }>;
   /** chat → the newest message addressed to the user that woke the session, until somebody answers or the session was reminded once. */
-  unanswered?: Record<string, { id: string; pos: number; at: number; owner: string }>;
+  unanswered?: Record<string, { id: string; pos: number; at: number; owner: string; /** Who wrote it, and who else was @-mentioned in it. */ by?: string; others?: string[]; /** Words for the group were refused since. */ refused?: true }>;
   /** chat → sending has stopped and the user was told. */
   stopped?: Record<string, true>;
   /** Asks the user answered 👍: a reply to one carries out their decision, so it may commit them. */
@@ -316,7 +317,7 @@ export function partyBatchNote(items: ReadonlyArray<{ message: LarkMessage; kind
   let used = 0;
   for (let i = items.length - 1; i >= 0; i--) {
     const { message, kind } = items[i]!;
-    const speaker = message.sender?.name || message.sender?.id || "?";
+    const speaker = (message.sender?.name || message.sender?.id || "?") + sentAt(larkTime(message.create_time));
     const head = T.item !== undefined ? T.item(speaker, kind, String(message.message_id)) : speaker + " (" + kind + ", " + String(message.message_id) + "):";
     const body = clip(plainText(message), Math.min(BATCH_ITEM_BYTES, Math.max(200, room - Buffer.byteLength(head) - 20))).split("\n").map((line) => "> " + line);
     const size = Buffer.byteLength([head, ...body].join("\n")) + 1;
@@ -370,7 +371,7 @@ function dutyLine(text: string, deps: Pick<PartyPollDeps, "env" | "text">): stri
 }
 
 export function partyNote(message: LarkMessage, member: PartyMember, kind: WakeKind, T: PartyNoteText, brief = false, people: Trusted | null = null): string {
-  const speaker = message.sender?.name || message.sender?.id || "?";
+  const speaker = (message.sender?.name || message.sender?.id || "?") + sentAt(larkTime(message.create_time));
   const group = member.title !== undefined ? member.title + " (" + member.chat + ")" : member.chat;
   const trust = [...trustLine([message], member, T, people), ...(T.duties !== undefined ? [T.duties] : [])], room = NOTE_CONTENT_BYTES - Buffer.byteLength(trust.join("\n"));
   let content = plainText(message);
@@ -406,6 +407,8 @@ export interface PartyPollDeps {
   digestMs?: number;
   /** The context of the session behind an address, when it can be told. */
   context?: (owner: string) => Context | null;
+  /** Since when the session behind an address has rested; null while it works, or when that cannot be told. */
+  rested?: (owner: string) => number | null;
   /** Our own app id (lark-cli's appId): its messages never wake, even with --bots. */
   selfBot?: string;
   onError?: (error: LarkError) => Promise<void>;
@@ -476,6 +479,8 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     // failed (retryable) wake starts again next round.
     const batch: Array<{ message: LarkMessage; kind: WakeKind }> = [];
     let beforeBatch = cursor;
+    // Without a place to start from (cursor -1) the group's last minutes are read: what was there before we joined is not for us.
+    const before = cursor < 0 ? member.joined - 60_000 : -Infinity;
     for (const m of messages) {
       const id = String(m.message_id);
       if (m.sender?.id === self && typeof m.message_id === "string") {
@@ -500,7 +505,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       } else {
         const state = party(readState(env));
         const current = state.members.find((x) => x.chat === chat);
-        const kind = current === undefined || isAnswer(readState(env), m) ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
+        const kind = current === undefined || (larkTime(m.create_time) ?? Infinity) < before || isAnswer(readState(env), m) ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
         if (current !== undefined) countTurn(m, chat, kind === "mention" || kind === "reply", env);
         if (current !== undefined && kind !== null) {
           if (batch.length === 0) beforeBatch = reached;
@@ -564,7 +569,8 @@ function dropKept(env: NodeJS.ProcessEnv, chat: string, sent: { items: readonly 
 }
 
 /** A session told to answer first may start working all the same, or have its few words refused and go on without them.
- * A minute after the wake, with no word and no reaction from the user's account, it is reminded: once, never again for that message. */
+ * A minute after the wake, with no word and no reaction from the user's account, it is reminded: once, never again for that message.
+ * Not when somebody else it was put to has answered, and not when the session ended its turn since: it read the message and chose silence (#128). */
 const ANSWER_MS = 60_000, REMIND_UNTIL_MS = 10 * 60_000;
 async function remindOnce(deps: PartyPollDeps, member: PartyMember, listed: readonly LarkMessage[], self: string): Promise<void> {
   const { env, now } = deps, chat = member.chat, state = readState(env), open = party(state).unanswered?.[chat];
@@ -573,7 +579,11 @@ async function remindOnce(deps: PartyPollDeps, member: PartyMember, listed: read
   const said = listed.some((m) => m.sender?.id === self && m.deleted !== true && (num(m.message_position) ?? -1) > open.pos);
   if (said || open.owner !== member.owner || held(state, chat, self, now()) || now() - open.at > REMIND_UNTIL_MS ||
     ["answered:", "reacted:"].some((k) => state.handled.includes(k + open.id)) || listed.some((m) => m.message_id === open.id && m.deleted === true)) { drop(); return; }
+  const others = listed.some((m) => m.deleted !== true && m.sender?.id !== undefined && m.sender.id !== self && m.sender.id !== open.by && (num(m.message_position) ?? -1) > open.pos &&
+    (m.reply_to === open.id || open.others?.includes(m.sender.id) === true));
+  if (others) { drop(); return; }
   if (now() - open.at < ANSWER_MS) return;
+  if (open.refused !== true && (deps.rested?.(member.owner) ?? 0) > open.at) { drop(); return; }
   try {
     const found = parseLarkJson(await deps.run(["im", "reactions", "list", "--as", "user", "--params", JSON.stringify({ message_id: open.id, page_size: 50 }), "--format", "json"]));
     if (!found.ok) return; // not known: look again next round
@@ -746,6 +756,15 @@ export async function reactAs(run: LarkRun, id: string, emoji: string): Promise<
   return added.ok ? null : added.error;
 }
 
+/** Somebody we asked has answered, and asks nothing back: nobody waits for a word from us. */
+const onlyAnswers = (m: LarkMessage, wait: Wait | undefined, now: number): boolean => wait !== undefined && now - wait.at < WAIT_MS &&
+  (wait.of.length === 0 || (m.sender?.id !== undefined && wait.of.includes(m.sender.id))) && !asks(plainText(m)) && !TROUBLE.test(plainText(m));
+
+/** The words of the session for the group were refused: it has not chosen silence. */
+export function noteRefused(chat: string, env: NodeJS.ProcessEnv): void {
+  if (party(readState(env)).unanswered?.[chat] !== undefined) updateState(env, (state) => { const u = party(state).unanswered?.[chat]; if (u !== undefined) u.refused = true; });
+}
+
 /** Same rules as watches: in flight before the dm, only exit 1 / no spawn retried, never resent. */
 async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: LarkMessage; kind: WakeKind }>, member: PartyMember, report: PartyReport, standIn = true, kept = false): Promise<"done" | "retry"> {
   const keyOf = (m: LarkMessage) => "p:" + String(m.message_id) + "@" + member.chat;
@@ -778,7 +797,7 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
   const rules = "rules" + (member.trusted !== undefined ? "+trusted" : "") + (member.label === true ? "+label" : ""), hint = "hint:" + member.chat;
   const brief = deps.text.brief !== undefined && said.includes(rules), hinted = said.includes(hint) ? undefined : investigationHint(member.chat, deps.env);
   const tells = [rules, ...(hinted !== undefined ? [hint] : []), ...(trustLine(items.map((x) => x.message), member, deps.text, people).length > 0 ? ["person"] : [])];
-  const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), ...(said.includes("person") && deps.text.personAgain !== undefined ? { person: deps.text.personAgain } : {}), duties: [dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps), hinted].filter(Boolean).join("\n") || undefined };
+  const text = { ...deps.text, ...(deps.text.know !== undefined && !brief && knows(deps.env) ? { silent: deps.text.silent + "\n" + deps.text.know } : {}), ...(said.includes("person") && deps.text.personAgain !== undefined ? { person: deps.text.personAgain } : {}), duties: [lateLine(items.map((x) => larkTime(x.message.create_time)), deps.now(), deps.text.lang ?? "en"), dutyLine(items.map((x) => plainText(x.message)).join("\n"), deps), hinted].filter(Boolean).join("\n") || undefined };
   // What people said to each other waited for minutes already: it need not interrupt a session at work either.
   const code = await deps.deliver(member.owner, partyBatchNote(items, member, text, brief, people, kept), kept);
   const retry = code === null || code === 1;
@@ -793,8 +812,9 @@ async function deliverTo(deps: PartyPollDeps, all: ReadonlyArray<{ message: Lark
     state.handled.push(...keys,...items.map(x=>String(x.message.message_id)));
     if (!retry) { const m = party(state).members.find((x) => x.chat === member.chat); if (m !== undefined) {
       m.active = deps.now();
-      const last = items.filter((x) => x.kind !== "message" && !byAgent(x.message, deps.env)).at(-1)?.message, pos = last === undefined ? null : num(last.message_position);
-      if (standIn && last !== undefined && pos !== null) { const p = party(state); p.unanswered = { ...p.unanswered, [m.chat]: { id: String(last.message_id), pos, at: deps.now(), owner: m.owner } }; }
+      const wait = party(state).waits?.[member.chat];
+      const last = items.filter((x) => x.kind !== "message" && !byAgent(x.message, deps.env) && !(x.kind === "reply" && onlyAnswers(x.message, wait, deps.now()))).at(-1)?.message, pos = last === undefined ? null : num(last.message_position);
+      if (standIn && last !== undefined && pos !== null) { const p = party(state); p.unanswered = { ...p.unanswered, [m.chat]: { id: String(last.message_id), pos, at: deps.now(), owner: m.owner, by: last.sender?.id, others: mentionsOf(last).flatMap((x) => (x.id?.startsWith("ou_") && x.id !== deps.selfUser ? [x.id] : [])) } }; }
       // Only a wake that surely arrived has told the rules.
       if (code === 0) noteTold(state, member.owner, tells, context, deps.now());
     } }

@@ -1,6 +1,7 @@
 import { firstWord, replyStyle } from "./reply-style.ts";
 // Text of `shikigami <platform> …` for chat platforms other than Lark (Lark has its own, with party and hook
 // text: src/platforms/lark/i18n.ts). A platform passes its names; the sentences are shared.
+import { lateLine } from "./local-time.ts";
 import type { Locale } from "./i18n.ts";
 import type { WakeText } from "./wake-cli.ts";
 
@@ -199,5 +200,5 @@ export function wakeMessages(lang: Locale, n: WakeNames): WakeText {
     authFailed: (detail) => "[" + n.id + "] " + n.cli + " no puede leer " + name + " (" + detail + "). No están llegando las respuestas. Ejecuta " + login + " y no hace falta nada más: la consulta se reanuda sola.",
   },
   };
-  return texts[lang];
+  return { ...texts[lang], late: (times, now) => lateLine(times, now, lang) };
 }
