@@ -65,7 +65,7 @@ test("telegram · in a direct message the other side's next message wakes once",
     selfIds: { user: ME }, deliver: async (_o, note) => { woken.push(note); return 0; } };
   for (let i = 0; i < 3; i++) await pollOnce(deps);
   expect(woken).toHaveLength(1);
-  expect(woken[0]!.startsWith("Ann -> ")).toBeTrue();
+  expect(woken[0]).toMatch(/^Ann \(\d\d-\d\d \d\d:\d\d\) -> /);
   expect(woken[0]).toContain("pong");
 });
 

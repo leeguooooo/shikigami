@@ -60,7 +60,7 @@ test("mail · an answer further down the thread, to a mail we never saw, still f
   registerWatch({ ...base, id: question, thread: question }, p.env, T0, MAIL_CHAT);
   await pollOnce(p.deps); await pollOnce(p.deps);
   expect(p.woken).toHaveLength(1);
-  expect(p.woken[0]!.note).toContain("Ann Example <ann@example.org> answered the mail you watch");
+  expect(p.woken[0]!.note).toMatch(/Ann Example <ann@example\.org> \(\d\d-\d\d \d\d:\d\d\) answered the mail you watch/);
   expect(p.woken[0]!.note).toContain("shikigami mail reply -- 'work:INBOX:12' --body");
   expect(p.woken[0]!.note).toContain("> body 12");
   // Each mail is opened once, however often the listing is read.
@@ -76,7 +76,7 @@ test("mail · a filter watch wakes for new mail that fits, not for older mail, o
   registerWatch({ ...base, id: filterId("work", match), match }, p.env, T0, MAIL_CHAT);
   await pollOnce(p.deps); await pollOnce(p.deps);
   expect(p.woken).toHaveLength(1);
-  expect(p.woken[0]!.note).toContain("New mail from Ann Example <ann@example.org> fits your watch (from: ann@example.org, subject: invoice");
+  expect(p.woken[0]!.note).toMatch(/New mail from Ann Example <ann@example\.org> \(\d\d-\d\d \d\d:\d\d\) fits your watch \(from: ann@example\.org, subject: invoice/);
   expect(p.woken[0]!.note).toContain("> Subject: INVOICE 2");
 });
 
@@ -207,7 +207,7 @@ test("mail · from the command line: send, answer, wake, unwatch", async () => {
     const round = await mailCommand("serve", "--once");
     expect(round.code).toBe(0);
     const log = readFileSync(dms, "utf8");
-    expect(log).toContain("dm --json --as mail -- claude-0a1b2c3d [mail] Ann Example <ann@example.org> answered the mail you watch, sent-1@example.com");
+    expect(log).toMatch(/dm --json --as mail -- claude-0a1b2c3d \[mail\] Ann Example <ann@example\.org> \(\d\d-\d\d \d\d:\d\d\) answered the mail you watch, sent-1@example\.com/);
     expect(log).toContain("> Five.");
     expect(log).not.toContain("body 12");
     expect(JSON.parse((await mailCommand("list", "--json")).out)[0]).toMatchObject({ about: { subject: "Quote", who: "ann@example.org" }, answered: expect.any(Number) });

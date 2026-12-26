@@ -112,7 +112,7 @@ test("slack · in a direct message every later message from the other side wakes
   expect(woken).toHaveLength(2);
   expect(woken.join("\n")).toContain("looked at it");
   expect(woken.join("\n")).toContain("and one more thing");
-  expect(woken[0]!.startsWith("ann -> ")).toBeTrue();
+  expect(woken[0]).toMatch(/^ann \(\d\d-\d\d \d\d:\d\d\) -> /);
 });
 
 test("slack · a --wide watch takes later channel messages and the replies in its thread, not older ones or joins", async () => {
