@@ -139,6 +139,16 @@ const statePath = (env: NodeJS.ProcessEnv, platform: string) => join(platformDir
 const lockPath = (env: NodeJS.ProcessEnv, platform: string) => join(platformDir(env, platform), "state.lock");
 export const pollerPath = (env: NodeJS.ProcessEnv, platform = "lark") => join(platformDir(env, platform), "poller.json");
 export const pollerLogPath = (env: NodeJS.ProcessEnv, platform = "lark") => join(platformDir(env, platform), "poller.log");
+/** No round for this long, and the poller hangs: a round gives up on a call after 30 s. */
+const HANGS_MS = 5 * 60_000;
+/** Whether the poller reads nothing right now: it crashed, it hangs, or every call it made since `failing` failed.
+ * One that stopped by itself or was told to (no record) is not in trouble. */
+export function deaf(env: NodeJS.ProcessEnv = process.env, now = Date.now(), platform = "lark"): boolean {
+  let p: { pid: number; started: number; lastPoll?: number; failing?: number };
+  try { p = JSON.parse(readFileSync(pollerPath(env, platform), "utf8")); } catch { return false; }
+  try { process.kill(p.pid, 0); } catch { return true; }
+  return p.failing !== undefined || now - Math.max(p.started, p.lastPoll ?? 0) > HANGS_MS;
+}
 
 export function emptyState(): WakeState {
   return { v: 1, watches: [], chats: {}, polled: {}, threads: {}, handled: [], inflight: [], attempts: {}, authNotified: 0, parked: {} };

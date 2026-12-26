@@ -53,7 +53,7 @@ import { replyStyle } from "../../reply-style.ts";
 import { invoke } from "../../invoke.ts";
 import { binding, control, held, isAnswer, publish } from "./routing.ts";
 import { handed, UNREAD_MS } from "./absent-holder.ts";
-import { canWait, handedTo, updateState, readState, type WakeState } from "../../wake.ts";
+import { canWait, deaf, handedTo, updateState, readState, type WakeState } from "../../wake.ts";
 import { larkTime, type LarkMessage } from "./chat.ts";
 
 type State = {
@@ -91,6 +91,8 @@ const AGAIN_MS = 15_000, AGAIN_FOR_MS = 30 * 60_000;
 const EARLIER = 10, EARLIER_MS = 7 * 86_400_000;
 /** How long the rounds go by the last look at who is logged in. */
 const ACCOUNT_MS = 60_000;
+/** The poller has read nothing for this long: said as a fault. */
+const DEAF_MS = 3 * 60_000;
 /** Names of followed chats cost a request or two each. One that was not found is looked for again soon. */
 const NAME_MS = 6 * 3_600_000, NO_NAME_MS = 5 * 60_000;
 type Named = { name: string; at: number; by: string | undefined; session: string };
@@ -297,7 +299,9 @@ export class Desk {
       coverage: coverage(p, rooms, separate),
       online:
         now() - beat < 60000 &&
-        now() - (this.get<number>("lastPoll") || 0) < 90000,
+        now() - (this.get<number>("lastPoll") || 0) < 90000 &&
+        !this.isDeaf(),
+      deaf: this.isDeaf(),
       health,
       quiet: Object.fromEntries(rooms.filter((r) => r.status === "silent" && r.quiet).map((r) => [r.target.chat, r.quiet!])),
       notes: Object.fromEntries((this.db.query("select k,v from local where k like 'note:%'").all() as { k: string; v: string }[]).map((x) => [x.k.slice(5), JSON.parse(x.v) as string])),
@@ -1318,6 +1322,16 @@ export class Desk {
     this.set("error", null);
   }
   /** Note for this minute whether on-call worked. */
+  /** The groups that sessions follow are read by the poller, not here. Notes since when it reads nothing. */
+  listenToPoller() {
+    const quiet = this.app === "lark" && deaf(process.env, now()) && routes(this.wake()).some((x) => x.party);
+    if (!quiet) { if (this.get("deaf")) this.set("deaf", null); } else if (!this.get("deaf")) this.set("deaf", now());
+  }
+  /** Reads nothing for minutes, which a restart or a short loss of the network does not explain. */
+  isDeaf(): boolean {
+    const since = this.get<number | null>("deaf");
+    return !!since && now() - since > DEAF_MS;
+  }
   observe(good: boolean) {
     const minute = Math.floor(now() / 60000);
     this.db.run(
@@ -1373,8 +1387,10 @@ export class Desk {
           this.account = undefined;
           this.set("commandError", report(e));
         }
+        this.listenToPoller();
         bar();
         this.observe(
+          !this.isDeaf() &&
           !this.get("commandError") &&
           !this.get("error") &&
           now() - (this.get<number>("lastPoll") || 0) < 90000,

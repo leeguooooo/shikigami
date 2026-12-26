@@ -100,7 +100,7 @@ export async function oncall(args: string[], party?: PartyActions, session?: (ex
         });
         if (result.status !== 0) throw Error(t.rexTab);
         await Bun.sleep(12000);
-      } else if (!state.online) desk.set("error", "Heartbeat overdue");
+      } else if (!state.online && !state.deaf) desk.set("error", "Heartbeat overdue");
       await Bun.sleep(5000);
     }
   }
