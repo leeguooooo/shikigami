@@ -59,7 +59,7 @@ export function terminalConfirm(question: string, env: NodeJS.ProcessEnv = proce
 /** Wake-note wording for pollParty. */
 export function partyNoteText(lang: Locale): PartyNoteText {
   const P = partyMessages(lang);
-  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, topic: P.partyTopic, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly, remind: P.partyRemind,
+  return { mentioned: P.partyMentioned, replied: P.partyReplied, wrote: P.partyWrote, topic: P.partyTopic, readFirst: P.partyReadFirst, answer: P.partyAnswer, notice: P.partyNoticeOnly, remind: P.partyRemind, worn: P.partyWorn,
     silent: P.partySilent, only: P.partyOnly, onlyTrusted: P.partyOnlyTrusted, person: P.partyPerson, know: P.partyKnow, whose: P.partyWhose, lang, quoted: larkMessages(lang).quoted, decided: P.partyDecided,
     quiet: P.partyQuiet, unmarked: P.partyUnmarked, marked: P.partyMarked, brief: P.partyBrief, personAgain: P.partyPersonAgain, digest: P.partyDigest,
     batch: P.partyBatch, item: P.partyItem, more: P.partyMore };
