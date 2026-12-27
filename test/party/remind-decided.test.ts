@@ -103,3 +103,19 @@ test("joined without a place to start from: what was said before does not wake",
   expect(woken[0]).toContain("new");
   expect(woken[0]).not.toContain("earlier-one");
 });
+
+test("#129: unknown position skips the previous minute and earlier seconds but keeps ambiguous join timestamps", async () => {
+  const env = { OCS_HOME: tempDir("join-boundary-") }, woken: string[] = [];
+  const now = new Date(2026, 6, 3, 10, 30, 20, 500).getTime();
+  joinParty({ chat: CHAT, owner: OWNER, cursor: -1, tenant: null }, env, now);
+  const messages = [at(now - 60_000), at(now) + ":19", at(now), at(now) + ":20", at(now) + ":21"]
+    .map((create_time, i) => said(i + 1, "@leo task-" + i, { ...toMe, create_time }));
+  const deps: PartyPollDeps = { env, run: async () => ({ code: 0, stdout: JSON.stringify({ ok: true, data: { messages } }), stderr: "" }),
+    now: () => now + 90_000, log: () => {}, text: partyNoteText("en"), selfUser: ME, deliver: async (_o, t) => { woken.push(t); return 0; } };
+  await pollParty(deps);
+  joinParty({ chat: CHAT, owner: OWNER, cursor: -1, tenant: null }, env, now + 95_000);
+  await pollParty(deps);
+  expect(woken).toHaveLength(1);
+  for (const i of [0, 1]) expect(woken[0]).not.toContain("task-" + i);
+  for (const i of [2, 3, 4]) expect(woken[0]).toContain("task-" + i);
+});

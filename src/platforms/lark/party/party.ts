@@ -485,7 +485,14 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
     const batch: Array<{ message: LarkMessage; kind: WakeKind }> = [];
     let beforeBatch = cursor;
     // Without a place to start from (cursor -1) the group's last minutes are read: what was there before we joined is not for us.
-    const before = cursor < 0 ? member.joined - 60_000 : -Infinity;
+    // Compare at the precision supplied by lark-cli. Keep an ambiguous
+    // timestamp in the join minute/second, never the entire previous minute.
+    const predatesJoin = (value: unknown): boolean => {
+      if (cursor >= 0 || typeof value !== "string") return false;
+      const sent = larkTime(value);
+      const precision = /:\d{2}:\d{2}$/.test(value.trim()) ? 1000 : 60_000;
+      return sent !== null && sent + precision <= member.joined;
+    };
     for (const m of messages) {
       const id = String(m.message_id);
       if (m.sender?.id === self && typeof m.message_id === "string") {
@@ -512,7 +519,7 @@ export async function pollParty(deps: PartyPollDeps): Promise<PartyReport> {
       } else {
         const state = party(readState(env));
         const current = state.members.find((x) => x.chat === chat);
-        const kind = current === undefined || (larkTime(m.create_time) ?? Infinity) < before || isAnswer(readState(env), m) ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
+        const kind = current === undefined || predatesJoin(m.create_time) || isAnswer(readState(env), m) ? null : wakesUs(m, current, self, new Set([...state.mine, ...own]), deps.selfBot);
         if (current !== undefined) countTurn(m, chat, kind === "mention" || kind === "reply", env);
         if (current !== undefined && kind !== null) {
           if (batch.length === 0) beforeBatch = reached;
