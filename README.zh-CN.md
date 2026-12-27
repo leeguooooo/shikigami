@@ -90,7 +90,7 @@ shikigami background "$RUN_ID"
 
 **同一账号，两条路径。** 任务控制器调度新工作并核验结果。回复轮询服务用 `ocs dm` 唤醒原会话，游标单独保存在 `$OCS_HOME/<平台>`，与任务数据库分开。
 
-- **平台负责交互。** 每个平台是一层适配，调用平台自己的命令行工具，用你的账号授权：飞书用 [lark-cli](https://github.com/larksuite/cli)，钉钉用 [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)，微信用 wechat-use，Slack 用你自己的用户 token 调 Web API，Telegram 用你的账号走 MTProto，邮件用 mail-use，X 的公开回复用 chrome-use。飞书默认无需注册新应用。
+- **平台负责交互。** 每个平台是一层适配，调用平台自己的命令行工具，用你的账号授权：飞书用 [lark-cli](https://github.com/larksuite/cli)，钉钉用 [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)，微信用 wechat-use，Slack 用你自己的用户 token 调 Web API，Telegram 用你的账号走 MTProto，邮件用 mail-use，X 的公开回复用 chrome-use，[私信接收用 X API](docs/platforms.zh-CN.md#x-私信)。飞书默认无需注册新应用。
 - **式神负责交接。** 本地 SQLite 记录事件、授权、轮次、待发通知和审计日志。服务重启后按运行 ID 核对进度，无法确认的轮次保留现场。
 - **[OCS](https://github.com/leeguooooo/open-cross-session) 负责执行。** 通过命令行接入 Codex、Claude Code 或 Pi。执行端需支持托管轮次，可用 `ocs capabilities` 检查。仓库自带的隔离执行脚本面向 macOS。
 

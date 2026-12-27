@@ -2,19 +2,19 @@
 
 [Home](../README.md) · [简体中文](platforms.zh-CN.md) · [Configuration](configuration.md)
 
-Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (X is reached through your own Chrome, Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
+Shikigami reaches a chat or task service through an adapter in `src/platforms/<id>/`. Each adapter drives the service's own CLI, signed in as you (public X replies use your Chrome and private messages use OAuth, Slack and Telegram have none: their adapters call the Slack Web API with your user token, and Telegram's MTProto through [GramJS](https://github.com/gram-js/gramjs) as your account). Core code (engine, service, policy, wake) only sees the interfaces in [`src/platforms/types.ts`](../src/platforms/types.ts) and the registry in [`src/platforms/index.ts`](../src/platforms/index.ts).
 
 | | Lark | DingTalk | WeChat | Slack | Telegram | Mail | X |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use), your Chrome |
+| CLI | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use (macOS) | Web API, your user token | MTProto (GramJS), your account | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use), your Chrome  / OAuth for DMs |
 | Tasks (`serve`, `once`) | yes | yes, from todos | no | no | no | no | no |
 | Group questions (`groups`) | yes | yes | no | no | no | no | no |
-| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` |
+| Message wake | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` / `shikigami xdm …` |
 | Thread replies | yes | yes | no | yes | no | yes | no |
 | Agent party | yes | no | no | no | no | no | no |
 | [On call](oncall.md) | yes | no | [chosen chats](oncall.md#wechat), macOS | no | no | no | no |
 | Images to task attachments | yes | no | no | no | no | no | no |
-| Checked on a real account | yes | no | send, and a chat-wide wake | no | no | reading only | reading only |
+| Checked on a real account | yes | no | send, and a chat-wide wake | no | no | reading only  | public reads only |
 
 ## Message wake
 
@@ -112,7 +112,7 @@ The maintainers checked listing, opening and finding the Sent folder on real Gma
 
 ## X
 
-X covers public replies to your posts and mentions of you. There are no direct messages and no new posts. X has no interface for personal accounts that would do, so the adapter looks through [chrome-use](https://github.com/leeguooooo/chrome-use) into your own Chrome, where you are signed in to x.com. **It is off until you turn it on.** X can throttle or lock accounts that it takes for automated, and nothing here can rule that out.
+`shikigami x` covers public replies and mentions. For private messages use [xdm](#x-direct-messages). Public watches look through [chrome-use](https://github.com/leeguooooo/chrome-use) into your own Chrome, where you are signed in to x.com. **It is off until you turn it on.** X can throttle or lock accounts that it takes for automated, and nothing here can rule that out.
 
 ```sh
 chrome-use browsers                                      # which Chrome users there are
@@ -169,3 +169,17 @@ Rules the tests enforce:
 - Core files import only `platforms/index.ts` and `platforms/types.ts`; platforms never import each other. What joins two of them sits directly in `src/platforms/`, like `oncall-wechat.ts` (`test/party/boundary.test.ts`).
 - Stored ids are never rewritten. A database stays on the platform it started with, and upgrading must not resend anything (`test/legacy.test.ts`).
 - An error a person must fix (login, permission) sets `auth: true`, so the poller tells the waiting sessions once an hour instead of failing silently.
+
+## X direct messages
+
+`shikigami xdm` is an optional, read-only inbox for macOS and Linux. Use an X developer account with [DM lookup](https://docs.x.com/x-api/direct-messages/get-dm-events) access. Check your API plan and costs before enabling it. Obtain a **user** OAuth 2.0 access token with `dm.read`, `tweet.read` and `users.read`. Save just the token in `$OCS_HOME/xdm/token` (default `~/.ocs/xdm/token`). Use a private directory (0700) and an owner-only regular file (0600). Replace expired tokens there. Keep credentials out of commands, chat and Git.
+
+Only subscribe a session you trust with private messages. The poller checks the numeric account ID before reading, then forwards new incoming text, including group DMs, to that session as quoted data. The receiving agent may retain it. Media gets a placeholder. Public watches stay separate. There is no DM sending command.
+
+```sh
+shikigami xdm watch 123456789 --for 8h    # replace with your numeric X account ID
+shikigami xdm status
+shikigami xdm unwatch inbox-123456789
+```
+
+Use `--to <ocs>` for another trusted session or `--once` for the first message. One watch per account. Polling defaults to five minutes, including at night. Each poll checks the user ID and requests up to ten pages of events. A failed or incomplete read leaves the cursor unchanged. Check the X inbox directly for larger backlogs. Public `x off` has no effect on `xdm`. Only simulated private events have been tested.

@@ -74,7 +74,7 @@ async function each<T>(list: T[], check: (x: T) => Promise<void>): Promise<void>
   const left = [...list];
   await Promise.all(Array.from({ length: 8 }, async () => { for (let x = left.shift(); x !== undefined; x = left.shift()) await check(x); }));
 }
-const PLATFORMS = ["lark", "dingtalk", "wechat", "slack", "telegram", "mail", "x", "xiaohongshu", "douyin"];
+const PLATFORMS = ["lark", "dingtalk", "wechat", "slack", "telegram", "mail", "x", "xdm", "xiaohongshu", "douyin"];
 const commands: string[][] = [
   ["help"], ["skill", "--help"], ["skill"], ["skill", "status"], ["report"], ["report", "list"], ["report", "show", "x"], ["report", "auto"], ["sessions"], ["open"], ["open", "nope"], ["status"], ["nonsense"],
   ...PLATFORMS.flatMap((p) => [[p, "--help"], [p], [p, "nonsense"], [p, "list"], [p, "status"], [p, "--what"], [p, "watch", "nope"], [p, "unwatch", "nope"], [p, "send", "--", "--text", "x"], [p, "watch", "x", "--for", "soon"]]),

@@ -115,6 +115,8 @@ export interface WakeCli {
   interval?: number;
   /** Keep to `interval` instead of polling faster while people are talking and slower once it is quiet. */
   steady?: boolean;
+  /** Avoid logging receipts that may echo private message content. */
+  privateReceipts?: boolean;
   /** Our own sender ids: messages from them are never routed to a watch. */
   selfIds(run: CliRun): Promise<Partial<Record<Identity, string | string[]>>>;
   /** Knows which quiet chats have nothing new; undefined when reading them one by one costs less. */
@@ -538,7 +540,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (out.trim() !== "") stamp("dm " + owner + ": " + out.trim().split("\n").join(" | ").slice(0, 400));
+      if (!cli.privateReceipts && out.trim() !== "") stamp("dm " + owner + ": " + out.trim().split("\n").join(" | ").slice(0, 400));
       const wake = dmWake(out);
       try { noteWake(env, owner, wake, Date.now(), P); } catch { /* status only */ }
       if (wake === "parked") stamp("dm " + owner + ": no live session; the message is parked, not seen (shikigami " + P.id + " status)");
@@ -604,7 +606,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
         try {
           const report = await pollOnce({
             env, run, full, platform: P, now: Date.now, log: stamp, selfIds: own.ids, allowWatch: cli.allowWatch, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env),
-            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: /\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en, quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late },
+            text: { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: L.styleAgain ?? (/\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en), quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late },
             deliver,
             context: (owner) => claudeMemory(owner, env),
             authFailed: async (owners, error) => {

@@ -6,14 +6,14 @@
 
 | | 飞书 | 钉钉 | 微信 | Slack | Telegram | 邮件 | X |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use)，用你的 Chrome |
+| 命令行工具 | [lark-cli](https://github.com/larksuite/cli) | [dws](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) | wechat-use（macOS） | Web API，用你的用户 token | MTProto（GramJS），用你的账号 | [mail-use](https://github.com/leeguooooo/mail-use) | [chrome-use](https://github.com/leeguooooo/chrome-use)，用你的 Chrome  / 私信使用 OAuth |
 | 任务（`serve`、`once`） | 支持 | 支持，来自待办 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 群提问（`groups`） | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` |
+| 回复唤醒 | `shikigami lark …` | `shikigami dingtalk …` | `shikigami wechat …` | `shikigami slack …` | `shikigami telegram …` | `shikigami mail …` | `shikigami x …` / `shikigami xdm …` |
 | 话题内回复 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 支持 | 不支持 |
 | 群协作（party） | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 图片转任务附件 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 | 只验证了读取 | 只验证了读取 |
+| 真实账号验证 | 已验证 | 未验证 | 发送和整群唤醒已验证 | 未验证 | 未验证 | 只验证了读取  | 仅公开消息读取 |
 
 ## 回复唤醒
 
@@ -110,7 +110,7 @@ shikigami mail unwatch <id>
 
 ## X
 
-X 这一层只管别人对你帖子的公开回复，以及 @ 你的帖子。不收发私信，也不发新帖。X 没有适合个人账号用的接口，所以式神通过 [chrome-use](https://github.com/leeguooooo/chrome-use) 在你自己的 Chrome 里查看，前提是你已经登录 x.com。**默认关闭，由你自己打开。** X 可能限制或锁定它认为是自动操作的账号，下面的做法不能排除这种风险。
+`shikigami x` 负责公开回复和 @，私信使用独立的 [xdm](#x-私信)。公开回复通过 [chrome-use](https://github.com/leeguooooo/chrome-use) 在你自己的 Chrome 里查看，前提是你已经登录 x.com。**默认关闭，由你自己打开。** X 可能限制或锁定它认为是自动操作的账号，下面的做法不能排除这种风险。
 
 ```sh
 chrome-use browsers                                      # 列出有哪些 Chrome 用户
@@ -167,3 +167,17 @@ shikigami douyin check --browser "Profile 1" --json
 - 核心文件只能引用 `platforms/index.ts` 和 `platforms/types.ts`，平台之间不能互相引用（`test/party/boundary.test.ts`）。
 - 已存的 ID 不改写。数据库一直属于创建它的平台，升级后不能重发任何东西（`test/legacy.test.ts`）。
 - 需要人处理的错误（登录、权限）要设 `auth: true`，轮询服务每小时提醒一次等待中的会话，不会悄悄失败。
+
+## X 私信
+
+macOS 和 Linux 可用 `shikigami xdm` 只读接收私信。先确认 X 开发者账号有[读取私信的权限](https://docs.x.com/x-api/direct-messages/get-dm-events)，并核对套餐和费用。取得具备 `dm.read`、`tweet.read`、`users.read` 权限的 OAuth 2.0 **用户**访问令牌。将令牌单独存入 `$OCS_HOME/xdm/token`，默认是 `~/.ocs/xdm/token`。目录权限设为 0700，普通文件权限设为 0600。过期后在原处替换。不要把令牌写进命令、聊天或 Git。
+
+只让可信会话订阅。轮询前会核对账号数字 ID，再把新收到的私信正文作为引用交给会话，包括群聊私信。接收方可能保存内容。媒体只显示占位符。私信和公开消息分别订阅，私信不支持发送。
+
+```sh
+shikigami xdm watch 123456789 --for 8h    # 换成自己的 X 账号数字 ID
+shikigami xdm status
+shikigami xdm unwatch inbox-123456789
+```
+
+可用 `--to <ocs>` 指定可信会话，或用 `--once` 只接收第一条。每个账号只保留一个订阅。默认每五分钟检查一次，夜间也运行。每次先核对用户 ID，最多读取十页。读取失败或翻页未完成时保留原进度。积压过多时请直接检查 X 收件箱。`x off` 只关闭公开消息。私信目前仅用模拟数据验证。
