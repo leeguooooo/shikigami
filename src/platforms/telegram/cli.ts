@@ -1,7 +1,7 @@
 // `shikigami telegram …`: message wake for Telegram on the shared command layer (src/wake-cli.ts), as yourself (MTProto).
 import { detectLang, type Locale } from "../../i18n.ts";
 import { sendMessages } from "../../i18n-send.ts";
-import { outgoing } from "../../mark.ts";
+import { apartIn, outgoing, unsureWho } from "../../mark.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
 import { WAKE_SPEC, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import type { Goes } from "../oncall-gate.ts";
@@ -74,7 +74,10 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[], 
     chat = given;
     if (flags.has("reply-to")) return fail(T.useReply);
   }
-  const text = outgoing(said, { chat });
+  // Only a name has to be looked up: a direct chat has the id of the person.
+  const at = chat.startsWith("@") && apartIn("telegram", (k) => TELEGRAM_CHAT_RE.test(k)).any ? (await goes(run, kind, args)).chat : chat;
+  if (at === undefined) return fail(unsureWho[lang]("--chat <id>"), 4);
+  const text = outgoing(said, { chat: at, person: at.startsWith("-") ? undefined : "telegram:" + at });
   if (dryRun) { console.log(JSON.stringify({ dry_run: true, chat, reply_to: replyTo, text })); return null; }
   const result = await run(["send", chat, text, ...(replyTo !== null ? [String(replyTo)] : [])]);
   const r = telegramJson(result);

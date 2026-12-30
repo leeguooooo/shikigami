@@ -182,6 +182,83 @@ test("Slack, Telegram, DingTalk, WeChat, X and mail send what the setting says",
   expect(JSON.parse(preview).text).toBe("[AI 代发] 行");
 });
 
+test("WeChat: what is set for one group or person holds for the first message too, and an unknown chat gets none", async () => {
+  const LAB = "12345678@chatroom", LIN = "wxid_lin0001", quiet = [console.error, process.stdout.write] as const;
+  let known: string | undefined = LAB, calls: string[][] = [];
+  // Nothing was sent there lately: `sent` is empty.
+  const run = async (args: readonly string[]) => { calls.push([...args]); return args.includes("--dry-run") ? { code: 0, stdout: JSON.stringify(known ? { resolved_wxid: known } : {}), stderr: "" } : { code: 1, stdout: args[0] === "sent" ? "[]" : "{}", stderr: "" }; };
+  const go = async (...args: string[]) => {
+    calls = []; process.exitCode = 0; console.error = () => {}; process.stdout.write = () => true;
+    try { await wechatSend(run, "send", ["--text", "行", ...args], "zh"); } finally { [console.error, process.stdout.write] = quiet; }
+    return calls.find((c) => c[0] === "send" && !c.includes("--dry-run"))?.find((x) => x.includes("行"));
+  };
+  setMark("chats", [LAB], true, env);
+  expect(await go("--recipient", LAB)).toBe("[AI 代发] 行");
+  expect(calls.some((c) => c.includes("--dry-run"))).toBeFalse();
+  expect(await go("--recipient=" + LAB)).toBe("[AI 代发] 行");
+  expect(await go("--recipient", "联调群")).toBe("[AI 代发] 行");
+  known = undefined;
+  expect(await go("--recipient", "联调群")).toBeUndefined();
+  expect(process.exitCode).toBe(4);
+  setMark("chats", [LAB], null, env);
+  setMark("people", ["wechat:" + LIN], true, env);
+  expect(await go("--recipient", LIN)).toBe("[AI 代发] 行");
+  known = LIN;
+  expect(await go("--recipient", "小林")).toBe("[AI 代发] 行");
+  // Another app's exception, or one that says the same as the setting, asks nothing.
+  known = undefined;
+  setMark("people", ["wechat:" + LIN], null, env);
+  setMark("chats", [GROUP], true, env);
+  expect(await go("--recipient", "小林")).toBe("行");
+  setMark("all", [], true, env);
+  setMark("people", ["wechat:" + LIN], true, env);
+  expect(await go("--recipient", "小林")).toBe("[AI 代发] 行");
+});
+
+test("Slack, Telegram and DingTalk: what is set for one person or group holds for send and reply", async () => {
+  const quiet = [console.error, console.log, process.stdout.write] as const;
+  let calls: string[][] = [], known = true;
+  const run = async (args: readonly string[]) => {
+    calls.push([...args]);
+    const is = (x: string) => args.some((a) => a === x), ok = (v: unknown) => ({ code: 0, stdout: JSON.stringify(v), stderr: "" });
+    if (is("conversations.open")) return ok({ ok: true, channel: { id: "D0FAKELIN" } });
+    if (is("conversations.info")) return ok({ ok: true, channel: { id: "D0FAKELIN", is_im: true, ...(known ? { user: "U0FAKELIN" } : {}) } });
+    if (is("info")) return ok({ ok: true, chat: "@lin_test", kind: "user", ...(known ? { id: "12345" } : {}) });
+    if (is("+messages-mget")) return ok({ messages: known ? [{ messageId: "msg0000001", conversationId: "cidLab0123456789==", text: "x" }] : [] });
+    if (is("conversation-info")) return ok({ result: is("cidLab0123456789==") ? { conversationType: "group" } : { conversationType: "single", ...(known ? { openConversationId: "cidLin0123456789==" } : {}) } });
+    return { code: 1, stdout: "{}", stderr: "" };
+  };
+  const go = async (send: (run: never, kind: "send" | "reply", args: string[], lang: "zh", env: NodeJS.ProcessEnv) => Promise<unknown>, kind: "send" | "reply", ...args: string[]) => {
+    calls = []; process.exitCode = 0; console.error = console.log = () => {}; process.stdout.write = () => true;
+    try { await send(run as never, kind, [...args, "--text", "行"], "zh", env); } finally { [console.error, console.log, process.stdout.write] = quiet; }
+    return calls.flat().find((x) => x.includes("行"))?.replace(/^text=/, "");
+  };
+  const MARKED = "[AI 代发] 行", OPEN = ["--open-dingtalk-id", "openLin001"];
+  setMark("chats", ["cidLab0123456789=="], true, env);
+  expect(await go(dingtalkSend, "reply", "--message-id", "msg0000001")).toBe(MARKED);
+  setMark("people", ["slack:U0FAKELIN", "telegram:12345", "dingtalk:openLin001"], true, env);
+  expect(await go(slackSend, "send", "--user", "U0FAKELIN")).toBe(MARKED);
+  expect(await go(slackSend, "send", "--channel", "D0FAKELIN")).toBe(MARKED);
+  expect(await go(slackSend, "send", "--channel", "C0FAKELAB")).toBe("行");
+  expect(await go(telegramSend, "send", "--chat", "12345")).toBe(MARKED);
+  expect(await go(telegramSend, "reply", "--reply-to", "12345/7")).toBe(MARKED);
+  expect(await go(telegramSend, "send", "--chat", "@lin_test")).toBe(MARKED);
+  expect(await go(telegramSend, "send", "--chat", "-10012345")).toBe("行");
+  expect(await go(dingtalkSend, "send", ...OPEN)).toBe(MARKED);
+  expect(calls.flat()).toContain("--ai-tag=true");
+  expect(await go(dingtalkSend, "send", "--group", "cidLin0123456789==")).toBe(MARKED);
+  expect(await go(dingtalkSend, "send", "--group", "cidBen0123456789==")).toBe("行");
+  known = false;
+  for (const [send, kind, ...args] of [[slackSend, "send", "--channel", "D0FAKELIN"], [telegramSend, "send", "--chat", "@lin_test"], [dingtalkSend, "reply", "--message-id", "msg0000001"], [dingtalkSend, "send", "--group", "cidLin0123456789=="]] as const) {
+    expect([args, await go(send as never, kind, ...args), process.exitCode]).toEqual([args, undefined, 4]);
+  }
+  setMark("people", ["slack:U0FAKELIN", "telegram:12345", "dingtalk:openLin001"], null, env);
+  setMark("chats", ["cidLab0123456789=="], null, env);
+  for (const [send, ...args] of [[slackSend, "--channel", "D0FAKELIN"], [telegramSend, "--chat", "@lin_test"], [dingtalkSend, "--group", "cidLin0123456789=="]] as const) {
+    expect([args, await go(send as never, "send", ...args), calls.length]).toEqual([args, "行", 1]); // nothing is asked for nothing
+  }
+});
+
 test("a note to oneself changes it, and says what", () => {
   const did: unknown[][] = [];
   const people = { mark: (...a: unknown[]) => { did.push(a); return { undo: "u" }; }, called: () => ["顾言", "Owen", "双胞"], known: (n: string) => (n === "双胞" ? "several" as const : ["顾言", "Owen"].includes(n) ? { key: n === "Owen" ? BEN : ANN, name: n } : undefined) };

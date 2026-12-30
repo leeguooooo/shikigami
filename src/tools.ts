@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { sessionAi } from "./ai.ts";
 import { ownRunner } from "./own-process.ts";
 import type { CliRun } from "./platforms/types.ts";
 import { working } from "./auto-update.ts";
@@ -99,7 +100,7 @@ export const toolDeps = (env: Env = process.env, cwd: () => string = () => env.H
     },
     extension: async () => { const bin = Bun.which("chrome-use", { PATH: full.PATH }); return bin !== null && (await runner(bin, 90_000)(["extension", "install"])).code === 0; },
     start: async (title, task) => {
-      const r = spawnSync("ocs", ["spawn", cwd(), "--no-report", "--json", "--title", title, "--", task], { env: full, encoding: "utf8", timeout: 60_000 });
+      const ai = sessionAi(env), r = spawnSync("ocs", ["spawn", cwd(), ...(ai ? ["--host", ai] : []), "--no-report", "--json", "--title", title, "--", task], { env: full, encoding: "utf8", timeout: 60_000 });
       const out = json((r.stdout ?? "").trim().split("\n").at(-1) ?? "");
       return typeof out?.address === "string" && out.started !== false ? out.address : null;
     },

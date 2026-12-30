@@ -1,7 +1,7 @@
 // `shikigami wechat …`: message wake for WeChat on the shared command layer (src/wake-cli.ts).
 import { APPS, detectLang, type Locale } from "../../i18n.ts";
 import { sendMessages } from "../../i18n-send.ts";
-import { marksOf, noMark, outgoing } from "../../mark.ts";
+import { apartIn, marksOf, noMark, outgoing, unsureWho } from "../../mark.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
 import { WAKE_SPEC, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import { cliRunner } from "../run.ts";
@@ -13,7 +13,7 @@ import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, accountsOf, find, history, is
 
 /** `send` arguments as wechat-use takes them: --text/--recipient or positional TEXT RECIPIENT. */
 function target(args: string[]): { text: string; recipient: string; at: number } | null {
-  const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : args.find((a) => a.startsWith(flag + "="))?.slice(flag.length + 1); };
   const positional: string[] = [], places: number[] = [];
   const takesValue = new Set(["--text", "--recipient", "--pid", "--wxid", "--bootstrap-timeout", "--bundle-id", "--account", "--mention", "--image", "--file", "--request-id"]);
   for (let i = 0; i < args.length; i++) {
@@ -21,7 +21,7 @@ function target(args: string[]): { text: string; recipient: string; at: number }
     if (!args[i]!.startsWith("--")) { positional.push(args[i]!); places.push(i); }
   }
   const joined = args.findIndex((a) => a.startsWith("--text=")), flag = args.indexOf("--text"), at = flag >= 0 ? flag + 1 : joined >= 0 ? joined : places[0] ?? -1;
-  const text = value("--text") ?? (joined >= 0 ? args[joined]!.slice(7) : positional[0]);
+  const text = value("--text") ?? positional[0];
   const recipient = value("--recipient") ?? value("--wxid") ?? positional[1];
   return text !== undefined && recipient !== undefined ? { text, recipient, at } : null;
 }
@@ -43,8 +43,8 @@ export async function route(run: CliRun, given: readonly string[], lang: Locale 
   if (t !== null && whole.test(t.recipient) && WECHAT_CHAT_RE.test(t.recipient)) {
     const { account, chat } = splitChat(t.recipient);
     chats.add(account);
-    const place = args.lastIndexOf(t.recipient);
-    args = args.map((a, i) => (i === place ? chat : a));
+    const place = args.findLastIndex((a) => a === t.recipient || a === "--recipient=" + t.recipient || a === "--wxid=" + t.recipient);
+    args = args.map((a, i) => (i === place ? a.slice(0, a.length - t.recipient.length) + chat : a));
   }
   const inChat = [...chats][0] ?? "";
   if (list.length === 0) return { run: as(run, inChat), args, account: inChat };
@@ -88,9 +88,10 @@ export async function send(base: CliRun, kind: "send" | "reply", said: string[],
   const given = target(args);
   let t = given;
   if (given !== null) {
-    // A name is looked up only when there is an exception that it could be.
-    const m = marksOf(), special = Object.keys(m.chats).some((k) => WECHAT_CHAT_RE.test(k)) || Object.keys(m.people).some((k) => k.startsWith("wechat:"));
-    const id = args.includes("--wxid") ? args[args.indexOf("--wxid") + 1] : special ? await chatOf(run, given.recipient, "") ?? undefined : undefined;
+    // Who it is counts only when something else is set for somebody here. Then nothing goes out until that is known.
+    const differs = apartIn("wechat", (k) => k.endsWith("@chatroom")).any;
+    const id = (args.some((a) => /^--wxid(?:=|$)/.test(a)) && !args.some((a) => /^--recipient(?:=|$)/.test(a))) || /^(?:\d{1,20}@chatroom|wxid_[A-Za-z0-9_-]{4,40})$/.test(given.recipient) ? given.recipient : differs ? (await resolved(run, args.filter((a) => a !== "--dry-run"))).chat : undefined;
+    if (id === undefined && differs) { console.error("shikigami wechat: " + unsureWho[lang]("--wxid <id>")); process.exitCode = 4; return null; }
     const here = id === undefined ? undefined : joinChat(account, id);
     t = { ...given, text: outgoing(given.text, { chat: here, person: here === undefined || here.endsWith("@chatroom") ? undefined : "wechat:" + here }) };
     args = args.map((a, i) => (i !== given.at ? a : a.startsWith("--text=") ? "--text=" + t!.text : t!.text));
@@ -109,15 +110,15 @@ export async function send(base: CliRun, kind: "send" | "reply", said: string[],
   const submitted = out.submitted === true || out.sent === true;
   if (result.code !== 0 && !submitted) { console.error(T.failed("wechat-use", "")); process.exitCode = result.code ?? 1; return null; }
   if (args.includes("--dry-run") || t === null) return null;
-  let resolved: string | null = null;
+  let place: string | null = null;
   const diagnostic = isObject(out.diagnostic) ? out.diagnostic : {};
   for (const v of [out.resolved_wxid, out.wxid, out.chat_id, diagnostic.wxid]) {
-    if (typeof v === "string" && WECHAT_CHAT_RE.test(v)) { resolved = v; break; }
+    if (typeof v === "string" && WECHAT_CHAT_RE.test(v)) { place = v; break; }
   }
   for (let attempt = 0; attempt < 6; attempt++) {
     await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     // A nickname can look like an id ("backend"): only trust what wechat-use resolved.
-    const chat = resolved ?? (await chatOf(run, t.recipient, t.text));
+    const chat = place ?? (await chatOf(run, t.recipient, t.text));
     if (chat === null) continue;
     const h = await history(run, chat, started);
     if (!h.ok) continue;

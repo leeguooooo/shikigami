@@ -1,7 +1,7 @@
 // `shikigami slack …`: message wake for Slack on the shared command layer (src/wake-cli.ts), as yourself (user token).
 import { detectLang, type Locale } from "../../i18n.ts";
 import { sendMessages } from "../../i18n-send.ts";
-import { outgoing } from "../../mark.ts";
+import { apartIn, outgoing, unsureWho } from "../../mark.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
 import { WAKE_SPEC, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import type { Goes } from "../oncall-gate.ts";
@@ -100,7 +100,13 @@ export async function send(run: CliRun, kind: "send" | "reply", args: string[], 
     }
   }
   if (chat === undefined || !SLACK_CHAT_RE.test(chat)) return fail(T.notId("Slack channel", String(chat)));
-  const text = outgoing(said, { chat });
+  let person = flags.get("user");
+  if (person === undefined && chat.startsWith("D") && apartIn("slack", () => false).any) {
+    const r = slackJson(await run(["conversations.info", "channel=" + chat])), user = r.ok ? (r.value.channel as { user?: unknown } | undefined)?.user : undefined;
+    if (typeof user !== "string") return fail(unsureWho[lang]("--user <U…>"), 4);
+    person = user;
+  }
+  const text = outgoing(said, { chat, person: person === undefined ? undefined : "slack:" + person });
   const call = ["chat.postMessage", "channel=" + chat, "text=" + text, ...(threadTs !== null ? ["thread_ts=" + threadTs] : [])];
   if (dryRun) { console.log(JSON.stringify({ dry_run: true, method: "chat.postMessage", channel: chat, thread_ts: threadTs, text })); return null; }
   const result = await run(call);

@@ -135,6 +135,11 @@ export function choose(env: Env, to: Ai, by: Choice["by"] = "user", full = choic
   writeFileSync(part, JSON.stringify({ id: to.id, by, ...(to.model && SERVED[to.id] ? { model: to.model } : {}), ...(full ? { full: true as const } : {}) } satisfies Choice), { mode: 0o600 });
   renameSync(part, file(env));
 }
+/** The AI that the user picked, where a session of its own can be opened with it. */
+export function sessionAi(env: Env): "claude" | "codex" | undefined {
+  const c = choiceOf(env);
+  return c?.by === "user" && (c.id === "claude" || c.id === "codex") ? c.id : undefined;
+}
 /** The first that is ready. A server needs a model named. */
 export function firstOf(found: readonly FoundAi[]): Ai | undefined {
   const f = found.find((x) => x.ready);

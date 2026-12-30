@@ -1548,6 +1548,9 @@ export class Desk {
         (t.scope === "group"
           ? " Group conversation. Reply only if directly addressed or you can help with an unanswered request. Ignore conversations between others."
           : " Direct conversation.") +
+        (this.app === "wechat" && t.scope === "group"
+          ? " When several people raise unrelated topics, answer only the most important message and use a short form of the sender's name."
+          : "") +
         ' Do not ask the other side for something, or give them work, unless only they have it: use null and say in "why" what is missing. No unsupported claims, no sensitive data. Use the language of the latest substantive question. Never default to Chinese because of previous turns or the owner’s language. If the message is just an error code, follow the conversation language. Return only JSON {"reply":string or null,"why":string,"waiting":boolean}. Use null if resolved or no need to reply. A reply has to give them something. Look for the answer first, in the messages and in what is known below, and give the part of it that is there. Never write that you or the owner will check, have a look, ask or get back to them: that says nothing. If the answer is not there, if only the owner can give it, such as a permission, an opinion or a plan, or if they ask the owner to look into, send or do something, use null with "waiting":true and "look":true, so that the owner hears of it. ' +
         'Pictures and files are not visible to you, also inside rich text; use null if the answer depends on one. With null, "why" tells the owner in one short sentence, in ' +
         { zh: "Chinese", en: "English", ja: "Japanese", es: "Spanish" }[localeOf(this.get("locale"))] +

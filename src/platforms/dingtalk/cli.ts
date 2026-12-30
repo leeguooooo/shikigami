@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { Locale } from "../../i18n.ts";
 import { sendMessages } from "../../i18n-send.ts";
-import { isMarked, noMark, outgoingArgs } from "../../mark.ts";
+import { apartIn, isMarked, noMark, outgoingArgs, unsureWho } from "../../mark.ts";
 import { wakeMessages } from "../../i18n-wake.ts";
 import { WAKE_SPEC, stamp, wakeCommand, wakeCommands, type Sent, type WakeCli } from "../../wake-cli.ts";
 import { platformDir } from "../../wake.ts";
@@ -98,7 +98,20 @@ export async function goes(run: CliRun, kind: "send" | "reply", args: readonly s
  * message: --wait-delivery asks it for the receipt, and query-send-status is the fallback.
  */
 export async function send(run: CliRun, kind: "send" | "reply", args: string[], lang: Locale, env: NodeJS.ProcessEnv = process.env): Promise<Sent | null> {
-  const T = sendMessages(lang), chatArg = flagOf(args, "--group", "--chat-id", "--conversation-id"), to = { chat: chatArg };
+  const T = sendMessages(lang), chatArg = flagOf(args, "--group", "--chat-id", "--conversation-id"), open = flagOf(args, "--open-dingtalk-id"), differs = apartIn("dingtalk", (k) => DINGTALK_CHAT_RE.test(k), env);
+  // A reply names only the message, and a chat does not say who is in it: looked up when it makes a difference.
+  const goal = chatArg ?? (differs.any ? (await goes(run, kind, args)).chat : undefined);
+  let person = open, unsure = differs.any && open === undefined && goal === undefined;
+  if (open === undefined && goal !== undefined && differs.people.length > 0) {
+    const mode = await dingtalkChatSource(run).chatMode("user", goal);
+    if (!mode.ok || mode.value !== "group") for (const id of differs.people) {
+      const theirs = (await goes(run, "send", ["--open-dingtalk-id", id])).chat;
+      if (theirs === goal) { person = id; unsure = false; break; }
+      if (theirs === undefined) unsure = true;
+    }
+  }
+  if (unsure) { console.error("shikigami dingtalk: " + unsureWho[lang]("--group <cid…> | --open-dingtalk-id <id>")); process.exitCode = 4; return null; }
+  const to = { chat: goal, person: person === undefined ? undefined : "dingtalk:" + person };
   const out = outgoingArgs(args, to, env);
   if (out.bare) console.error("shikigami dingtalk: " + noMark[lang]);
   // DingTalk's own "sent by AI" badge is on unless it is refused: it follows the same setting as the mark in the text.

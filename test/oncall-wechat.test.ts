@@ -697,10 +697,23 @@ test("what the group's session writes is held to the rules of a draft", async ()
   expect(out()).toBe(3);
 });
 
+test("only WeChat group drafts choose one message when topics differ", async () => {
+  const { come, prompts } = await group();
+  await come(row(610, "有人知道导出在哪吗"));
+  const rule = "answer only the most important message";
+  expect(prompts[0]).toContain(rule);
+  const other = { ...wechat.plan().targets[GROUP]!, chat: "oc_group" };
+  expect(desk["prompt"](other, "hello", "", false, new Set())).not.toContain(rule);
+  expect(wechat["prompt"]({ ...other, scope: "person" }, "hello", "", false, new Set())).not.toContain(rule);
+});
+
 test("the session of a group is told to answer by itself", () => {
   for (const lang of LOCALES) {
     const text = handoverPrompt(GROUP, "登录联调", lang, "shikigami", "wechat");
     expect(text).toContain("wechat oncall say " + GROUP);
+    if (lang === "zh") expect(text).toContain("一条只回一个人的一件事");
+    if (lang === "en") expect(text).toContain("one person about one thing");
+    expect(handoverPrompt("oc_group", "Test", lang, "shikigami", "lark")).not.toMatch(/一条只回一个人|one person about one thing/);
     expect(text).toContain("--agreed");
     expect(text).toContain(" oncall ask");
   }

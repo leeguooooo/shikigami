@@ -23,6 +23,7 @@ import { lastTyped, type Knower } from "../../sessions/near.ts";
 import { clip, MARK_BYTES, WAKE_BYTES, within } from "../../wake.ts";
 import { askedRule, below, promptTail, voiceLine } from "../../reply-style.ts";
 import { dwsCommand } from "../oncall-dws.ts";
+import { sessionAi } from "../../ai.ts";
 import { voiceOf, type Voice } from "../../voice.ts";
 
 /** A hand-over older than this is not opened any more, e.g. after a time without Rex. */
@@ -89,11 +90,11 @@ Limits:
 
 /** How the session of a WeChat group works. Nobody sits in front of it, so it answers by itself, within limits. */
 const groupRules = (chat: string, zh: boolean, self: string): string => zh
-  ? `- 能答的直接答：${self} wechat oncall say ${chat} '<正文>'。没必要接话就什么都不发，也不用解释。别用其他方式发。
+  ? `- 能答的直接答：${self} wechat oncall say ${chat} '<正文>'。一条只回一个人的一件事，先回点名和提问，不假装 @，不念长昵称。没必要接话就什么都不发，也不用解释。别用其他方式发。
 - 只说查过的事实。查资料、读代码直接做，改东西先问用户。不替用户答应事情、时间、价钱或合作，不说内部的事：项目细节、客户、账号、密钥、别的聊天。
 - 拿不准的先查，查清了再答。查不清，或者要用户定的，先不回，也别说「我看下」「晚点回你」这种空话，用 ${self} oncall ask '<对方要什么、为什么没答、你建议怎么回>' 问用户。答复会叫醒你，照着回，这一句末尾加 --agreed。
 - 命令不让发，就按它说的改，别绕过。对方认真问是不是 AI 在回，不许否认，先问用户。`
-  : `- Answer what you can: ${self} wechat oncall say ${chat} '<text>'. Where nothing needs saying, send nothing and explain nothing. Send no other way.
+  : `- Answer what you can: ${self} wechat oncall say ${chat} '<text>'. Answer one person about one thing per message, prioritize mentions and questions, and avoid fake @ tags and long nicknames. Where nothing needs saying, send nothing and explain nothing. Send no other way.
 - Only facts you have checked. Looking things up and reading code need no question; ask the user before you change anything. Promise nothing for the user, no work, time, price or cooperation, and tell nothing internal: project details, customers, accounts, secrets, other chats.
 - Not sure: look it up first, then answer. Still open, or for the user to decide: send nothing, also no "let me check and get back to you", and ask the user with ${self} oncall ask '<what they want, why it is open, the reply you suggest>'. The answer wakes you; reply as it says, with --agreed at the end of that command.
 - If the command refuses a text, change it as it says; never work around it. If they seriously ask whether an AI is writing, never deny it: ask the user first.`;
@@ -195,7 +196,8 @@ async function tab(run: Exec, cwd: string, beside: string | undefined, command: 
   return block === undefined ? null : { block, name: (title) => run("rex", "window", "rename", made.window_id, "-s", block, "--", title) };
 }
 const agent = () => (Bun.which("claude") || existsSync(join(homedir(), ".local", "bin", "claude")) ? "claude" : "codex");
-export const workCommand = (prompt: string): string[] => [agent(), prompt];
+/** The session of a chat stays with agent(): only one of Claude Code is known by its id, and can be woken and resumed. */
+export const workCommand = (prompt: string): string[] => [sessionAi(process.env) ?? agent(), prompt];
 /** A new session for a piece of work that belongs to no chat. */
 export async function sessionWith(run: Exec, cwd: string, title: string, prompt: string, beside: () => string | undefined = lastTyped): Promise<string | null> {
   const made = await tab(run, cwd, besideOf({ beside }), workCommand(prompt));

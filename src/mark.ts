@@ -137,6 +137,18 @@ export function isMarked(to: Recipient, env: NodeJS.ProcessEnv = process.env): b
   const m = marksOf(env);
   return (to.chat === undefined ? undefined : m.chats[to.chat]) ?? to.label ?? (to.person === undefined ? undefined : m.people[to.person]) ?? (onLeave(m) !== undefined || m.on);
 }
+/** Does somebody, or a chat, of this app have a setting that differs from the general one? Then whom a message goes to has to be known. */
+export function apartIn(app: string, ours: (chat: string) => boolean, env: NodeJS.ProcessEnv = process.env): { people: string[]; any: boolean } {
+  const m = marksOf(env), all = isMarked({}, env), people = Object.entries(m.people).filter(([k, on]) => k.startsWith(app + ":") && on !== all).map(([k]) => k.slice(app.length + 1));
+  return { people, any: people.length > 0 || Object.entries(m.chats).some(([k, on]) => ours(k) && on !== all) };
+}
+/** Said instead of sending when it is not known. */
+export const unsureWho: Record<Locale, (how: string) => string> = {
+  en: (how) => "not sent: some people or chats have their own setting for the AI mark, and it is not clear whom this goes to. Name the chat or the person by id: " + how,
+  zh: (how) => "没有发送：有的人或群单独设了 AI 标记，这次没认出是发给谁。请改用 id：" + how,
+  ja: (how) => "送信していません。AI の印を個別に設定した相手やグループがあり、宛先を確認できませんでした。ID で指定してください: " + how,
+  es: (how) => "no enviado: algunas personas o chats tienen su propio ajuste de la marca de IA y no se sabe a quién va este. Indica el chat o la persona por su id: " + how,
+};
 /** The text as it goes out. A mark that the model wrote itself never does. */
 export const outgoing = (text: string, to: Recipient, env: NodeJS.ProcessEnv = process.env): string => (isMarked(to, env) ? mark(text, to.approved, leaveFor(to, env)) : unmark(text));
 /** How a message that goes out now begins, where nothing else is set for the chat or the person: "" without a mark. */
