@@ -12,6 +12,7 @@ import { canWait } from "../../wake.ts";
 import { verdict } from "./verdict.ts";
 import { ME } from "./card.ts";
 import { textHash } from "./sent-log.ts";
+import type { Lesson } from "./taught.ts";
 import { postponed } from "./oncall-later.ts";
 import { alive, asleep, choice, gist, noticeOf, plain, raise, reached, startApp, tell, toSelf } from "./notify.ts";
 import { delegateWords, isGrave, keyOf, ONLY, settings, still, widenTo, type Asked, type By, type Widen } from "./oncall-delegate.ts";
@@ -45,7 +46,7 @@ export type Ask = {
   /** About a follow-up ("lark:3"): the service acts on the answer itself, no session is told. */
   follow?: string;
   /** Somebody waits for an answer that only the user has: what they say becomes the reply (oncall-unsure.ts), no session is told. */
-  reply?: { app: Desk["app"]; chat: string; name: string };
+  reply?: { app: Desk["app"]; chat: string; name: string; /** What they asked, and what the user once answered to that: a yes sends it (taught.ts). */ lesson?: Lesson };
   /** A phone that wants to be paired: the Mac app acts on the answer, no session is told. */
   phone?: { key: string; name: string; code: string; until: number; /** It is another Mac of the user. */ mac?: boolean };
   /** The user's own leave (own-leave.ts): a yes makes it hold. Nobody else can say it. */
@@ -377,11 +378,18 @@ const replyHow: Record<Locale, string> = {
   ja: "このメッセージに返信して、どう答えるか教えてください。文面にして送ります。👍 は承諾、👎 は返信不要です。",
   es: "Responde a este mensaje con lo que hay que decir: lo redacto y lo envío. 👍 es decirle que sí, 👎 es no responder.",
 };
+/** The same where an earlier answer is shown. */
+const replyAgain: Record<Locale, string> = {
+  zh: "👍 照上次的回，👎 不用回。想换个说法，就直接回复这条消息，我来写好发过去。",
+  en: "👍 sends the earlier answer, 👎 means no answer is needed. To say something else, reply to this message, and I write it and send it.",
+  ja: "👍 は前回と同じ内容で返信、👎 は返信不要です。別の答えにするときは、このメッセージに返信してください。文面にして送ります。",
+  es: "👍 envía la respuesta anterior, 👎 es no responder. Para decir otra cosa, responde a este mensaje: lo redacto y lo envío.",
+};
 /** The message for one request. */
 function alone(a: Ask, l: Locale): string {
   const w = a.phone ? undefined : a.mandate ? mandateWords[l] : words[l];
   if (a.leave) return [a.text, "", leaveWords[l].how].join("\n");
-  if (a.reply) return ["🙋 " + a.text, "", replyHow[l]].join("\n");
+  if (a.reply) return ["🙋 " + a.text, "", (a.reply.lesson?.old ? replyAgain : replyHow)[l]].join("\n");
   return [w ? w.title(a.owner) : deviceWords(a.phone!, l).title, "", a.text, "", ...marks(a, l), w ? w.how : deviceWords(a.phone!, l).how, ...(a.offer ? [askWords[l].always] : []), ...(a.widen ? [delegateWords[l].widen(a.widen)] : [])].join("\n");
 }
 

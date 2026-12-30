@@ -731,6 +731,14 @@ Claude Code asks in a folder it does not know whether to trust it, and a session
 
 In a direct chat some things only you can say: a permission, your opinion, your plans. The same goes for a fact that on-call does not have, and for something you are asked to do. On-call then sends nothing, also no "Let me check and get back to you", and tells you what they want and why it left that to you. If the chat has a session, that looks up what it can first and shows you a reply. Until you answer, the other person hears nothing. If you want them to get a short line first in some chat, tell the chat's session "in this chat, say first that I will get back to them", or run `shikigami oncall note <chat> 'Say first that I will get back to them'` (`shikigami wechat|dingtalk|slack|telegram|whatsapp oncall note` for those apps). An empty text takes the note away. Reply to that message with what to say. On-call writes it, sends it and tells you. 👍 means yes to them, 👎 means no answer is needed.
 
+**What you answered once is shown to you the next time.** When somebody asks nearly the same in a direct chat, that message has one more line: "On Dec 20 you answered Alex: …". 👍 sends that again, and a reply of yours says something else. It takes your yes every time; nothing is answered by itself.
+
+- Only the words you gave as the answer are kept, and only once the reply is out. A plain 👍, or what you wrote in the chat yourself, is not.
+- They are kept for 60 days, counted anew when you agree to one again, in `~/.shikigami/oncall` on this computer, 200 at most.
+- Nothing is kept that mentions passwords, money, accounts, family, health, papers, addresses, emails or long numbers, nor what held for that day, such as "tomorrow afternoon". This goes by words and can miss some.
+- Work and private life stay apart. An answer with the name of whom it was for is shown only when they ask again.
+- Questions are compared by the words they share. Other wording may be missed, and something else may be taken for the same: read it before you agree.
+
 - If you go to the chat yourself, the matter is closed and nothing is sent for you.
 - Your answer goes through the same checks of account, recipient and style. After three drafts that fail, or 30 minutes, you are asked to answer yourself.
 - Between 23:00 and 8:00 the question waits for the morning.
