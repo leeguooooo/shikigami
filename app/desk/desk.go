@@ -630,6 +630,9 @@ type Service interface {
 	// the user keeps beside each other, and of the user. keep has it be these from
 	// now on.
 	Calendars(ctx context.Context, ids []string, keep bool) (Calendars, error)
+	// Shelve says whose a calendar on this Mac is: that of the Known, or with
+	// an empty one that they have none.
+	Shelve(ctx context.Context, who, shelf string) error
 	// Note changes what is noted about people. It needs no question: each
 	// change can be taken back.
 	Note(ctx context.Context, a Action) (Noted, error)

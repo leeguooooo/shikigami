@@ -911,6 +911,25 @@ test("who connected WeChat before is told once what it announced, and who connec
   expect(desk.get<number | null>("wechat-news")).toBe(now);
 });
 
+test("calendars on this Mac: the app hears which to read, and the user says whose one is", async () => {
+  await send({ id: 1, do: "hello", protocol: PROTOCOL });
+  expect(await send({ id: 2, do: "shelves", list: [] })).toMatchObject({ error: "unknown" }); // a phone
+  await send({ id: 1, do: "hello", protocol: PROTOCOL, people: true });
+  const list = [{ id: "A", title: "Lin", from: "iCloud" }];
+  expect((await send({ id: 2, do: "shelves", list })).ok.ask).toEqual([]); // a name alone is no proof
+  expect(await send({ id: 2, do: "shelf", who: "ou_lin", shelf: "B" })).toMatchObject({ error: "gone" });
+  may = false;
+  expect(await send({ id: 2, do: "shelf", who: "ou_lin", shelf: "A" })).toMatchObject({ error: "readonly" });
+  expect(await send({ id: 2, do: "shelves", list })).toMatchObject({ error: "readonly" });
+  may = true;
+  expect(await send({ id: 2, do: "shelf", who: "ou_lin", shelf: "A" })).toMatchObject({ ok: {} });
+  expect((await send({ id: 2, do: "shelves", list })).ok.ask).toEqual(["A"]);
+  await send({ id: 2, do: "shelves", taken: [{ id: "A", items: [{ from: new Date(now - 60_000).toISOString(), to: new Date(now + 60_000).toISOString(), title: "Dentist" }] }] });
+  expect((await send({ id: 2, do: "free", ids: ["ou_lin"] })).ok).toMatchObject({ people: [{ name: "小林", state: "busy", shelf: "A", slots: [{ title: "Dentist" }] }], shelves: list, linked: ["ou_lin"] });
+  await send({ id: 2, do: "shelf", who: "ou_lin", shelf: "" });
+  expect((await send({ id: 2, do: "free", ids: ["ou_lin"] })).ok).toMatchObject({ people: [{ state: "unseen" }], linked: [] });
+});
+
 test("the days of colleagues beside each other: who the user talks to, or whom they chose, five at most", async () => {
   await send({ id: 1, do: "hello", protocol: PROTOCOL });
   expect(await send({ id: 2, do: "free", ids: [] })).toMatchObject({ error: "unknown" }); // a phone

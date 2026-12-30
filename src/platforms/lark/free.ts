@@ -18,8 +18,8 @@ const GAP = 5 * MINUTE;
 
 /** A time that is taken in somebody's calendar. leave: a whole day whose title, which they show, says so. */
 export interface Block { at: number; end: number; whole?: true; leave?: true; /** From a status they set, not from a calendar. */ status?: true }
-/** left: not in the company any more. none: that app has no calendar that can be asked. */
-export type Unknown = "left" | "hidden" | "scope" | "signin" | "failed" | "none";
+/** left: not in the company any more. none: that app has no calendar that can be asked. mac: the app on this Mac has not read it lately, or not that far ahead. */
+export type Unknown = "left" | "hidden" | "scope" | "signin" | "failed" | "none" | "mac";
 /** Thrown by an app that cannot tell. */
 export class Unseen extends Error { constructor(public why: Unknown) { super("calendar: " + why); } }
 export type State =
@@ -76,8 +76,64 @@ export const block = (at: number, end: number): Block => ({ at, end, ...(end - a
 const deskFor = (main: Desk, app: string): Desk | undefined => (app === "lark" ? main : main.others.find((d) => d.app === app));
 /** Nothing of it is kept longer than it is good for. */
 export const forget = (main: Desk, now = Date.now()): void => { main.db.run("delete from local where k glob 'free:*' and (json_extract(v,'$.read')<=? or json_extract(v,'$.read')>?)", [now - KEEP, now]); };
+// ---- calendars that others share with the user in the calendar app of this Mac, from Google, iCloud or Exchange ----
+
+const MAC = "mac:";
+/** The app reads so far ahead. */
+const AHEAD = 31, MOST_SHELVES = 200, MOST_ITEMS = 2_000;
+/** A calendar on this Mac that may be somebody else's. from: the account it is in. */
+export interface Shelf { id: string; title: string; from: string }
+const shelves = (main: Desk): Shelf[] => main.get<Shelf[] | null>("macList") ?? [];
+const chosen = (main: Desk): Record<string, string> => main.get<Record<string, string> | null>("macWith") ?? {};
+/** Whose calendar it is, macOS does not tell. So it is theirs where the user says so, or where it is called by a mail address of theirs, as Google does. */
+function shelfOf(main: Desk, keys: readonly string[]): string | undefined {
+  const me = main.plan()?.owner, said = chosen(main);
+  if (me !== undefined && keys.includes(me)) return undefined;
+  for (const k of keys) if (Object.hasOwn(said, k)) return said[k] || undefined;
+  const mails = keys.filter((k) => k.startsWith("mail:")).map((k) => k.slice(5).toLowerCase()), hits = mails.length === 0 ? [] : shelves(main).filter((s) => mails.includes(s.title.trim().toLowerCase()));
+  return hits.length === 1 ? hits[0]!.id : undefined;
+}
+/** The user says which one is somebody's. Empty: none is. False: there is no such calendar. */
+export function shelve(main: Desk, keys: readonly string[], shelf: string): boolean {
+  if (keys.length === 0 || (shelf !== "" && !shelves(main).some((s) => s.id === shelf))) return false;
+  const rest = Object.fromEntries(Object.entries(chosen(main)).filter(([k]) => !keys.includes(k)));
+  main.set("macWith", { ...rest, [keys[0]!]: shelf });
+  return true;
+}
+type Whose = { name: string; keys: string[] };
+/** What there is to choose from, and which is whose. */
+export const shelved = (main: Desk, all: readonly Whose[]) => ({ list: shelves(main), of: all.map((p) => shelfOf(main, p.keys)) });
+/** The app says which calendars there are and hears which to read. Those of nobody are not read. */
+export function wanted(main: Desk, list: unknown, all: readonly Whose[], now = Date.now()): { ask: string[]; from: string; to: string } {
+  const known = (Array.isArray(list) ? list : []).slice(0, MOST_SHELVES).flatMap((x: Row) => (typeof x?.id === "string" && x.id !== "" && typeof x.title === "string" ? [{ id: x.id.slice(0, 200), title: x.title.slice(0, 120), from: String(x.from ?? "").slice(0, 120) }] : []));
+  if (JSON.stringify(known) !== JSON.stringify(shelves(main))) main.set("macList", known);
+  const ids = new Set(shelved(main, all).of);
+  return { ask: known.map((s) => s.id).filter((id) => ids.has(id)), from: new Date(atClock(dayKey(now))).toISOString(), to: new Date(atClock(plus(dayKey(now), AHEAD))).toISOString() };
+}
+/** What stands in one of them. Titles stay in memory, as everywhere here. */
+export function onShelf(main: Desk, id: string, items: unknown, all: readonly Whose[], now = Date.now()): void {
+  forget(main, now);
+  const owner = all[shelved(main, all).of.indexOf(id)], from = atClock(dayKey(now)), to = atClock(plus(dayKey(now), AHEAD));
+  if (!owner || !Array.isArray(items)) return;
+  const read = items.slice(0, MOST_ITEMS).flatMap((x: Row) => {
+    const b = block(Date.parse(x?.from), Date.parse(x?.to)), title = typeof x?.title === "string" ? x.title.slice(0, 80) : "";
+    if (!(b.end > b.at)) return [];
+    if (x.whole === true) b.whole = true;
+    if (b.whole && saysLeave(title, owner.name)) b.leave = true;
+    // A day off is often entered as time that is free. Nothing else that is free takes any.
+    return x.free === true && !b.leave ? [] : [{ b, title }];
+  }).sort((a, b) => a.b.at - b.b.at);
+  main.set("free:" + MAC + id, { read: now, from, to, blocks: read.map((x) => x.b) } satisfies Kept);
+  titled.set(MAC + id, { read: now, items: read.flatMap((x) => (x.title ? [{ at: x.b.at, end: x.b.end, title: x.title }] : [])) });
+}
+function onMac(main: Desk, key: string, at: number, now: number): Kept {
+  const had = main.get<Kept | null>("free:" + key);
+  return had && had.from <= at && at < had.to ? had : { read: now, from: at, to: at, blocks: [], why: shelves(main).some((s) => MAC + s.id === key) ? "mac" : "hidden" };
+}
+
 async function taken(main: Desk, who: string, name: string, at: number, now: number): Promise<Kept> {
   forget(main, now);
+  if (who.startsWith(MAC)) return onMac(main, who, at, now);
   const had = main.get<Kept | null>("free:" + who), from = atClock(dayKey(at)), to = atClock(plus(dayKey(at), DAYS + 1));
   if (had && had.from <= at && atClock(plus(dayKey(at), 1)) <= had.to) return had;
   const app = appOf(who), desk = deskFor(main, app), id = app === "lark" ? who : who.slice(app.length + 1);
@@ -133,7 +189,10 @@ function judge(noted: Leave | undefined, seen: Kept, at: number): State {
   return { is: "clear", ...(next ? { next } : {}) };
 }
 /** The accounts of one person whose calendar can be asked, the given one first. */
-const accounts = (main: Desk, who: string): string[] => [...new Set([who, ...(personOf(persons(main.db), who)?.accounts ?? []).map((a) => a.key)])].filter((k, i) => i === 0 || ["lark", "dingtalk", "slack"].includes(appOf(k)));
+function accounts(main: Desk, who: string): string[] {
+  const all = [...new Set([who, ...(personOf(persons(main.db), who)?.accounts ?? []).map((a) => a.key)])], shelf = shelfOf(main, all);
+  return [...all.filter((k, i) => i === 0 || ["lark", "dingtalk", "slack"].includes(appOf(k))), ...(shelf ? [MAC + shelf] : [])];
+}
 
 /** Are they there at that time? `who` is a key of people.ts, `main` the desk that keeps them. Never throws. */
 export const stateOf = async (main: Desk, who: string, name: string, at = Date.now(), now = at): Promise<State> => (await best(main, who, name, at, now)).state;
@@ -144,7 +203,7 @@ async function best(main: Desk, who: string, name: string, at: number, now: numb
   for (const key of accounts(main, who)) {
     const seen = await taken(main, key, name, at, now), state = judge(noted, seen, at);
     if (state.is !== "unseen" && state.is !== "blank") return { key, seen, state };
-    if (first === undefined || (first.state.is === "unseen" && state.is === "blank")) first = { key, seen, state };
+    if (first === undefined || (first.state.is === "unseen" && (state.is === "blank" || first.state.why === "none"))) first = { key, seen, state };
   }
   return first!;
 }
@@ -161,25 +220,25 @@ type Words = {
 const words: Record<Locale, Words> = {
   zh: {
     busy: (a, b) => "日历上 " + a + "–" + b + " 在忙", status: (t) => "状态写着在忙，到 " + t, whole: "日历上今天整天都占着，看不到是什么事", clear: "日历上这会儿没有安排", next: (t) => "，下一件事 " + t + " 开始", blank: "日历上这几天什么都没写，说不准有没有空",
-    why: { left: "已离职", hidden: "看不到对方的日历", scope: "看不到对方的日历：还没给式神看日历的权限", signin: "看不到对方的日历：那个软件没登录，或者换了账号", failed: "没查到对方的日历，过会儿再试", none: "看不到对方的日历：这个软件没有能查的日历" },
+    why: { left: "已离职", hidden: "看不到对方的日历", scope: "看不到对方的日历：还没给式神看日历的权限", signin: "看不到对方的日历：那个软件没登录，或者换了账号", failed: "没查到对方的日历，过会儿再试", none: "看不到对方的日历：这个软件没有能查的日历", mac: "看不到对方的日历：要开着式神 App 才能读，而且只读得到一个月内的" },
     leave: (d, by) => d + "休假（" + { noted: "你记的", said: "本人在聊天里说的", calendar: "日历上写的" }[by] + "）", was: (d) => "，和之前记的 " + d + " 不一样，以本人的日历为准",
     mate: (t) => "现在在忙，" + t + " 之后再找", mateWhole: "今天可能不方便", mateClear: (t) => "日历上 " + t + " 之前没有安排", out: "现在不在，晚点回",
   },
   en: {
     busy: (a, b) => "Their calendar is taken " + a + "–" + b, status: (t) => "Their status says busy until " + t, whole: "Their calendar is taken all day; it does not show with what", clear: "Nothing in their calendar right now", next: (t) => ", the next thing starts at " + t, blank: "Their calendar is empty for days, so it cannot tell whether they have time",
-    why: { left: "They have left the company", hidden: "Their calendar is not visible", scope: "Their calendar is not visible: Shikigami may not read calendars yet", signin: "Their calendar is not visible: that app is signed out, or in with another account", failed: "Their calendar could not be read; try again later", none: "Their calendar is not visible: this app has none that can be asked" },
+    why: { left: "They have left the company", hidden: "Their calendar is not visible", scope: "Their calendar is not visible: Shikigami may not read calendars yet", signin: "Their calendar is not visible: that app is signed out, or in with another account", failed: "Their calendar could not be read; try again later", none: "Their calendar is not visible: this app has none that can be asked", mac: "Their calendar is not visible: the Shikigami app has to be open to read it, and reads one month ahead" },
     leave: (d, by) => "On leave " + d + " (" + { noted: "you noted it", said: "they said so in a chat", calendar: "from their calendar" }[by] + ")", was: (d) => "; noted before as " + d + ", their calendar counts",
     mate: (t) => "Busy right now, better after " + t, mateWhole: "Today may not suit them", mateClear: (t) => "Nothing in the calendar until " + t, out: "Not here right now, will answer later",
   },
   ja: {
     busy: (a, b) => "カレンダーでは " + a + "–" + b + " が埋まっています", status: (t) => "ステータスは " + t + " まで取り込み中です", whole: "カレンダーは終日埋まっています。内容は見えません", clear: "カレンダーでは今の時間に予定はありません", next: (t) => "。次の予定は " + t + " からです", blank: "カレンダーに数日間何も書かれていないため、空いているかは分かりません",
-    why: { left: "退職済みです", hidden: "カレンダーを見られません", scope: "カレンダーを見られません。式神にカレンダーの権限がまだありません", signin: "カレンダーを見られません。アプリがログアウト中か、別のアカウントです", failed: "カレンダーを読めませんでした。後でもう一度お試しください", none: "カレンダーを見られません。このアプリには調べられるカレンダーがありません" },
+    why: { left: "退職済みです", hidden: "カレンダーを見られません", scope: "カレンダーを見られません。式神にカレンダーの権限がまだありません", signin: "カレンダーを見られません。アプリがログアウト中か、別のアカウントです", failed: "カレンダーを読めませんでした。後でもう一度お試しください", none: "カレンダーを見られません。このアプリには調べられるカレンダーがありません", mac: "カレンダーを見られません。読むには式神アプリを開いておく必要があり、1 か月先までです" },
     leave: (d, by) => d + " は休暇です（" + { noted: "あなたが登録", said: "本人がチャットで発言", calendar: "本人のカレンダー" }[by] + "）", was: (d) => "。以前の登録 " + d + " と違うため、本人のカレンダーを優先します",
     mate: (t) => "今は取り込み中です。" + t + " 以降にお願いします", mateWhole: "今日は難しいかもしれません", mateClear: (t) => "カレンダーでは " + t + " まで予定はありません", out: "今は席を外しています。後ほど返信します",
   },
   es: {
     busy: (a, b) => "Su calendario está ocupado de " + a + " a " + b, status: (t) => "Su estado dice que está con algo hasta las " + t, whole: "Su calendario está ocupado todo el día; no se ve con qué", clear: "No tiene nada en el calendario ahora mismo", next: (t) => "; lo siguiente empieza a las " + t, blank: "Su calendario lleva días vacío, así que no dice si tiene tiempo",
-    why: { left: "Ya no está en la empresa", hidden: "Su calendario no es visible", scope: "Su calendario no es visible: Shikigami aún no puede leer calendarios", signin: "Su calendario no es visible: esa app no tiene la sesión iniciada, o es otra cuenta", failed: "No se pudo leer su calendario; prueba más tarde", none: "Su calendario no es visible: esta app no tiene ninguno que se pueda consultar" },
+    why: { left: "Ya no está en la empresa", hidden: "Su calendario no es visible", scope: "Su calendario no es visible: Shikigami aún no puede leer calendarios", signin: "Su calendario no es visible: esa app no tiene la sesión iniciada, o es otra cuenta", failed: "No se pudo leer su calendario; prueba más tarde", none: "Su calendario no es visible: esta app no tiene ninguno que se pueda consultar", mac: "Su calendario no es visible: la app de Shikigami tiene que estar abierta para leerlo, y lee un mes por delante" },
     leave: (d, by) => "De vacaciones " + d + " (" + { noted: "lo anotaste tú", said: "lo dijo en un chat", calendar: "según su calendario" }[by] + ")", was: (d) => "; antes anotado como " + d + ", cuenta su calendario",
     mate: (t) => "Ahora está con algo, mejor después de las " + t, mateWhole: "Hoy puede que no le venga bien", mateClear: (t) => "No hay nada en el calendario hasta las " + t, out: "Ahora no está, responderá más tarde",
   },
@@ -214,7 +273,9 @@ const keeps = (desk: Desk): Desk | undefined => (desk.app === "lark" ? desk : (d
 function comeUp(main: Desk, desk: Desk, t: Chat, about: string, writers: ReadonlySet<string>): { who: string; name: string }[] {
   if (!WONDERS.test(about)) return [];
   const circle = desk.app === "lark" ? "work" : circleOf(main, keyOf(desk.app, t.peer ?? t.chat)), me = main.plan()?.owner, here = new Set([...writers].map((w) => keyOf(desk.app, w)));
-  const names = new Map([...facts(main), ...traitsIn(main.db)].filter((x) => x.who !== ME && x.who !== me && !here.has(x.who) && ["lark", "dingtalk", "slack"].includes(appOf(x.who)) && circleOf(main, x.who) === circle).map((x) => [x.who, { name: x.name, at: 0 }]));
+  const all = persons(main.db), shared = Object.keys(chosen(main)).length > 0 || shelves(main).length > 0;
+  const tells = (k: string) => ["lark", "dingtalk", "slack"].includes(appOf(k)) || (shared && shelfOf(main, [k, ...(personOf(all, k)?.accounts ?? []).map((a) => a.key)]) !== undefined);
+  const names = new Map([...facts(main), ...traitsIn(main.db)].filter((x) => x.who !== ME && x.who !== me && !here.has(x.who) && circleOf(main, x.who) === circle && tells(x.who)).map((x) => [x.who, { name: x.name, at: 0 }]));
   return absent(main.db, names).filter((a) => about.includes(a.who) || comesUp(about, a)).slice(0, 3).map((a) => ({ who: a.who, name: a.name }));
 }
 /** Before a draft: looks at the calendars of those who are asked about, so that hereNow knows. */
@@ -254,7 +315,7 @@ export interface Today { state: State["is"]; line: string; slots: { from: string
 export async function today(main: Desk, who: string, name: string, l: Locale, now = Date.now()): Promise<Today> {
   const { key, seen, state } = await best(main, who, name, now, now), from = atClock(dayKey(now)), to = atClock(plus(dayKey(now), 1)), day = seen.blocks.filter((b) => b.end > from && b.at < to);
   for (const [k, x] of titled) if (now - x.read >= KEEP) titled.delete(k);
-  if (day.length > 0 && appOf(key) === "lark" && !titled.has(key)) {
+  if (day.length > 0 && !key.startsWith(MAC) && appOf(key) === "lark" && !titled.has(key)) {
     const time = (t: Row | undefined) => (t?.date ? midnight(t.date) : Number(t?.timestamp) * 1000);
     titled.set(key, { read: now, items: (await larkShared(main, key, from, to)).flatMap((x) => (x.summary ? [{ at: time(x.start_time), end: time(x.end_time), title: String(x.summary).slice(0, 80) }] : [])) });
   }

@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>把消息里约好的事写进「式神」日历，只改自己写的那些。 Shikigami adds the meetings it finds in your messages to a calendar of its own, and changes or removes only those.</string>
+	<string>把消息里约好的事写进「式神」日历，只改自己写的那些。你指定了谁的共享日历，也会看对方有没有空。 Shikigami adds the meetings it finds in your messages to a calendar of its own, and changes or removes only those. It also reads the shared calendars that you say are somebody's, to know when they are busy.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>把消息里约好的事写进「式神」日历，只改自己写的那些。 Shikigami adds the meetings it finds in your messages to a calendar of its own, and changes or removes only those.</string>
+	<string>把消息里约好的事写进「式神」日历，只改自己写的那些。你指定了谁的共享日历，也会看对方有没有空。 Shikigami adds the meetings it finds in your messages to a calendar of its own, and changes or removes only those. It also reads the shared calendars that you say are somebody's, to know when they are busy.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>把消息里要交的东西写进「式神」列表，只改自己写的那些。 Shikigami adds the deadlines it finds in your messages to a list of its own, and changes or removes only those.</string>
 	<key>NSRemindersUsageDescription</key>

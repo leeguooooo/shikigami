@@ -79,6 +79,32 @@ actor Store {
         try delete(item)
     }
 
+    /// Not those only this Mac has, birthdays, our own, or where the user's own entries go.
+    func shelves() throws -> [Shelf] {
+        guard Store.access(.event) == .granted else { throw PlannerError.denied }
+        store.refreshSourcesIfNecessary()
+        let usual = store.defaultCalendarForNewEvents?.calendarIdentifier
+        return store.calendars(for: .event).filter {
+            [.calDAV, .exchange, .subscription].contains($0.type) && $0.calendarIdentifier != usual && !["式神", "Shikigami"].contains($0.title)
+        }.map { Shelf(id: $0.calendarIdentifier, title: $0.title, from: $0.source?.title ?? "") }
+    }
+
+    func items(_ shelf: String, _ from: Date, _ to: Date) throws -> [Item] {
+        guard Store.access(.event) == .granted else { throw PlannerError.denied }
+        guard let calendar = store.calendar(withIdentifier: shelf) else { return [] }
+        let days = Calendar.current
+        return store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: [calendar])).filter { $0.status != .canceled }.compactMap { e in
+            guard var start = e.startDate, var end = e.endDate else { return nil }
+            if e.isAllDay {
+                // It ends at the last second of a day, or at the midnight after.
+                start = days.startOfDay(for: start)
+                let last = days.startOfDay(for: max(start, end.addingTimeInterval(-1)))
+                end = days.date(byAdding: .day, value: 1, to: last) ?? end
+            }
+            return Item(from: start, to: end, whole: e.isAllDay, free: e.availability == .free, title: e.title ?? "")
+        }
+    }
+
     /// As fill made it, and nothing added.
     private func exact(_ item: EKCalendarItem, _ w: Written, _ e: Entry) -> Bool {
         guard let event = item as? EKEvent, w.day.isEmpty, !event.isAllDay, event.title == w.title, Store.same(event.startDate, w.start) else { return false }
@@ -200,4 +226,6 @@ final class Books: Planner {
     func remove(e: Entry) async throws { try await store.remove(e) }
     func still(e: Entry) async throws { try await store.still(e) }
     func take(e: Entry) async throws { try await store.take(e) }
+    func shelves() async throws -> [Shelf] { try await store.shelves() }
+    func items(shelf: String, from: Date, to: Date) async throws -> [Item] { try await store.items(shelf, from, to) }
 }

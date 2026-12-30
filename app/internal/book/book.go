@@ -19,7 +19,13 @@ import (
 type Service interface {
 	Load(context.Context) (desk.Snapshot, error)
 	Do(context.Context, desk.Action) (*desk.Question, error)
+	Shelves(context.Context, []desk.Shelf) (desk.Wanted, error)
+	Shelved(ctx context.Context, id string, items []desk.ShelfItem) error
 }
+
+// Every so often what others share is read again. The service keeps it for ten
+// minutes.
+const readEvery = 4 * time.Minute
 
 // Book writes one plan after the other.
 type Book struct {
@@ -33,6 +39,9 @@ type Book struct {
 
 	mu     sync.Mutex
 	access planner.Access
+
+	reading sync.Mutex
+	read    time.Time
 }
 
 // Run follows until ctx ends: at every word on news, and once a minute, as the
@@ -43,6 +52,7 @@ func (b *Book) Run(ctx context.Context, news <-chan struct{}) {
 	for {
 		b.look()
 		b.write(ctx)
+		b.Share(ctx, false)
 		select {
 		case <-ctx.Done():
 			return
@@ -70,6 +80,49 @@ func (b *Book) set(a planner.Access) {
 	if !same && b.Changed != nil {
 		b.Changed(a)
 	}
+}
+
+// Share tells the service when those are busy who share a calendar with the user
+// on this Mac. Unless it is now, not more often than needed.
+func (b *Book) Share(ctx context.Context, now bool) {
+	b.reading.Lock()
+	defer b.reading.Unlock()
+	if !now && time.Since(b.read) < readEvery {
+		return
+	}
+	b.read = time.Now()
+	if err := b.share(ctx); err != nil && !errors.Is(err, planner.ErrDenied) && ctx.Err() == nil {
+		log.Println("calendar: shared:", err)
+	}
+}
+
+func (b *Book) share(ctx context.Context) error {
+	all, err := b.Planner.Shelves(ctx)
+	if err != nil {
+		return err
+	}
+	list := make([]desk.Shelf, len(all))
+	for i, x := range all {
+		list[i] = desk.Shelf(x)
+	}
+	want, err := b.Service.Shelves(ctx, list)
+	if err != nil {
+		return err
+	}
+	for _, id := range want.Ask {
+		got, err := b.Planner.Items(ctx, id, want.From, want.To)
+		if err != nil {
+			return err
+		}
+		items := make([]desk.ShelfItem, len(got))
+		for i, x := range got {
+			items[i] = desk.ShelfItem(x)
+		}
+		if err := b.Service.Shelved(ctx, id, items); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Ask has macOS ask the user. It returns once they answered.

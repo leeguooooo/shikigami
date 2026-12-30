@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/native"
 )
 
-// Planner is Calendar and Reminders on this Mac. It touches nothing but what
+// Planner is Calendar and Reminders on this Mac. It changes nothing but what
 // it wrote itself.
 //
 //mygo:native
@@ -31,6 +31,22 @@ type Planner interface {
 	// Take takes it out once it has moved, if it is still so. One that is gone
 	// is no error: an earlier Take was cut off before it could say so.
 	Take(ctx context.Context, e Entry) error
+	// Shelves are the calendars that may be somebody else's. macOS does not say
+	// whose they are. Like Items it changes nothing.
+	Shelves(ctx context.Context) ([]Shelf, error)
+	// Items is what stands in one of them.
+	Items(ctx context.Context, shelf string, from, to time.Time) ([]Item, error)
+}
+
+// Shelf is a calendar. From is the account it is in.
+type Shelf struct{ ID, Title, From string }
+
+// Item is an entry of a calendar. Free: it takes no time. A whole one ends at
+// the midnight after its last day.
+type Item struct {
+	From, To    time.Time
+	Whole, Free bool
+	Title       string
 }
 
 type Access string

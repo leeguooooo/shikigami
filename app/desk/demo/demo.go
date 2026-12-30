@@ -48,7 +48,8 @@ type Service struct {
 	lang      string
 	s         desk.Snapshot
 	past      []desk.Thread
-	beside    []string // whose calendars the user chose
+	beside    []string          // whose calendars the user chose
+	shelves   map[string]string // the calendar on this Mac of somebody
 	putAway   bool
 	watchers  map[int]func()
 	questions map[string]asked

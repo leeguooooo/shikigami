@@ -676,6 +676,32 @@ func (c *Client) Calendars(ctx context.Context, ids []string, keep bool) (x desk
 	return x, err
 }
 
+func (c *Client) Shelve(ctx context.Context, who, shelf string) error {
+	_, err := c.call(ctx, map[string]any{"do": "shelf", "who": who, "shelf": shelf})
+	return err
+}
+
+// Shelves says which calendars this Mac has, and returns which to read.
+func (c *Client) Shelves(ctx context.Context, list []desk.Shelf) (w desk.Wanted, err error) {
+	if list == nil {
+		list = []desk.Shelf{}
+	}
+	got, err := c.call(ctx, map[string]any{"do": "shelves", "list": list})
+	if err == nil {
+		err = json.Unmarshal(got.OK, &w)
+	}
+	return w, err
+}
+
+// Shelved says what stands in one of them.
+func (c *Client) Shelved(ctx context.Context, id string, items []desk.ShelfItem) error {
+	if items == nil {
+		items = []desk.ShelfItem{}
+	}
+	_, err := c.call(ctx, map[string]any{"do": "shelves", "taken": []any{map[string]any{"id": id, "items": items}}})
+	return err
+}
+
 func (c *Client) Note(ctx context.Context, a desk.Action) (n desk.Noted, err error) {
 	got, err := c.call(ctx, map[string]any{"do": "act", "act": a})
 	if err == nil {

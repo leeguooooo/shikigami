@@ -132,6 +132,11 @@ type Model struct {
 	chosen *ui.Signal[map[string]bool]
 	// AskCalendar has macOS ask the user, or shows where to change it.
 	AskCalendar func()
+	// ReadShared reads again what others share on this Mac, for a calendar that
+	// has just become somebody's.
+	ReadShared func(done func())
+	// linked are the accounts of those whose calendar is on this Mac.
+	linked []string
 	// AllowNotices shows where the user lets the app show notifications.
 	AllowNotices func()
 	// NoIsland: this system has no island at the top of the screen, and shows a
@@ -182,7 +187,7 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 		beside: ui.NewSignalFunc([]desk.Calendar(nil), nil),
 		day:    ui.NewSignalFunc(dayView{}, sameDay), dayOpen: ui.NewSignalFunc(map[string]bool{}, nil), yearOn: ui.NewSignal(0),
 		question: ui.NewSignal[*desk.Question](nil), wanting: ui.NewSignal[*desk.Action](nil), rexFor: ui.NewSignal[*desk.Action](nil), rexKnown: ui.NewSignal(false), steps: ui.NewSignal[*stepped](nil), sending: ui.NewSignal(false), starting: ui.NewSignal(starting{}), finding: command.NewState(),
-		chosen: ui.NewSignalFunc(map[string]bool{}, nil), Calendar: ui.NewSignal(""), AskCalendar: func() {}, AllowNotices: func() {},
+		chosen: ui.NewSignalFunc(map[string]bool{}, nil), Calendar: ui.NewSignal(""), AskCalendar: func() {}, ReadShared: func(done func()) { done() }, AllowNotices: func() {},
 		Appearance: ui.NewSignal(0), say: func(ui.Toast) {},
 		phones: ui.NewSignalFunc(pair.Status{}, nil), linking: ui.NewSignal(false), opening: ui.NewSignal(false), invited: ui.NewSignal(""),
 		Updates: ui.NewSignal(Updates{}), whatsNew: ui.NewSignal(false), leaving: ui.NewSignal[*planned](nil), memo: ui.NewSignalFunc(memoed{}, func(a, b memoed) bool { return reflect.DeepEqual(a, b) }), memoAsk: ui.NewSignal(""), absent: ui.NewSignal[*absent](nil), Stats: ui.NewSignal(desk.Stats{}), letter: ui.NewSignal(false),

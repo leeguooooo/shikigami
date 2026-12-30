@@ -5,7 +5,7 @@ import { LOCALES } from "../src/i18n.ts";
 import { SlackApi } from "../src/platforms/oncall-slack.ts";
 import { DingtalkApi } from "../src/platforms/oncall-dingtalk.ts";
 import { setLeave } from "../src/platforms/lark/away.ts";
-import { forget, free, hereNow, lookUp, saysLeave, sayState, stateOf, today, Unseen, type State } from "../src/platforms/lark/free.ts";
+import { forget, free, hereNow, lookUp, onShelf, saysLeave, shelve, wanted, sayState, stateOf, today, Unseen, type State } from "../src/platforms/lark/free.ts";
 import { setTrait } from "../src/platforms/lark/card.ts";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
@@ -191,4 +191,36 @@ test("a status in Slack counts while it lasts; without one nothing is known", as
   await expect(read()).rejects.toBeInstanceOf(Unseen);
   profile = { status_text: "On vacation", status_expiration: 0 };
   expect(await read()).toMatchObject([{ leave: true, whole: true }]);
+});
+
+test("a calendar shared on this Mac is somebody's by their mail address or by the user's word, and only those are read", async () => {
+  const iso = (n: number) => new Date(n).toISOString(), list = [{ id: "A", title: "Nora@example.com", from: "Google" }, { id: "B", title: "Home", from: "iCloud" }, { id: "C", title: "Holidays", from: "Google" }];
+  const nora = { name: "Nora", keys: ["wechat:nora", "mail:nora@example.com"] }, lin = { name: "Lin", keys: [LIN] }, all = [lin, nora];
+  link(desk, { app: "wechat", key: nora.keys[0]!, name: "Nora" }, { app: "mail", key: nora.keys[1]!, name: "Nora" }, "said");
+  expect(wanted(desk, list, all, NOON)).toEqual({ ask: ["A"], from: iso(t(30)), to: iso(t(61)) });
+  const state = (when = NOON, who = nora.keys[0]!) => stateOf(desk, who, "Nora", when, NOON);
+  expect(await state()).toEqual({ is: "unseen", why: "mac" }); // the app has not said yet
+  onShelf(desk, "A", [{ from: iso(t(30, 11)), to: iso(t(30, 13)), title: "Dentist" }, { from: iso(t(30, 13)), to: iso(t(30, 18)), title: "Maybe", free: true }, { from: iso(t(31)), to: iso(t(32)), whole: true, free: true, title: "Vacation" }, { from: "x", to: "y" }], all, NOON);
+  expect(await state()).toEqual({ is: "busy", from: t(30, 11), until: t(30, 13) });
+  expect(await state(t(31, 10))).toMatchObject({ is: "leave", by: "calendar", from: "2026-12-31" });
+  expect(await state(t(70))).toEqual({ is: "unseen", why: "mac" }); // further than it reads
+  expect((await today(desk, nora.keys[0]!, "Nora", "en", NOON)).slots).toEqual([{ from: iso(t(30, 11)), to: iso(t(30, 13)), title: "Dentist" }]);
+  expect(JSON.stringify(desk.db.query("select v from local").all())).not.toContain("Dentist");
+  // Nobody's is not kept, even when it is sent.
+  onShelf(desk, "B", [{ from: iso(NOON), to: iso(t(30, 13)) }], all, NOON);
+  expect(desk.get("free:mac:B")).toBeUndefined();
+  // The user's word comes first, also when it is that none is theirs.
+  expect(shelve(desk, nora.keys, "nowhere")).toBe(false);
+  expect([shelve(desk, nora.keys, ""), shelve(desk, lin.keys, "B")]).toEqual([true, true]);
+  expect(wanted(desk, list, all, NOON).ask).toEqual(["B"]);
+  expect(await state()).toEqual({ is: "unseen", why: "none" });
+  // Lark says nothing of Lin, the calendar on this Mac does.
+  onShelf(desk, "B", [{ from: iso(t(30, 11)), to: iso(t(30, 14)) }], all, NOON);
+  expect(await stateOf(desk, LIN, "Lin", NOON)).toEqual({ is: "busy", from: t(30, 11), until: t(30, 14) });
+  // It goes with the ten minutes, and with the calendar.
+  expect(await stateOf(desk, LIN, "Lin", NOON + 11 * 60_000)).toEqual({ is: "blank" });
+  wanted(desk, [], all, NOON);
+  expect(wanted(desk, [], all, NOON).ask).toEqual([]);
+  // The user's own never is somebody's.
+  expect(wanted(desk, list, [{ name: "Me", keys: [ME, "mail:nora@example.com"] }], NOON).ask).toEqual([]);
 });

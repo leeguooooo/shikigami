@@ -47,7 +47,7 @@ func TestCalendars(t *testing.T) {
 		t.Error("shown without anybody")
 	}
 	for _, lang := range words.Tags {
-		if x := words.For(lang).Calendars; x.Title == "" || x.Sub == "" || x.Add == "" || x.Drop == "" || x.Whole == "" || x.Nobody == "" || x.Taken == "" || x.Today == "" {
+		if x := words.For(lang).Calendars; x.Title == "" || x.Sub == "" || x.Add == "" || x.Drop == "" || x.Whole == "" || x.Nobody == "" || x.Taken == "" || x.Shelf == "" || x.NoShelf == "" || x.Today == "" {
 			t.Errorf("%s: %+v", lang, x)
 		}
 	}
@@ -63,6 +63,28 @@ func TestTheirDay(t *testing.T) {
 	b.has("11:00–12:00  新版首页评审", "16:30–18:00  "+b.m.T.Calendars.Taken)
 }
 
+// A calendar of this Mac becomes somebody's by choosing it on their card.
+func TestShelf(t *testing.T) {
+	b := open(t, demo.Normal, pageDates)
+	read := 0
+	b.m.ReadShared = func(done func()) { read++; done() }
+	b.m.openCard = "p3"
+	b.m.Go(pagePeople)
+	b.settle()
+	b.settle()
+	w := b.m.T.Calendars
+	b.has(w.Shelf, w.NoShelf, "说不准有没有空")
+	b.click(w.Shelf)
+	b.settle()
+	b.click("设计组")
+	b.settle()
+	b.settle()
+	b.has("设计组", "17:00–18:00  和诺拉通话")
+	if read != 1 {
+		t.Errorf("read %d times", read)
+	}
+}
+
 func TestCalendarsShots(t *testing.T) {
 	dir := os.Getenv("SHOTS")
 	if dir == "" {
@@ -71,7 +93,7 @@ func TestCalendarsShots(t *testing.T) {
 	for _, x := range []struct {
 		name, lang, page string
 		dark             bool
-	}{{"zh", "zh-Hans", pageDates, false}, {"en-dark", "en", pageDates, true}, {"es", "es", pageDates, false}, {"card-ja", "ja", pagePeople, false}, {"card-zh", "zh-Hans", pagePeople, false}} {
+	}{{"zh", "zh-Hans", pageDates, false}, {"en-dark", "en", pageDates, true}, {"es", "es", pageDates, false}, {"card-ja", "ja", pagePeople, false}, {"card-zh", "zh-Hans", pagePeople, false}, {"card-en", "en", pagePeople, true}, {"card-es", "es", pagePeople, false}} {
 		b := open(t, demo.Normal, pageHome)
 		b.d.Speak(x.lang)
 		b.m.Speak(words.For(x.lang))

@@ -505,7 +505,9 @@ Ask any session "is Karl free now?", "can I catch Tess at three?" or "when do we
 
 What was read stays on this Mac for 10 minutes, without titles. Nobody's calendar is changed and no invitation is sent.
 
-It works with Lark and DingTalk (DingTalk is a trial: not tried with a real account yet). Slack has no calendar, so there a status counts, such as "In a meeting" until three or "On vacation" (also a trial). WeChat, Telegram and WhatsApp cannot be asked, and calendars shared with you in macOS or Google are not read yet; if you linked somebody's accounts in People, their Lark calendar counts there too. The command for sessions is `shikigami oncall free`.
+It works with Lark and DingTalk (DingTalk is a trial: not tried with a real account yet). Slack has no calendar, so there a status counts, such as "In a meeting" until three or "On vacation" (also a trial). WeChat, Telegram and WhatsApp cannot be asked; if you linked somebody's accounts in People, their Lark calendar counts there too. The command for sessions is `shikigami oncall free`.
+
+**Calendars that others share with you in the calendar app of your Mac**, from Google, iCloud or Exchange, count too. macOS does not say whose a calendar is. One that is called by somebody's mail address is taken as theirs when that address is linked to them under People. For all others, choose it on their card. Only the calendars of somebody are read, every few minutes while the app is open and may use Calendar, and one month ahead. Nothing in them is changed. This has not been tried with a real shared calendar yet.
 
 ## When you are on leave yourself
 

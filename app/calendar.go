@@ -49,6 +49,12 @@ func (a *app) calendar() (stop func()) {
 			tell()
 		}()
 	}
+	a.m.ReadShared = func(done func()) {
+		go func() {
+			b.Share(ctx, true)
+			mygo.RunOnMain(done)
+		}()
+	}
 	unwatch := a.link.Watch(tell)
 	go b.Run(ctx, news)
 	return func() { unwatch(); cancel() }

@@ -13,8 +13,11 @@ import (
 )
 
 type service struct {
-	s    desk.Snapshot
-	said []map[string]any
+	want  []string
+	kept  map[string][]desk.ShelfItem
+	heard []desk.Shelf
+	s     desk.Snapshot
+	said  []map[string]any
 }
 
 func (x *service) Load(context.Context) (desk.Snapshot, error) { return x.s, nil }
@@ -29,6 +32,9 @@ func (x *service) Do(_ context.Context, a desk.Action) (*desk.Question, error) {
 }
 
 type fake struct {
+	shelves       []planner.Shelf
+	items         []planner.Item
+	asked         []string
 	access        planner.Access
 	put, removed  []planner.Entry
 	looked, taken []planner.Entry
@@ -154,5 +160,45 @@ func TestHandsAndTrouble(t *testing.T) {
 	b.write(t.Context())
 	if len(x.said) != 0 {
 		t.Fatalf("a failure is not said to be written: %+v", x.said)
+	}
+}
+
+func (x *service) Shelves(_ context.Context, list []desk.Shelf) (desk.Wanted, error) {
+	x.heard = list
+	return desk.Wanted{Ask: x.want, From: at, To: at.AddDate(0, 0, 31)}, nil
+}
+func (x *service) Shelved(_ context.Context, id string, items []desk.ShelfItem) error {
+	if x.kept == nil {
+		x.kept = map[string][]desk.ShelfItem{}
+	}
+	x.kept[id] = items
+	return nil
+}
+func (f *fake) Shelves(context.Context) ([]planner.Shelf, error) { return f.shelves, f.err }
+func (f *fake) Items(_ context.Context, id string, _, _ time.Time) ([]planner.Item, error) {
+	f.asked = append(f.asked, id)
+	return f.items, f.err
+}
+
+// Only the calendars that are somebody's are read, and not at every word.
+func TestShare(t *testing.T) {
+	b, x, f := book("[]")
+	f.shelves = []planner.Shelf{{ID: "a", Title: "nora@example.com", From: "Google"}, {ID: "b", Title: "Home", From: "iCloud"}}
+	f.items = []planner.Item{{From: at, To: at.Add(time.Hour), Title: "Review"}}
+	x.want = []string{"a"}
+	b.Share(t.Context(), false)
+	b.Share(t.Context(), false)
+	if len(x.heard) != 2 || x.heard[0].Title != "nora@example.com" || len(f.asked) != 1 || len(x.kept) != 1 || !x.kept["a"][0].To.Equal(at.Add(time.Hour)) {
+		t.Fatalf("%+v %+v", x, f)
+	}
+	b.Share(t.Context(), true)
+	if len(f.asked) != 2 {
+		t.Error("not read again for a new one")
+	}
+	// Without a yes nothing is told.
+	f.err, x.heard = planner.ErrDenied, nil
+	b.Share(t.Context(), true)
+	if x.heard != nil || len(f.asked) != 2 {
+		t.Error("told without a yes")
 	}
 }

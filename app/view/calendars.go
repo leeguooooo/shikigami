@@ -24,6 +24,7 @@ func (m *Model) readBeside(ids []string, keep bool) {
 		m.post(func() {
 			switch {
 			case err == nil:
+				m.linked = got.Linked
 				m.beside.Set(got.People)
 			case keep: // an older service does not know it, and then nothing is offered
 				m.fail(err)
@@ -70,7 +71,9 @@ func (m *Model) besides() {
 				line()
 				ui.Row().Style(row).Children(func() {
 					who := ui.NewSignal("")
-					all := m.folk(func(c desk.Contact) bool { return c.App == desk.Lark || c.App == desk.DingTalk })
+					all := m.folk(func(c desk.Contact) bool {
+						return c.App == desk.Lark || c.App == desk.DingTalk || slices.Contains(m.linked, keyOf(c))
+					})
 					ui.Combobox(who, all.names).Placeholder(t.Add).Label(t.Add).Style(s.Width(240)).Disabled(m.locked)
 					ui.Watch(who.Get, func(name, _ string) {
 						if key := all.keys[name]; key != "" {
@@ -162,31 +165,38 @@ func hours() {
 	})
 }
 
-// theirDay is today on the card of somebody.
+// theirDay is today on the card of somebody, and which calendar of this Mac is
+// theirs.
 func (w *webbing) theirDay(id string) {
 	k := ui.Untrack(func() desk.Known { return w.person(id) })
-	if k.Left != "" || !slices.ContainsFunc(k.Accounts, func(h desk.Handle) bool {
-		return h.App == string(desk.Lark) || h.App == string(desk.DingTalk) || h.App == string(desk.Slack)
-	}) {
+	if k.Left != "" {
 		return
 	}
-	day := ui.NewSignalFunc(desk.Calendar{}, nil)
+	works := slices.ContainsFunc(k.Accounts, func(h desk.Handle) bool {
+		return h.App == string(desk.Lark) || h.App == string(desk.DingTalk) || h.App == string(desk.Slack)
+	})
+	day, all := ui.NewSignalFunc(desk.Calendar{}, nil), ui.NewSignalFunc([]desk.Shelf(nil), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	go func() {
-		got, err := w.svc.Calendars(ctx, []string{id}, false)
-		w.post(func() {
-			if ctx.Err() == nil && err == nil && len(got.People) == 1 {
-				day.Set(got.People[0])
-			}
-		})
-	}()
-	ui.DynamicOn(func() string { return fmt.Sprint(day.Get()) }, func(string) {
-		x := ui.Untrack(day.Get)
-		if x.Line == "" {
+	read := func() {
+		go func() {
+			got, err := w.svc.Calendars(ctx, []string{id}, false)
+			w.post(func() {
+				if ctx.Err() == nil && err == nil && len(got.People) == 1 {
+					all.Set(got.Shelves)
+					day.Set(got.People[0])
+				}
+			})
+		}()
+	}
+	read()
+	shows := func() bool { x := day.Get(); return x.Line != "" && (works || x.Shelf != "") }
+	ui.Show(func() bool { return shows() || len(all.Get()) > 0 }, func() { head(w.T.Calendars.Today) })
+	ui.DynamicOn(func() string { return fmt.Sprint(shows(), day.Get()) }, func(string) {
+		if !ui.Untrack(shows) {
 			return
 		}
-		head(w.T.Calendars.Today)
+		x := ui.Untrack(day.Get)
 		ui.Text(x.Line).Style(normal)
 		if len(x.Slots) > 0 {
 			ui.Column().Style(s.Margin(8, 0, 0, 0), s.Gap(4)).Children(func() {
@@ -197,5 +207,52 @@ func (w *webbing) theirDay(id string) {
 				}
 			})
 		}
+	})
+	ui.DynamicOn(func() string { return fmt.Sprint(day.Get().Shelf, all.Get()) }, func(string) {
+		if of := ui.Untrack(all.Get); len(of) > 0 {
+			w.shelfOf(id, ui.Untrack(day.Get).Shelf, of, func() {
+				w.ReadShared(func() {
+					if ctx.Err() == nil {
+						read()
+					}
+				})
+			})
+		}
+	})
+}
+
+// shelfOf chooses which calendar of this Mac is somebody's.
+func (w *webbing) shelfOf(id, now string, all []desk.Shelf, done func()) {
+	t, ids := w.T.Calendars, []string{""}
+	names, times := map[string]string{"": t.NoShelf}, map[string]int{}
+	for _, x := range all {
+		times[x.Title]++
+	}
+	for _, x := range all {
+		ids, names[x.ID] = append(ids, x.ID), x.Title
+		if times[x.Title] > 1 {
+			names[x.ID] = dotted(x.Title, x.From)
+		}
+	}
+	if names[now] == "" { // it is gone from this Mac
+		now = ""
+	}
+	v := ui.NewSignal(now)
+	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Margin(8, 0, 0, 0)).Children(func() {
+		ui.Text(t.Shelf).Style(small, s.Grow(1), s.MinWidth(0))
+		ui.SelectNamed(v, ids, func(x string) string { return names[x] }).Label(t.Shelf).Disabled(w.locked).Style(s.Width(200), s.NoShrink(true)).OnChange(func() {
+			to := v.Peek()
+			go func() {
+				err := w.svc.Shelve(context.Background(), id, to)
+				w.post(func() {
+					if err != nil {
+						v.Set(now)
+						w.fail(err)
+						return
+					}
+					done()
+				})
+			}()
+		})
 	})
 }
