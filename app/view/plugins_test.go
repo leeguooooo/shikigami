@@ -1,6 +1,8 @@
 package view
 
 import (
+	"context"
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -34,6 +36,49 @@ func TestPluginsAreShownWithTheirRuns(t *testing.T) {
 	b.click(w.Hide + " " + x.Runs[1].Title)
 	if b.tt.HasText(w.Theirs) {
 		t.Error("still unfolded")
+	}
+}
+
+// slowReader answers each question when the test says so.
+type slowReader struct{ asked chan chan error }
+
+func (r slowReader) PluginResult(context.Context, string) (desk.PluginResult, error) {
+	answer := make(chan error)
+	r.asked <- answer
+	err := <-answer
+	return desk.PluginResult{Text: "it is done"}, err
+}
+
+func TestPluginResultOfTheLastPress(t *testing.T) {
+	b := open(t, demo.Normal, pageTools)
+	r, at := slowReader{make(chan chan error)}, ui.NewSignal(brought{})
+	b.m.readResult(r, "a", at)
+	first := <-r.asked
+	at.Set(brought{})
+	b.m.readResult(r, "a", at)
+	last := <-r.asked
+	first <- errors.New("gone")
+	b.settle()
+	if x := at.Peek(); x.run != "a" || x.read {
+		t.Fatalf("the answer to an earlier press counted: %+v", x)
+	}
+	last <- nil
+	b.settle()
+	if x := at.Peek(); !x.read || x.Text != "it is done" {
+		t.Fatalf("%+v", x)
+	}
+}
+
+func TestPluginResultThatIsGoneFolds(t *testing.T) {
+	b := open(t, demo.Normal, pageTools)
+	w, x := b.m.T.Plugins, b.m.snap.Peek().Plugins
+	b.click(w.See + " " + x.Runs[1].Title)
+	b.has(w.Theirs)
+	b.alter(func(s *desk.Snapshot) {
+		s.Plugins = &desk.Plugins{Items: x.Items, Runs: []desk.PluginRun{{ID: x.Runs[1].ID, State: "damaged"}}}
+	})
+	if b.tt.HasText(w.Theirs) {
+		t.Error("still unfolded, with nothing to fold it")
 	}
 }
 

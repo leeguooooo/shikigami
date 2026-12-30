@@ -676,8 +676,10 @@ test("the app shows a lost start, a damaged record and a broken list for what th
   put(id, JSON.stringify({ ...kept, state: "starting", created: 1 }));
   expect(shelf.view()!.runs.map((r) => r.state)).toEqual(["unknown"]);
   expect(s.runs()[0]!.state).toBe("starting");
-  put(id, JSON.stringify({ ...kept, created: 1e300 }));
-  expect(shelf.view()!.runs).toMatchObject([{ id, at: "1970-01-01T00:00:00.000Z" }]);
+  for (const created of [1e300, 1e15, -1e15]) {
+    put(id, JSON.stringify({ ...kept, created }));
+    expect(shelf.view()!.runs).toMatchObject([{ id, at: "1970-01-01T00:00:00.000Z" }]);
+  }
   put(id, JSON.stringify(kept));
   put("0a0b0c0d", "{");
   expect(shelf.view()!.runs[0]).toMatchObject({ id: "0a0b0c0d", state: "damaged" });

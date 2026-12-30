@@ -21,6 +21,8 @@ func (m *Model) added() desk.Plugins {
 type brought struct {
 	run  string
 	read bool
+	// ask is the press that it answers.
+	ask *int
 	desk.PluginResult
 }
 
@@ -88,7 +90,7 @@ func (m *Model) pluginRun(x desk.PluginRun, open *ui.Signal[brought]) {
 	if about == "" {
 		about = x.ID
 	}
-	shown := func() bool { return open.Get().run == x.ID }
+	shown := func() bool { return x.Result && open.Get().run == x.ID }
 	ui.Row().Style(row, s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(title).Style(strong, oneLine)
@@ -126,11 +128,12 @@ func (m *Model) pluginRun(x desk.PluginRun, open *ui.Signal[brought]) {
 // readResult unfolds what a run brought back. A later press counts, whichever
 // answer comes first.
 func (m *Model) readResult(r desk.PluginReader, id string, open *ui.Signal[brought]) {
-	open.Set(brought{run: id})
+	ask := new(int)
+	open.Set(brought{run: id, ask: ask})
 	go func() {
 		got, err := r.PluginResult(context.Background(), id)
 		m.post(func() {
-			if now := open.Peek(); now.run != id || now.read {
+			if open.Peek().ask != ask {
 				return
 			}
 			if err != nil {
@@ -138,7 +141,7 @@ func (m *Model) readResult(r desk.PluginReader, id string, open *ui.Signal[broug
 				m.fail(err)
 				return
 			}
-			open.Set(brought{run: id, read: true, PluginResult: got})
+			open.Set(brought{run: id, read: true, ask: ask, PluginResult: got})
 		})
 	}()
 }

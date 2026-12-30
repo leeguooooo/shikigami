@@ -495,8 +495,8 @@ export interface PluginsView {
 const SHOWN_RUNS = 5;
 /** Changes with what a path leads to, "" where there is nothing. */
 const mark = (path: string) => { try { const f = statSync(path); return [f.ino, f.size, f.mtimeMs, f.ctimeMs].join(" "); } catch { return ""; } };
-/** A record may hold any number, and one that is no date must not keep the app from everything else. */
-const stamp = (ms: number) => new Date(Math.abs(ms) <= 8.64e15 ? ms : 0).toISOString();
+/** A record may hold any number. The app throws away all it is told with a time past the year 9999, so that is none. */
+const stamp = (ms: number) => new Date(ms >= 0 && ms < Date.UTC(10_000, 0) ? ms : 0).toISOString();
 const leads = (path: string) => { try { return realpathSync(path); } catch { return ""; } };
 
 /** The plugins as the app shows them. It only reads: no state is settled, no session is told, and nothing is started.
