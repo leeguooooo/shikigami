@@ -4,6 +4,7 @@
 
 /** The English heading of a section, and what stands above its Chinese, Japanese, Spanish or Korean text. */
 export const TITLES: Record<string, Partial<Record<string, string>>> = {
+  "How much goes out in a WeChat group": { zh: "微信群每小时发几条，你来定", ja: "WeChat グループで送る件数", es: "Cuánto sale en un grupo de WeChat", ko: "WeChat 그룹에 보내는 메시지 수" },
   "To-dos from your mail": { zh: "邮件变待办", ja: "メールからやることへ", es: "Pendientes desde el correo", ko: "메일에서 할 일로" },
   "A front desk for your group (beta)": { zh: "群前台（试用）", ja: "グループの受付（ベータ）", es: "Una recepción para tu grupo (beta)", ko: "그룹 안내 데스크 (시험판)" },
   "Fewer questions for you": { zh: "少来问你", ja: "あなたへの質問を減らす", es: "Menos preguntas para ti", ko: "나에게 덜 묻기" },
@@ -22,6 +23,9 @@ export const TITLES: Record<string, Partial<Record<string, string>>> = {
 
 /** By section: joined to the text of docs/releases as if it stood there. */
 export const SECTIONS: Record<string, Partial<Record<string, string>>> = {
+  "How much goes out in a WeChat group": {
+    ko: "WeChat 그룹에서 당번이 한 시간에 보낼 수 있는 메시지 수를 직접 정할 수 있습니다. 내 터미널에서 `shikigami wechat oncall limit <그룹 ID> 20`을 실행하세요. 1부터 60까지 가능하고, `default`는 10으로 되돌리며, 숫자 없이 실행하면 현재 설정을 보여 줍니다. 그룹마다 따로 정하며, 세션이나 그룹 사람들은 바꿀 수 없습니다. 보내지 못한 메시지는 더는 세지 않고, 한도에 이르면 언제부터 다시 보낼 수 있는지 알려 줍니다. 자동으로 많이 보낼수록 WeChat 계정의 위험이 커집니다. 실제 그룹에서 한도까지 보내 보지는 않았고, 앱에는 아직 이 설정이 없습니다(#445).",
+  },
   "To-dos from your mail": {
     ko: "새 To-dos 페이지에 메일에서 내가 해야 할 일이 모입니다. 켜기 전에는 동작하지 않습니다. 30분마다 최근 일주일의 새 메일을 보고 답장이나 처리가 필요한 것을 하루 최대 10건까지 적어 둡니다. 단체 메일과 이미 답한 메일은 빼고, 답장하면 그것만 기다리던 항목은 완료됩니다. 연락한 적 없는 사람이 돈, 클릭, 정보를 요구하면 주의 표시와 함께 목록에만 보여 주며 링크는 누를 수 없습니다. Tools 페이지에서 [reminders-use](https://github.com/leeguooooo/reminders-use)를 설치하면 Apple 미리 알림의 전용 목록에도 들어가고, iCloud를 쓰면 휴대폰에서 완료해도 반영됩니다. 제목과 보낸 사람은 이 컴퓨터에만 저장되고, 메일을 읽는 AI는 도구를 쓸 수 없습니다. mail-use가 필요합니다. 실제 메일함에서 매일 쓰는 것과 iCloud 동기화 속도는 아직 시험하지 못했습니다.",
   },

@@ -4,6 +4,12 @@
 import type { Locale } from "./i18n.ts";
 
 export const news: Record<string, Record<Locale, string>> = {
+  "0.85.2": {
+    en: "WeChat groups: shikigami wechat oncall limit <group> shows how many messages may go out an hour. Only the user can change it, in their own terminal",
+    zh: "微信群每小时能发几条，用 shikigami wechat oncall limit <群> 看。只有用户能改，要在自己的终端里",
+    ja: "WeChat グループで 1 時間に送れる件数は shikigami wechat oncall limit <グループ> で確認。変更できるのはユーザーだけで、自分のターミナルで行います",
+    es: "Grupos de WeChat: shikigami wechat oncall limit <grupo> dice cuántos mensajes pueden salir por hora. Solo el usuario lo cambia, en su propia terminal",
+  },
   "0.85.1": {
     en: "Problems with shikigami, also those you got round: shikigami report '…'. oncall ask needs --checked and --advise; decide yourself what can be taken back",
     zh: "式神出错、要绕路，都用 shikigami report '…' 记一下。oncall ask 要写 --checked（查过哪里）和 --advise（建议）；能撤回的自己定，做完告诉用户",
