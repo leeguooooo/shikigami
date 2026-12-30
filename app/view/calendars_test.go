@@ -93,7 +93,7 @@ func TestCalendarsShots(t *testing.T) {
 	for _, x := range []struct {
 		name, lang, page string
 		dark             bool
-	}{{"zh", "zh-Hans", pageDates, false}, {"en-dark", "en", pageDates, true}, {"es", "es", pageDates, false}, {"card-ja", "ja", pagePeople, false}, {"card-zh", "zh-Hans", pagePeople, false}, {"card-en", "en", pagePeople, true}, {"card-es", "es", pagePeople, false}} {
+	}{{"zh", "zh-Hans", pageDates, false}, {"en-dark", "en", pageDates, true}, {"es", "es", pageDates, false}, {"card-ja", "ja", pagePeople, false}, {"card-zh", "zh-Hans", pagePeople, false}} {
 		b := open(t, demo.Normal, pageHome)
 		b.d.Speak(x.lang)
 		b.m.Speak(words.For(x.lang))

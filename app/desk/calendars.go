@@ -48,10 +48,8 @@ type Slot struct {
 // Calendars are days beside each other.
 type Calendars struct {
 	People []Calendar
-	// Shelves are there to choose from. Linked are the accounts of those who
-	// have one.
+	// Shelves are there to choose from.
 	Shelves []Shelf
-	Linked  []string
 }
 
 // MostCalendars is how many colleagues can be beside each other.

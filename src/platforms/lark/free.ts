@@ -273,9 +273,7 @@ const keeps = (desk: Desk): Desk | undefined => (desk.app === "lark" ? desk : (d
 function comeUp(main: Desk, desk: Desk, t: Chat, about: string, writers: ReadonlySet<string>): { who: string; name: string }[] {
   if (!WONDERS.test(about)) return [];
   const circle = desk.app === "lark" ? "work" : circleOf(main, keyOf(desk.app, t.peer ?? t.chat)), me = main.plan()?.owner, here = new Set([...writers].map((w) => keyOf(desk.app, w)));
-  const all = persons(main.db), shared = Object.keys(chosen(main)).length > 0 || shelves(main).length > 0;
-  const tells = (k: string) => ["lark", "dingtalk", "slack"].includes(appOf(k)) || (shared && shelfOf(main, [k, ...(personOf(all, k)?.accounts ?? []).map((a) => a.key)]) !== undefined);
-  const names = new Map([...facts(main), ...traitsIn(main.db)].filter((x) => x.who !== ME && x.who !== me && !here.has(x.who) && circleOf(main, x.who) === circle && tells(x.who)).map((x) => [x.who, { name: x.name, at: 0 }]));
+  const names = new Map([...facts(main), ...traitsIn(main.db)].filter((x) => x.who !== ME && x.who !== me && !here.has(x.who) && ["lark", "dingtalk", "slack"].includes(appOf(x.who)) && circleOf(main, x.who) === circle).map((x) => [x.who, { name: x.name, at: 0 }]));
   return absent(main.db, names).filter((a) => about.includes(a.who) || comesUp(about, a)).slice(0, 3).map((a) => ({ who: a.who, name: a.name }));
 }
 /** Before a draft: looks at the calendars of those who are asked about, so that hereNow knows. */

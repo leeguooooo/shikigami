@@ -829,7 +829,7 @@ export class AppSession {
     const people = await Promise.all([...(beside && me ? [{ id: "me", name: "", key: me }] : []), ...list.map((p) => ({ id: p.id, name: p.name, key: (p.accounts.find((a) => calendar(a.key)) ?? p.accounts[0]!).key }))]
       .map(async ({ key, ...p }) => ({ ...p, ...(shelf.get(p.id) ? { shelf: shelf.get(p.id) } : {}), ...(await today(this.desk, key, p.name, l, now)) })));
     // Many keep no calendar. Nobody asked for those, so they take no place.
-    return { people: chosen ? people : people.filter((p) => p.id === "me" || (p.state !== "blank" && p.state !== "unseen")).slice(0, BESIDE + 1), shelves: mac.list, linked: all.flatMap((p) => (shelf.get(p.id) ? p.keys : [])) };
+    return { people: chosen ? people : people.filter((p) => p.id === "me" || (p.state !== "blank" && p.state !== "unseen")).slice(0, BESIDE + 1), shelves: mac.list };
   }
   private async allowed(): Promise<void> { if (!(await this.deps.mayAct())) throw new Refused("readonly"); }
 

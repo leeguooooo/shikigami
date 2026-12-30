@@ -24,7 +24,6 @@ func (m *Model) readBeside(ids []string, keep bool) {
 		m.post(func() {
 			switch {
 			case err == nil:
-				m.linked = got.Linked
 				m.beside.Set(got.People)
 			case keep: // an older service does not know it, and then nothing is offered
 				m.fail(err)
@@ -72,7 +71,7 @@ func (m *Model) besides() {
 				ui.Row().Style(row).Children(func() {
 					who := ui.NewSignal("")
 					all := m.folk(func(c desk.Contact) bool {
-						return c.App == desk.Lark || c.App == desk.DingTalk || slices.Contains(m.linked, keyOf(c))
+						return c.App == desk.Lark || c.App == desk.DingTalk
 					})
 					ui.Combobox(who, all.names).Placeholder(t.Add).Label(t.Add).Style(s.Width(240)).Disabled(m.locked)
 					ui.Watch(who.Get, func(name, _ string) {

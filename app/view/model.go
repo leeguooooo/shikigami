@@ -135,8 +135,6 @@ type Model struct {
 	// ReadShared reads again what others share on this Mac, for a calendar that
 	// has just become somebody's.
 	ReadShared func(done func())
-	// linked are the accounts of those whose calendar is on this Mac.
-	linked []string
 	// AllowNotices shows where the user lets the app show notifications.
 	AllowNotices func()
 	// NoIsland: this system has no island at the top of the screen, and shows a
