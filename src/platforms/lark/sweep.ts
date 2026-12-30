@@ -6,11 +6,11 @@ import { befriend, byRemark, friend, friends, mayAsk, typedBy } from "./friends.
 import { groupStudied, stopGroupStudy, studyGroup, studying } from "./group-study.ts";
 import { partners, type GroupReader } from "./groups.ts";
 import type { Desk } from "./oncall.ts";
+import { later } from "./oncall-api.ts";
 import { busy, forgetLines } from "./session-lines.ts";
 import { apart, keyOf, metBeside, metDirect, type Met } from "./people.ts";
 import { dayOf } from "./talk.ts";
 import { messageTime } from "../../wake.ts";
-import { later } from "../wechat/hold.ts";
 
 export interface Room { chat: string; name: string; group: boolean; /** When it was last used. */ at: number }
 const DAY = 86_400_000, BACK = 180 * DAY, AGAIN = 30 * DAY, TRIES = 3;

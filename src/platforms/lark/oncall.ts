@@ -38,7 +38,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Kept, NotSent, OncallApi, type DeskApi } from "./oncall-api.ts";
+import { Kept, NotSent, OncallApi, type DeskApi, later } from "./oncall-api.ts";
 import {
   draftState,
   follow,
@@ -100,7 +100,6 @@ import { canWait, deaf, handedTo, hangs, holder, updateState, readState, type Te
 import { larkTime, type LarkMessage } from "./chat.ts";
 import { People } from "./people-view.ts";
 import { selfNote } from "./self-note.ts";
-import { later } from "../wechat/hold.ts";
 import { readSent } from "./sent-log.ts";
 import { adopt, unnamed } from "./moved.ts";
 

@@ -28,6 +28,8 @@ export type DeskApi = Omit<OncallApi, "bin" | "run"> & {
   /** The last messages of a chat, read beside the answers. */ past?(chat: string, n: number): Promise<LarkMessage[]>;
   /** What was written in a direct chat, or in a group, since then. */ since?(chat: string, from: number, peer?: string): Promise<{ messages: LarkMessage[] }>; inGroup?(chat: string, from: number): Promise<LarkMessage[]> };
 
+/** The app could not tell what is there, which is not the chat's fault: it is read again, however often that was tried. */
+export const later = (e: unknown): boolean => (e as { later?: unknown } | null)?.later === true;
 /** The app refused the message before it went anywhere: trying again is safe. */
 export class NotSent extends Error {}
 /** Kept back on purpose, such as to spare the account: it is not tried again by itself, and the user is told. */

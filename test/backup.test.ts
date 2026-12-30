@@ -298,7 +298,7 @@ test("save and open on the command line", async () => {
 
 /** What stays as it is: what this computer is doing, looked up again when needed, or waits for an answer now. */
 const STAYS = new Set(`absent: absentAt again-tried alert: answer-count answer: answers-read: ask: asked-back: asks-me: at-door: board-over: board-used board: handover notice: notify-asks phone:want sending-group: sends: standing: talk: waits-looked waits-tried waits-wanted waits: wechat-news ask: asked-at asked-login asks backup-failed backup-last begun begun-trial block cancel: commandError deaf delegate-wish: digest-message digest-own digest-tried direct: dispatch drill error
-  faces failing first-use flying: followHalt followSeq free: freeWith fuse generation handed heartbeat inside: lastPoll lastSelf leave-back link-script link-secret looked mac menu mine: moved moved-lark name: notify-allowed notify-app notify-start open: opened ours
+  faces failing first-use flying: followHalt followSeq free: freeWith fuse generation handed heartbeat held inside: lastPoll lastSelf leave-back link-script link-secret looked mac menu mine: moved moved-lark name: notify-allowed notify-app notify-start open: opened ours
   own-at own-fails own-heard own-n own-notes: own-read own-tried pid poller-kick pool-tried prepared reads: rexFailed room: said: search seen: self sent session: shift- shut-known started stops-at stops-done stuck supervisor told: untried voice: went within:`.split(/\s+/));
 test("every name is known either to go back or to stay", () => {
   const src = join(import.meta.dir, "..", "src", "platforms"), found = new Set<string>();

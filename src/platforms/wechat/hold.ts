@@ -18,5 +18,3 @@ export function maintenance(now = Date.now(), home = process.env.HOME || homedir
 export const STALLED = /\bwechat_(?:ui_timeout|progress_unconfirmed)\b/;
 /** The second of them. A WeChat in which nobody writes looks the same. */
 export const UNCONFIRMED = /\bwechat_progress_unconfirmed\b/;
-/** Not the chat's fault: to be read again, however often it was tried. */
-export const later = (e: unknown): boolean => (e as { later?: unknown } | null)?.later === true;

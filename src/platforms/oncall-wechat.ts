@@ -14,7 +14,7 @@ import type { Word } from "../daily.ts";
 import { messageTime, readState } from "../wake.ts";
 import { ownTerminal } from "./lark/own-terminal.ts";
 import type { LarkMessage } from "./lark/chat.ts";
-import { NotSent, Several, type DeskApi } from "./lark/oncall-api.ts";
+import { later, NotSent, Several, type DeskApi } from "./lark/oncall-api.ts";
 import { intent, type Target } from "./lark/oncall-policy.ts";
 import { shutOf } from "./shut.ts";
 import { note, say, trial, trusted } from "./lark/oncall-session.ts";
@@ -39,7 +39,7 @@ import type { OwnChat } from "./own-chat.ts";
 import type { CliRun } from "./types.ts";
 import { sayTrouble, stopWaiting, withoutClosed } from "./side-faults.ts";
 import { ORIGINAL, accountWords, as, firstOf, joinChat, signedIn, splitChat, title, told, type Account, unclear, type Told } from "./wechat/accounts.ts";
-import { later, maintenance, STALLED, UNCONFIRMED } from "./wechat/hold.ts";
+import { maintenance, STALLED, UNCONFIRMED } from "./wechat/hold.ts";
 import { WECHAT_CHAT, WECHAT_CHAT_RE, WECHAT_SELF, accountsOf, isObject, json, toWechatMessage, wechatCliPath, wechatToMe } from "./wechat/chat.ts";
 
 /** Accounts that are not a person. */
