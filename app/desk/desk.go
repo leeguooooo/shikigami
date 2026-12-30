@@ -448,6 +448,9 @@ type Snapshot struct {
 	Tools *Toolbox
 	// Extras is nil when shikigami is too old to say, and on a phone.
 	Extras *Extras
+	// Plugins is nil without a plugin, when shikigami is too old to say, and on
+	// a phone.
+	Plugins *Plugins
 	// Notify is nil when shikigami is too old to say, and on a phone.
 	Notify *Notify
 	// Net is nil when shikigami is too old to say.

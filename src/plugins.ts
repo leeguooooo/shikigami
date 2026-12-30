@@ -206,9 +206,11 @@ function runIds(env: Env): string[] {
 }
 const allRuns = (env: Env): Run[] => runIds(env).map((id) => readRun(env, id)).filter((r): r is Run => r !== undefined).sort((a, b) => a.created - b.created);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
-/** A start that nothing waits for any more has no known outcome. Call inside the lock. */
+/** A start that nothing waits for any more: its outcome is not known. */
+const lost = (run: Run, timeout: number) => run.state === "starting" && !(alive(run.pid) && Date.now() - run.created < timeout + 30_000);
+/** Writes that down. Call inside the lock. */
 function settle(env: Env, run: Run, timeout: number): Run {
-  if (run.state !== "starting" || (alive(run.pid) && Date.now() - run.created < timeout + 30_000)) return run;
+  if (!lost(run, timeout)) return run;
   const next: Run = { ...run, state: "unknown" };
   saveRun(env, next);
   return next;
@@ -481,4 +483,75 @@ async function command(args: string[], deps: PluginDeps): Promise<number> {
     return next;
   });
   return report(run);
+}
+
+export interface PluginsView {
+  /** The list of plugins cannot be read. */
+  broken?: true;
+  items: { name: string; path: string; ready: boolean; about?: string; when?: string }[];
+  /** The newest first. A damaged one has only its id and when it was written. */
+  runs: { id: string; plugin?: string; title?: string; state: RunState | "damaged"; at: string; result?: true }[];
+}
+const SHOWN_RUNS = 5;
+/** Changes with what a path leads to, "" where there is nothing. */
+const mark = (path: string) => { try { const f = statSync(path); return [f.ino, f.size, f.mtimeMs, f.ctimeMs].join(" "); } catch { return ""; } };
+/** A record may hold any number, and one that is no date must not keep the app from everything else. */
+const stamp = (ms: number) => new Date(Math.abs(ms) <= 8.64e15 ? ms : 0).toISOString();
+const leads = (path: string) => { try { return realpathSync(path); } catch { return ""; } };
+
+/** The plugins as the app shows them. It only reads: no state is settled, no session is told, and nothing is started.
+ * The app asks every few seconds, so files are read and hashed again only when they changed. A run checks them for itself. */
+export class PluginShelf {
+  private checked = new Map<string, { mark: string; start: string; plugin: Plugin }>();
+  private read?: { mark: string; runs: (Run | { id: string; created: number })[] };
+  constructor(private readonly env: Env = process.env) {}
+
+  /** undefined without a plugin. */
+  view(): PluginsView | undefined {
+    try { return this.look(readRegistry(this.env)); } catch { return { broken: true, items: [], runs: [] }; }
+  }
+  private look(all: Record<string, Registered>): PluginsView | undefined {
+    const names = Object.keys(all).sort();
+    if (names.length === 0) return undefined;
+    const items = names.map((name) => {
+      const at = all[name]!, p = this.check(name, at);
+      return typeof p === "string" ? { name, path: at.path, ready: false } : { name, path: at.path, ready: true, about: clean(p.manifest.description, MAX_WHEN), when: clean(p.manifest.when, MAX_WHEN) };
+    });
+    const runs = this.runs().map((r): PluginsView["runs"][number] => ("state" in r
+      ? { id: r.id, plugin: r.plugin, title: clean(r.title, MAX_TITLE), state: lost(r, ACCEPT_MS) ? "unknown" : r.state, at: stamp(r.created), ...(r.result ? { result: true } : {}) }
+      : { id: r.id, state: "damaged", at: stamp(r.created) }));
+    return { items, runs };
+  }
+
+  /** What a run brought back, as text to look at; undefined when there is none, or not the one that was recorded. */
+  result(id: string): { text: string } | undefined {
+    const run = readRun(this.env, id);
+    if (!run?.result) return undefined;
+    try { return { text: clean(keptResult(this.env, run).toString("utf8"), SHOWN_RESULT, true) }; } catch { return undefined; }
+  }
+
+  private check(name: string, at: Registered): Plugin | "missing" | "changed" {
+    const now = (start: string) => [JSON.stringify(at), mark(join(at.path, "plugin.json")), mark(at.file), leads(start)].join("\n");
+    const had = this.checked.get(name);
+    if (had && had.mark === now(had.start)) return had.plugin;
+    const plugin = checkPlugin(this.env, name);
+    // One that is off is looked at each time: what would bring it back can be anywhere.
+    if (typeof plugin === "string") this.checked.delete(name);
+    else { const start = startPath(plugin); this.checked.set(name, { mark: now(start), start, plugin }); }
+    return plugin;
+  }
+
+  private runs() {
+    // A record is written under another name and moved into place, which changes the directory.
+    const now = mark(runsDir(this.env));
+    if (this.read?.mark !== now) {
+      const runs = runIds(this.env).flatMap((id) => {
+        const r = readRecord(this.env, id);
+        if (r !== "damaged") return r ? [r] : [];
+        try { return [{ id, created: statSync(recordPath(this.env, id)).mtimeMs }]; } catch { return []; }
+      });
+      this.read = { mark: now, runs: runs.sort((a, b) => b.created - a.created).slice(0, SHOWN_RUNS) };
+    }
+    return this.read.runs;
+  }
 }

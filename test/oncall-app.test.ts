@@ -990,3 +990,16 @@ test("the days of colleagues beside each other: who the user talks to, or whom t
   expect((await ask({ ids: [], keep: true })).map((p) => p.id)).toEqual(["me"]);
   expect((await ask({ ids: [] })).map((p) => p.id)).toEqual(["me"]); // chosen: nobody
 });
+
+test("the user's plugins and what they brought back are for the Mac, not for a phone", async () => {
+  const view = { items: [{ name: "crew", path: "/opt/crew", ready: true }], runs: [] };
+  s = new AppSession(desk, { ...deps, plugins: { view: () => view, result: (id) => (id === "0a1b2c3d" ? { text: "done" } : undefined) } });
+  const get = (run: unknown) => send({ id: 1, do: "plugin", run });
+  await send({ id: 1, do: "hello", protocol: PROTOCOL });
+  expect((s.state() as any).plugins).toBeUndefined();
+  expect(await get("0a1b2c3d")).toMatchObject({ error: "gone" });
+  await send({ id: 1, do: "hello", protocol: PROTOCOL, people: true });
+  expect((s.state() as any).plugins).toEqual(view);
+  expect((await get("0a1b2c3d")).ok).toEqual({ text: "done" });
+  for (const bad of ["ffffffff", 7, undefined]) expect(await get(bad)).toMatchObject({ error: "gone" });
+});

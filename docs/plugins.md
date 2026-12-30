@@ -12,6 +12,8 @@ shikigami plugin list
 shikigami plugin remove <name>
 ```
 
+The Mac app lists your plugins and their last five runs at the bottom of the **Tools** page, with what came back. It only shows them. Without a plugin there is nothing to see there.
+
 Only you can add or remove a plugin: an agent cannot. Your own terminal is one that no agent session runs in: inside a session, even one with a terminal, `add` and `remove` are refused and `run` asks you. Shikigami records the real places of the directory and of the command it starts (links followed; when the command is a link, `add` shows both its name, which is what gets started, and where it leads), and the checksums of `plugin.json` and of that command. When any of these changes, the plugin is off until you add it again, and an earlier yes no longer counts.
 
 ## Every run needs your yes

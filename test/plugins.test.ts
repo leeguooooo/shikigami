@@ -1,7 +1,7 @@
 // `shikigami plugin`: only the user adds one, every run needs the user's own yes, one yes starts at most once, and an
 // unclear outcome is never retried. Disposable state, a fake plugin and a fake ocs.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { agreedRun, answerNote, ask, decide, hold, openAsks, pollAsks, useRun, type Ask } from "../src/platforms/lark/oncall-ask.ts";
@@ -9,7 +9,7 @@ import { handoverPrompt, wakeSession } from "../src/platforms/lark/oncall-sessio
 import { answer } from "../src/platforms/oncall-any.ts";
 import { pluginConsent } from "../src/platforms/lark/plugin-consent.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
-import { checkPlugin, cmdPlugin, pluginHint, type PluginDeps, type Run } from "../src/plugins.ts";
+import { checkPlugin, cmdPlugin, pluginHint, PluginShelf, type PluginDeps, type Run } from "../src/plugins.ts";
 import { SESSION_KEYS } from "../src/wake-cli.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
@@ -623,4 +623,66 @@ test("no name of a directory can rewrite what the user agrees to", async () => {
     rmSync(spaced, { recursive: true });
   }
   expect(s.started()).toBe(0);
+});
+
+test("the app sees plugins and runs as they are now, and looking changes nothing", async () => {
+  const s = setup(), shelf = new PluginShelf(s.env), records = () => s.runs().map((r) => JSON.stringify(r)).sort();
+  expect(shelf.view()).toBeUndefined();
+  await s.add();
+  expect(shelf.view()).toEqual({ items: [{ name: "crew", path: realpathSync(s.dir), ready: true, about: "Runs a crew", when: "big jobs" }], runs: [] });
+  await start(s);
+  const id = s.runs()[0]!.id;
+  expect(shelf.view()!.runs).toMatchObject([{ id, plugin: "crew", title: "Fix it", state: "accepted" }]);
+  expect(shelf.result(id)).toBeUndefined();
+  // The session could not be told: looking at the result does not try again, `plugin runs <id>` does.
+  writeFileSync(join(s.home, "dm-fails"), "nonsense");
+  await s.cmd(["finish", id, "--file", s.result("all \u001b[31mdone")]);
+  const was = records(), told = s.told();
+  expect(shelf.view()!.runs).toMatchObject([{ id, state: "completed", result: true }]);
+  expect(shelf.result(id)).toEqual({ text: "all  [31mdone" });
+  expect([records(), s.told()]).toEqual([was, told]);
+  // Another result than the one that was recorded is not shown.
+  writeFileSync(join(s.state, "plugins/runs", id + ".result"), "forged");
+  expect(shelf.result(id)).toBeUndefined();
+  for (const bad of ["", "../x", "nonsense"]) expect(shelf.result(bad)).toBeUndefined();
+});
+
+test("the app says at once when a plugin changed, also one behind a link, and when it is back", async () => {
+  const s = setup(), shelf = new PluginShelf(s.env), ready = () => shelf.view()!.items[0]!.ready, start = join(s.dir, "start.sh");
+  const real = join(s.dir, "real.sh"), other = join(s.dir, "other.sh");
+  cpSync(start, real); cpSync(start, other); rmSync(start); symlinkSync(real, start);
+  await s.add();
+  expect(ready()).toBe(true);
+  rmSync(start); symlinkSync(other, start);
+  expect(ready()).toBe(false);
+  rmSync(start); symlinkSync(real, start);
+  expect(ready()).toBe(true);
+  const body = readFileSync(real, "utf8");
+  writeFileSync(real, body + "# more\n");
+  expect(ready()).toBe(false);
+  writeFileSync(real, body);
+  expect(ready()).toBe(true);
+  rmSync(join(s.dir, "plugin.json"));
+  expect(ready()).toBe(false);
+});
+
+test("the app shows a lost start, a damaged record and a broken list for what they are, five runs at most", async () => {
+  const s = setup(), shelf = new PluginShelf(s.env), dir = join(s.state, "plugins/runs");
+  await s.add();
+  await start(s);
+  const kept = s.runs()[0]!, id = kept.id;
+  // As the command writes them: under another name first.
+  const put = (name: string, text: string) => { writeFileSync(join(dir, name + ".tmp"), text); renameSync(join(dir, name + ".tmp"), join(dir, name + ".json")); };
+  put(id, JSON.stringify({ ...kept, state: "starting", created: 1 }));
+  expect(shelf.view()!.runs.map((r) => r.state)).toEqual(["unknown"]);
+  expect(s.runs()[0]!.state).toBe("starting");
+  put(id, JSON.stringify({ ...kept, created: 1e300 }));
+  expect(shelf.view()!.runs).toMatchObject([{ id, at: "1970-01-01T00:00:00.000Z" }]);
+  put(id, JSON.stringify(kept));
+  put("0a0b0c0d", "{");
+  expect(shelf.view()!.runs[0]).toMatchObject({ id: "0a0b0c0d", state: "damaged" });
+  for (let i = 1; i <= 6; i++) put("0000000" + i, JSON.stringify({ ...kept, id: "0000000" + i, created: Date.now() + i * 60_000 }));
+  expect(shelf.view()!.runs.map((r) => r.id)).toEqual(["00000006", "00000005", "00000004", "00000003", "00000002"]);
+  writeFileSync(join(s.state, "plugins/registry.json"), "{");
+  expect(shelf.view()).toEqual({ broken: true, items: [], runs: [] });
 });

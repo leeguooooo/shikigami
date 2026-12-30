@@ -46,6 +46,7 @@ type Text struct {
 	Dates     Dates
 	Todos     Todos
 	Tools     Tools
+	Plugins   Plugins
 	Notify    Notify
 	Calm      Calm
 	WxNews    WeChatNews

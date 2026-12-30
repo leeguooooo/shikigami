@@ -105,6 +105,7 @@ func (m *Model) toolbox() {
 			}
 			ui.Text(t.Footer).Style(small, s.Padding(0, 4), s.Margin(-12, 0, 0, 0))
 		})
+		m.plugins()
 	})
 }
 

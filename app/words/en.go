@@ -81,6 +81,7 @@ var en = Text{
 	Dates:     datesEn,
 	Todos:     todosEn,
 	Tools:     toolsEn,
+	Plugins:   pluginsEn,
 	Notify:    notifyEn,
 	Leaves:    leaveEn,
 	Seek:      seekEn,

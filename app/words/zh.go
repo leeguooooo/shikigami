@@ -72,6 +72,7 @@ var zh = Text{
 	Dates:     datesZh,
 	Todos:     todosZh,
 	Tools:     toolsZh,
+	Plugins:   pluginsZh,
 	Notify:    notifyZh,
 	Leaves:    leaveZh,
 	Seek:      seekZh,
