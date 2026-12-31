@@ -35,6 +35,7 @@ import { handoverAct, handoverView } from "./handover.ts";
 import { leaveView } from "./leave-back.ts";
 import { leaveAct, leavePage } from "./leave-app.ts";
 import { answerAsking, askingChats, dropAsking } from "./asked-of-me.ts";
+import { Works } from "../oncall-works.ts";
 import { askTry, endTry, startTry, tryNow, tryView } from "../try-one.ts";
 import { answersNow, answerView, askAnswer, dropAnswer, goAnswer, pressAnswer, shutFor, UNDO_MS, undoAnswer } from "../answer.ts";
 import { dropWaiting, waitingView, waitOf, wantWaiting } from "../waiting.ts";
@@ -99,7 +100,7 @@ import { facesDir, facesOf, lookAtFaces, type Want } from "./faces.ts";
 import { choose } from "./notify.ts";
 import { ASK_COMMAND, Recommended, type Programs } from "../../recommended.ts";
 import { outcomes, type Outcome } from "../../plugins.ts";
-import { AI_NAME, choiceOf, choose as chooseAi, firstOf, programOf, sessionAi, type FoundAi } from "../../ai.ts";
+import { AI_NAME, choiceOf, choose as chooseAi, firstOf, programOf, SERVED, sessionAi, type FoundAi } from "../../ai.ts";
 import { spent } from "../../ai-use.ts";
 import { smallOf } from "../../confined.ts";
 import { LEVELS, levelOf, setLevel } from "../../triage.ts";
@@ -146,7 +147,7 @@ const ACTING = ["mv-host", "mv-thing", "mv-now", "mv-no", "pause", "resume", "al
   "trust", "distrust", "trustall", "distrustall", "free", "unfree", "delegate", "nodelegate", "undelegate", "grave", "ungrave", "leave-set", "leave-end", "leave-mind", "leave-seen", "lv-note", "lv-off", "lv-mark", "lv-now", "ho-make", "ho-to", "ho-edit", "ho-send", "de-pick", "de-say", "de-drop", "tag", "rule", "right", "wrong", "learn", "readnow", "stoplearn", "forget", "retry", "connect", "begin", "first", "close", "unwatch", "mailstart", "ml-round", "ml-stop", "ml-calm", "ml-dismiss", "ml-work", "ml-open", "ml-shut", "ml-gmail", "ml-note", "dt-on", "dt-off", "dt-yes", "dt-no", "dt-undo", "dt-wrote", "dt-place", "dt-noted", "fu-move", "fu-skip", "fu-cancel", "td-level", "td-keep", "td-done", "td-undone", "td-drop", "td-open", "td-shut", "td-allow",
   "dy-list", "dy-connect", "dy-signin", "dy-check", "dy-cancel", "dy-look", "dy-on", "dy-off", "dy-remove", "dy-send", "dy-dismiss", "dy-visit", "dy-open", "dy-install", "wc-on", "wc-off", "wc-look", "wc-cover", "wc-uncover", "wc-take", "wc-again", "wc-done",
   "fd-cover", "fd-uncover", "fd-level", "fd-file", "fd-unfile", "fd-repo", "fd-issue", "fd-noissue", "fd-direct", "fd-fixer", "fd-again", "fd-done", "fd-send", "fd-back",
-  "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "pp-heard", "pp-skip", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-small", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-fix", "tl-try", "tl-end", "tl-calm", "bd-done", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "tk-say", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again"] as const;
+  "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "pp-heard", "pp-skip", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-small", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-fix", "tl-try", "tl-end", "tl-calm", "bd-done", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "tk-say", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again", "mw-look"] as const;
 type Standing = { app: string; state: string; how?: string };
 type Standings = Standing[];
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
@@ -301,6 +302,8 @@ export interface Deps {
   ask?: () => Promise<Programs>;
   /** What is recommended with Shikigami: src/recommended.ts. */
   extras?: Pick<Recommended, "look" | "view" | "install" | "no">;
+  /** Which programs it works with are here: oncall-works.ts. */
+  works?: Pick<Works, "look" | "view">;
   /** What became of plugin runs: src/plugins.ts. */
   outcomes?: (ids: string[]) => Outcome[];
 }
@@ -919,6 +922,7 @@ export class AppSession {
     if (verb === "ml-work" || verb === "ml-open" || verb === "ml-gmail") return this.allowed().then(() => this.goThrough(verb, text(a.id, 2_000)));
     if (verb === "td-open") return this.allowed().then(() => this.todo(verb, wish.id, ""));
     if (verb.startsWith("tk-")) return this.allowed().then(() => this.talk(verb, wish.id, text(a.text, MAX_SAID).trim()));
+    if (verb === "mw-look") return this.allowed().then(() => { void this.deps.works?.look().then(() => this.changed()); return undefined; });
     // The switches do not wait for a tool that is looked at.
     if (verb.startsWith("tl-")) return this.allowed().then(() => this.tool(verb, wish.id, text(a.text, 100)));
     return this.inTurn(async () => {
@@ -1104,6 +1108,7 @@ export class AppSession {
     this.changed();
     return undefined;
   }
+  private aiInUse(): { on: string; served: boolean } { const on = (choiceOf(process.env) ?? firstOf(this.ais ?? []))?.id; return { on: on ?? "", served: !!on && SERVED[on] !== undefined }; }
   /** Which AI there is, and which one gets the next text. */
   private ai() {
     if (!this.ais) return undefined;
@@ -2070,7 +2075,7 @@ export class AppSession {
       ...(this.withPeople ? { pulse: this.pulse() } : {}),
       ...(this.withPeople ? { blocked: this.blocked.map((b) => ({ id: b.id, name: b.title, text: b.text, at: iso(b.at) })), awaits: unasked(this.desk, this.awaits).map((a) => ({ id: a.id, name: a.title, text: a.text, at: iso(a.at) })), board: this.board() } : {}),
       ...(this.withPeople && this.ai() ? { ai: this.ai() } : {}), ...(this.withPeople && this.deps.backup ? { backup: this.deps.backup.view(this.locale ?? localeOf(lark.get("locale"))) } : {}), ...(this.withPeople ? { voice: this.voice() } : {}), ...(this.withPeople && this.deps.tools ? { tools: this.deps.tools.view(this.locale ?? localeOf(lark.get("locale"))) } : {}), ...(this.withPeople && this.deps.extras ? { extras: this.deps.extras.view(this.lang()) } : {}),
-      ...(marks ? { marks: { on: marks.on } } : {}), usual: this.usual(), ...(this.withPeople ? { update: updateView(version, this.locale ?? localeOf(lark.get("locale"))) } : {}),
+      ...(this.deps.works ? { made: this.deps.works.view(this.aiInUse()) } : {}), ...(marks ? { marks: { on: marks.on } } : {}), usual: this.usual(), ...(this.withPeople ? { update: updateView(version, this.locale ?? localeOf(lark.get("locale"))) } : {}),
       duty: this.duty(),
       free: { on: s.free !== null, done: s.free?.count ?? 0 }, trustAll: s.trustAll, trusts: this.desks.filter(this.shows).flatMap((d) => Object.entries(d.trusted()).map(([id, x]) => ({ id, name: x.name, app: d.app, group: this.member(d, id) !== undefined || this.target(d, id)?.scope === "group" }))),
       learning: { ...(k?.why ? { why: k.why } : {}), ...(k?.on && k.nothing ? { nothing: true } : {}), waits: this.studyWaits(), known: k?.noted ?? 0, on: k?.on ?? false, last: iso(k?.at), ...(k?.on && k.trouble ? { trouble: k.trouble } : friendTrouble(this.desk) ? { trouble: friendTrouble(this.desk) } : {}), ...(k?.on && k.left > 0 ? { done: k.total - k.left + 1, total: k.total } : {}) },
@@ -2160,7 +2165,7 @@ export async function app(make: (at: (step: string) => void) => Desk, accounts?:
   const desk = make(at);
   at("ready");
   const box = trying ? undefined : tools?.(desk), s = new AppSession(desk, {
-    ...(box ? { tools: box } : {}), ...(extras ? { extras } : {}), outcomes, ...(join && !trying ? { join: join(desk) } : {}), ...(help && !trying ? { help: help(desk) } : {}),
+    ...(box ? { tools: box } : {}), ...(extras ? { extras } : {}), ...(trying ? {} : { works: new Works() }), outcomes, ...(join && !trying ? { join: join(desk) } : {}), ...(help && !trying ? { help: help(desk) } : {}),
     now: Date.now, mayAct, run: sys.run, running: () => receiverRunning(), touched: () => { if (!trying) touchBar(); }, ...(trying ? { prepare: async () => desk.prepare() } : {}), tabs: () => readTabs(process.env),
     hasRex: () => sys.has("rex"), sessions: () => (past ??= new Sessions(sys)), accounts, wecom, front, round, dates, todos, daily: daily?.(desk), memory: memory?.(desk), backup: backup?.(desk), ...(apps ? { apps: (told: (s: Standing) => void) => apps(desk, told) } : {}),
     doing: (owner) => mine().history.doing(owner), names: () => mine().tabs(), blocked: () => mine().blocked(), awaits: () => mine().awaits(), ask: () => askApart(), skipped: skip,

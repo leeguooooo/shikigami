@@ -23,6 +23,21 @@ func (m *Model) pair(on, off desk.Verb, app desk.App) func(bool) {
 }
 
 func (m *Model) settings() {
+	ui.DynamicOn(m.madeOn.Get, func(at string) {
+		switch at {
+		case "":
+			m.allSettings()
+		case madeAll:
+			m.madePage()
+		case madeInside:
+			m.inside()
+		default:
+			m.licence(at)
+		}
+	})
+}
+
+func (m *Model) allSettings() {
 	t := m.T
 	at := m.snap.Get
 	column(t.Settings, nil)
@@ -177,6 +192,8 @@ func (m *Model) aboutSection() {
 			}
 			return i18n.FormatNumber(t.Locale, at().Healthy, i18n.NumberOptions{Percent: true, MinFractionDigits: 1, MaxFractionDigits: 1})
 		})
+		line()
+		setting(t.Made.Title, t.Made.Sub, func() { button(t.Made.See, nil, plain, m.madeWith).Label(t.Made.Title) })
 		line()
 		ui.Row().Style(row).Children(func() {
 			ui.Text(t.Privacy).Style(strong, s.Grow(1))

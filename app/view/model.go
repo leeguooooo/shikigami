@@ -76,7 +76,12 @@ type Model struct {
 
 	page *ui.Signal[string]
 	// toolOn is the ID of the tool whose page is open, empty for all.
-	toolOn    *ui.Signal[string]
+	toolOn *ui.Signal[string]
+	// madeOn is which page about what Shikigami is made with is open in the
+	// settings, empty for none.
+	madeOn *ui.Signal[string]
+	// madeFind is what is searched among the packages.
+	madeFind  *ui.Signal[string]
 	peopleTab *ui.Signal[int]
 	// lookedBy is a sentence that somebody is looked for by.
 	lookedBy *ui.Signal[string]
@@ -294,6 +299,7 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 		page: ui.NewSignal(pageHome), chatTab: ui.NewSignal(0), spot: ui.NewSignal(spotAll), unfolded: ui.NewSignal(false), talkScope: ui.NewSignal(0), unrolled: ui.NewSignal(""), lastWords: ui.NewSignalFunc(map[string]desk.LastWord{}, nil), lifted: ui.NewSignal(carried{}), appIcons: map[desk.App]*ui.Bitmap{}, toolOn: ui.NewSignal(""), peopleTab: ui.NewSignal(0), lookedBy: ui.NewSignal(""), onlyGuesses: ui.NewSignal(false), told: ui.NewSignal(told{}), bitmaps: map[string]*ui.Bitmap{}, newFaces: ui.NewSignal(0),
 		past: ui.NewSignalFunc(desk.History{Reading: true}, nil), unread: ui.NewSignal(false), wanted: ui.NewSignal(""), all: ui.NewSignal(false),
 		agenda: ui.NewSignalFunc(calendar{}, nil), moved: map[string]string{},
+		madeOn: ui.NewSignal(""), madeFind: ui.NewSignal(""),
 		saying: ui.NewSignal(""), outbox: ui.NewSignalFunc([]outgoing(nil), nil),
 		day: ui.NewSignalFunc(dayView{}, sameDay), dayOpen: ui.NewSignalFunc(map[string]bool{}, nil), yearOn: ui.NewSignal(0), dayGo: ui.NewSignal(""),
 		question: ui.NewSignal[*desk.Question](nil), wanting: ui.NewSignal[*desk.Action](nil), rexFor: ui.NewSignal[*desk.Action](nil), rexKnown: ui.NewSignal(false), steps: ui.NewSignal[*stepped](nil), sending: ui.NewSignal(false), starting: ui.NewSignal(starting{}), finding: command.NewState(),
@@ -619,6 +625,7 @@ func (m *Model) Go(page string) {
 	m.showing.Set("")
 	m.yearOn.Set(0)
 	m.toolOn.Set("")
+	m.madeOn.Set("")
 	m.onlyGuesses.Set(false)
 	if m.day.Peek().Of.Key != "" {
 		m.dayOf(subject{}, "")

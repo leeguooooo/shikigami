@@ -701,6 +701,8 @@ type Snapshot struct {
 	Tools *Toolbox
 	// Extras is nil when shikigami is too old to say, and on a phone.
 	Extras *Extras
+	// Made is nil when shikigami is too old to say.
+	Made *Made
 	// Notify is nil when shikigami is too old to say, and on a phone.
 	Notify *Notify
 	// Pulse is nil when shikigami is too old to say, and on a phone.

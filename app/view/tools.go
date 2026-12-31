@@ -359,12 +359,7 @@ func (m *Model) rest(title string, list []desk.Tool) {
 // tool is the page of one.
 func (m *Model) tool(id string) {
 	t := m.T.Tools
-	ui.Column().DragWindow().Style(s.Height(barHeight), s.NoShrink(true)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(808), s.AlignSelf(s.Center), s.Height(barHeight), s.Padding(0, 24, 0, 22), s.Gap(4), s.Align(s.Center)).Children(func() {
-			iconButton(icons.ChevronLeft, t.Back, func() { m.showTool("") })
-			ui.Text(t.Title).Style(strong, s.TextColor(s.Palette.TextMuted))
-		})
-	})
+	under(t.Title, t.Back, func() { m.showTool("") })
 	now := func() desk.Tool { return m.toolOf(id) }
 	sheet(func() {
 		ui.DynamicOn(func() toolSeen { return m.seen(id) }, func(at toolSeen) { m.toolHead(ui.Untrack(now), at) })

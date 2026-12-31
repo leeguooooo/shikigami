@@ -24,6 +24,7 @@ var en = Text{
 	Voice:    voiceEn,
 	Stats:    statsEn,
 	Problems: problemsEn,
+	Made:     madeEn,
 	Permits:  permitsEn,
 	Locale:   "en", Space: " ", AppName: "Shikigami",
 	AllTab: "All", Covered: "Added", NotCovered: "Other chats", SomeChats: "Single chats", Trusted: "May agree for you", TrustIt: "Trust what they ask for",

@@ -33,6 +33,7 @@ var zh = Text{
 	Voice:    voiceZh,
 	Stats:    statsZh,
 	Problems: problemsZh,
+	Made:     madeZh,
 	Permits:  permitsZh,
 	Locale:   "zh-Hans", AppName: "式神",
 	AllTab: "全部", Covered: "已添加", NotCovered: "其他对话", SomeChats: "单独接管", Trusted: "可替你答应", TrustIt: "信任对方托的事",

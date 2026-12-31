@@ -39,6 +39,9 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 	s.WeCom, s.Front, s.Memory = wecom(now), offFront(), &desk.Memory{}
 	s.Net, s.Dates, s.Todos = net(scene, now, lang), dates(scene, now, lang), todos(scene, now, lang)
 	s.Tools, s.Extras, s.Rex = tools(scene, lang), extras(scene, lang), scene != Fresh
+	if s.Made = (&desk.Made{Looked: true, AI: "claude", Here: map[string]string{"ocs": "0.9.4", "claude": "2.1.0", "lark-cli": "1.0.9", "rex": ""}}); scene != Empty && scene != Fresh {
+		s.Made.Here["wechat-use"], s.Made.Here["mail-use"], s.Made.Here["memory-use"] = "1.4.0", "1.3.2", "1.4.0"
+	}
 	s.Notify = &desk.Notify{Decide: desk.OnIsland, Fault: desk.OnIsland, FYI: desk.List, Steady: true, Lark: true, From: 23, To: 8, Allowed: scene != Offline}
 	s.Voice = &desk.Voice{State: "off", Found: []desk.FoundVoice{{ID: "a1", Name: "my-voice", Path: "/Users/demo/.claude/skills/my-voice/SKILL.md"}, {ID: "b2", Name: "team-voice", Path: "/Users/demo/.agents/skills/team-voice/SKILL.md"}}}
 	s.Pulse = &desk.Pulse{Replied: []desk.Went{{Peer: desk.Peer{App: desk.Lark, Name: n["c1"]}, At: ago(2)}, {Peer: desk.Peer{App: desk.Lark, Name: n["c4"]}, At: ago(41)}}, Today: 12, Busy: 3}

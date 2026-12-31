@@ -810,7 +810,7 @@ func (d *Service) apply(a desk.Action) error {
 		s.Voice.On, s.Voice.Name, s.Voice.Path, s.Voice.State = true, x.Name, x.Path, "ok"
 	case desk.DropVoice:
 		s.Voice.On, s.Voice.Name, s.Voice.Path, s.Voice.State, s.Voice.Cut = false, "", "", "off", false
-	case desk.LookAI, desk.LookExtras, desk.SignInAI:
+	case desk.LookAI, desk.LookExtras, desk.LookMade, desk.SignInAI:
 	case desk.GetExtras:
 		return d.getExtras(a.Text)
 	case desk.UseAI:

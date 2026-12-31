@@ -9,7 +9,7 @@ on:
     # A workflow-only push must not cancel the last commit the Mac releases.
     paths: ['app/**']
   pull_request:
-    paths: ['app/**', '.github/workflows/app.yml']
+    paths: ['app/**', '.github/workflows/app.yml', 'package.json', 'bun.lock', 'scripts/credits.ts']
   workflow_dispatch:
 concurrency:
   group: app-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -54,6 +54,11 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./... && go vet -tags e2e ./...
         env: { GOOS: darwin, GOARCH: amd64 }
+      # The page about what it is made with lists what is built, and every licence is known and goes with ours.
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
+      - run: bun install --frozen-lockfile --ignore-scripts && bun scripts/credits.ts --check
+        working-directory: .
   native:
     needs: reuse
     if: ${{ !cancelled() && needs.reuse.outputs.match != 'true' }}
