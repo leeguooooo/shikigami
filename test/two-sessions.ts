@@ -7,7 +7,7 @@ import type { ChatApp } from "../src/i18n.ts";
 import { chatPlatform } from "../src/platforms/index.ts";
 import { take, type TakeDeps } from "../src/platforms/take.ts";
 import type { ChatPlatform, Message } from "../src/platforms/types.ts";
-import { chatView, othersLine } from "../src/things.ts";
+import { chatView, heirLine, othersLine } from "../src/things.ts";
 import { codeStamp } from "../src/wake-cli.ts";
 import { pollerPath, pollOnce, readState, registerWatch, type Delivered } from "../src/wake.ts";
 import { tempDir } from "./tmp";
@@ -22,7 +22,9 @@ export const IDS: Record<ChatApp, [string, (n: number) => string]> = {
 export const APPS = Object.keys(IDS) as ChatApp[], QUOTES = APPS.filter((a) => a !== "wechat");
 export const old = { ...process.env }, no = async (): Promise<never> => { throw Error("The app was called"); };
 export let app: ChatApp, CHAT = "", P: ChatPlatform, rows: Message[], n: number, woken: { owner: string; text: string }[], codes: Delivered[];
-export const reset = () => { setSystemTime(NOON); process.env.OCS_HOME = tempDir("things-ocs-"); process.env.SHIKIGAMI_HOME = tempDir("things-home-"); rows = []; woken = []; codes = []; n = 0; };
+/** Does on-call answer in this chat? */
+export const oncall = { on: false };
+export const reset = () => { oncall.on = false; setSystemTime(NOON); process.env.OCS_HOME = tempDir("things-ocs-"); process.env.SHIKIGAMI_HOME = tempDir("things-home-"); rows = []; woken = []; codes = []; n = 0; };
 export const restore = () => { setSystemTime(); for (const k of ["OCS_HOME", "SHIKIGAMI_HOME", "PATH"]) if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; };
 /** Both, around every test of the file that calls this. */
 export const around = () => { beforeEach(reset); afterEach(restore); };
@@ -40,8 +42,8 @@ const NAME = { en: "App", zh: "App", ja: "App", es: "App" }, NONE = { en: "", zh
 export const poll = async (ms = MIN) => {
   setSystemTime(Date.now() + ms);
   const from = woken.length;
-  await pollOnce({ env: process.env, platform: P, run: no, now: Date.now, log: () => {}, selfIds: { user: ME }, deliver, roster: async () => live,
-    text: { ...wakeMessages("en", { id: app, name: NAME, cli: "x", install: NONE, login: NONE, idHint: NONE, passThrough: "" } as never), others: (t: never, id: string) => othersLine(app, t, id, false) } as never });
+  await pollOnce({ env: process.env, platform: P, run: no, now: Date.now, log: () => {}, selfIds: { user: ME }, deliver, roster: async () => live, oncall: () => oncall.on,
+    text: { ...wakeMessages("en", { id: app, name: NAME, cli: "x", install: NONE, login: NONE, idHint: NONE, passThrough: "" } as never), others: (t: never, id: string) => othersLine(app, t, id, false), heir: (gone: string, chat: string, t: never) => heirLine(app, gone, chat, t, false) } as never });
   return woken.slice(from).map((w) => w.owner);
 };
 export const state = () => readState(process.env, P), view = () => chatView(state(), app, CHAT);

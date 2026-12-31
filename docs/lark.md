@@ -200,7 +200,7 @@ The guide is in [handoff.md](handoff.md) ([简体中文](handoff.zh-CN.md)). How
 - The brief is sent after that write. If `ocs dm` surely failed (exit 1, or it never started), everything goes back in one
   write. An uncertain result counts as handed over, as for every wake, and the command says so.
 - While a chat has a `sole` watch, `handoff`, `watch`, `unwatch <oc_chat>` and `party join` of another session fail
-  and change nothing. `send` and `reply` go out, as a matter of that session. `lark cover` stops. On-call leaves the chat alone, as it does for every watched chat.
+  and change nothing. `send` and `reply` go out, as a matter of that session. `lark cover` stops. On-call leaves the chat alone.
 - While its session is not running, a `sole` watch has no effect. The rule for groups applies: two looks in a row that miss it, and an
   unreadable roster says nothing. What came meanwhile is kept by ID in the watch. On-call takes it if it covers the chat, else the
   session that handed the chat over is told. The session gets the chat back when it is running again.

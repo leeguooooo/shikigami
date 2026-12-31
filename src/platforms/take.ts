@@ -14,7 +14,7 @@ import { endWhole, handed, lookAtHolders, passOn, type Side } from "./lark/absen
 import { moveBack, moveChat } from "./lark/handoff.ts";
 import { READ } from "./lark/oncall-session.ts";
 import { pass, passMessages } from "./pass.ts";
-import { answering } from "../things.ts";
+import { ONCALL, answering } from "../things.ts";
 import type { ChatPlatform, ChatSource, CliRun, Message } from "./types.ts";
 import { shutIn } from "./shut.ts";
 import { splitChat } from "./wechat/accounts.ts";
@@ -37,7 +37,7 @@ const en = {
   usage: (a: TakeApp) => "usage: " + cmd(a) + " take <chat|name> [--all]\n       " + cmd(a) + " handoff <chat|name> --to <address> [--brief <file>|-] [--all]\n       " + cmd(a) + " give-back <chat|name>\n       " + cmd(a) + " pass <message id> --to <address> [--note <why>]",
   noSession: "this has to run in an agent session: the chat is given to that session. Nothing changed",
   held: (owner: string, a: TakeApp, chat: string) => "nothing changed: " + owner + " has this whole chat and is running. For a matter of your own just send: the answer comes to you, and the chat stays there. To have the whole chat, ask that session to hand it over: ocs dm " + owner + " \"…\" (" + cmd(a) + " handoff " + quote(chat) + " --to <your address>). Your user can also move it in the Shikigami app",
-  answering: (owner: string, id: string) => "Not sent: " + id + " is for " + owner + ", and only that session answers it. Pass on what matters with: ocs dm " + owner + " \"…\". Something of your own goes without a quote",
+  answering: (owner: string, id: string) => owner === ONCALL ? "Not sent: on-call has the chat and is answering " + id + ". Something of your own goes without a quote" : "Not sent: " + id + " is for " + owner + ", and only that session answers it. Pass on what matters with: ocs dm " + owner + " \"…\". Something of your own goes without a quote",
   covered: (owner: string) => "Not sent: " + owner + " has this whole chat, so on-call writes nothing there",
   channels: "a Slack channel cannot be taken over yet, only a direct chat. In a channel follow one message: shikigami slack watch <channel>/<ts>. Nothing changed",
   empty: (a: TakeApp) => "there is no message in that chat from the last seven days. Send the first one with " + cmd(a) + " send, then take it over. Nothing changed",
@@ -84,7 +84,7 @@ const zh: Texts = {
   usage: (a) => "用法: " + cmd(a) + " take <聊天|名字> [--all]\n      " + cmd(a) + " handoff <聊天|名字> --to <地址> [--brief <文件>|-] [--all]\n      " + cmd(a) + " give-back <聊天|名字>\n      " + cmd(a) + " pass <消息编号> --to <地址> [--note <原因>]",
   noSession: "要在 agent 会话里运行，聊天是交给那个会话的。没有改动",
   held: (owner, a, chat) => "没有改动：这个聊天整个归 " + owner + "，它还在运行。只说你自己的事，直接发就行，对方的回答会叫醒你，聊天还归它。要整个接过来，请它交给你：ocs dm " + owner + " \"…\"（" + cmd(a) + " handoff " + quote(chat) + " --to <你的地址>）。用户也可以在式神 App 里改",
-  answering: (owner, id) => "没发出去：" + id + " 由 " + owner + " 来回，只有它能回这条。要转告的事用：ocs dm " + owner + " \"…\"。你自己的事不引用，直接发",
+  answering: (owner, id) => owner === ONCALL ? "没发出去：这个聊天由值班接待，" + id + " 正由值班来回。你自己的事不引用，直接发" : "没发出去：" + id + " 由 " + owner + " 来回，只有它能回这条。要转告的事用：ocs dm " + owner + " \"…\"。你自己的事不引用，直接发",
   covered: (owner) => "没发出去：这个聊天整个归 " + owner + "，值班不在那里说话",
   channels: "Slack 频道还不能整个接手，只能接手私聊。频道里可以盯一条消息：shikigami slack watch <频道>/<ts>。没有改动",
   empty: (a) => "这个聊天最近七天没有消息。先用 " + cmd(a) + " send 发第一条，再接手。没有改动",
@@ -221,7 +221,7 @@ export async function take(d: TakeDeps, what: string, o: { all?: boolean; to?: s
     // Claimed under this lock by on-call, or given to a session that waited here. What the last holder had is the new one's.
     const taken = new Set([...state.inflight, ...(before === undefined ? state.handled : [])]);
     // For a closed session: nobody has seen those, unless on-call began to answer them.
-    for (const x of [...(state.orphans?.[chat]?.items ?? []), ...(prior?.sole?.waiting ?? []).filter((x) => x.to !== "oncall")]) if (!state.inflight.includes(x.id)) taken.delete(x.id);
+    for (const x of [...(state.oncall?.[chat] ?? []).filter((x) => x.to === owner && x.done !== true), ...(state.orphans?.[chat]?.items ?? []), ...(prior?.sole?.waiting ?? []).filter((x) => x.to !== "oncall")]) if (!state.inflight.includes(x.id)) taken.delete(x.id);
     busy = ids.filter((id) => taken.has(id)); open = ids.filter((id) => !taken.has(id));
     for (const id of [...open, top.message_id!]) if (!state.handled.includes(id)) state.handled.push(id);
     if (state.orphans?.[chat] !== undefined) delete state.orphans[chat];

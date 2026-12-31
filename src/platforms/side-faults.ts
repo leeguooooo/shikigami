@@ -69,7 +69,7 @@ const unseenWhole: Record<Locale, (app: string, name: string, n: number, owner: 
 };
 const wholeId = (app: Side, chat: string) => "whole:" + app + ":" + chat;
 /** Since when on-call answers in this chat, as its desk says. */
-function coveredSince(side: Desk | undefined, chat: string, group: boolean): number | undefined {
+export function coveredSince(side: Desk | undefined, chat: string, group: boolean): number | undefined {
   const p = side?.plan() as ReturnType<Desk["plan"]> | undefined;
   if (!side || !p || side.trial() || !permitted(p, { chat, scope: group ? "group" : "person", name: "", since: 0 })) return undefined;
   return p.targets[chat]?.since ?? p.allSince;
@@ -113,7 +113,8 @@ async function named(app: Side, name: string) {
 }
 
 /** For the wake commands of these apps: whose session is closed, and the user told where nobody took over. */
-export const closedSessions = (app: Side, lang: Locale, self: WakeCli["selfIds"]): Pick<WakeCli, "roster" | "spawner" | "round" | "whole" | "shut" | "patient"> => ({
+export const closedSessions = (app: Side, lang: Locale, self: WakeCli["selfIds"]): Pick<WakeCli, "roster" | "spawner" | "round" | "whole" | "shut" | "patient" | "oncall"> => ({
+  oncall: async () => { const { oncallAnswers } = await import("./host.ts"); return (state, chat, m) => oncallAnswers(app, state, chat, m); },
   // While its session is at work, what comes in a chat it has waits for the end of the turn and comes in one wake. In a direct chat a question or trouble goes out at once, as in Lark.
   patient: (m, w) => { const said = m.content ?? ""; return w.sole !== undefined && (w.sole.all === true || (!asks(said) && !TROUBLE.test(said))); },
   shut: (chat, env) => shutIn(env, app, { chat }, lang),

@@ -7,9 +7,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locale } from "../../i18n.ts";
-import { defaultChatPlatform, handedTo, holder, passedTo, reactionsSince, readState, SOLE_MS, updateState, type Delivered, type WakeState, type Watch } from "../../wake.ts";
+import { defaultChatPlatform, handedTo, holder, moveWatches, passedTo, reactionsSince, readState, SOLE_MS, updateState, type Delivered, type WakeState, type Watch } from "../../wake.ts";
 import type { ChatPlatform } from "../types.ts";
-import { answering, dropThings, moveThings, thingsIn, type Thing } from "../../things.ts";
+import { giveBack, givenIn, type Given } from "../../host.ts";
+import { ONCALL, answering, dropThings, moveThings, thingsIn, type Thing } from "../../things.ts";
 import { CHAT_ID_RE, larkDir, MESSAGE_ID_RE, parseLarkJson, THREAD_ID_RE, type LarkMessage, type LarkRun } from "./chat.ts";
 import { control } from "./routing.ts";
 import { beside, inChinese } from "../../reply-style.ts";
@@ -22,7 +23,7 @@ const SPAWN_WAIT_MS = 90_000;
 const back = (chat: string, me: string) => "shikigami lark handoff " + chat + " --to " + me;
 const en = {
   taken: (owner: string, chat: string, me: string) => "shikigami lark: nothing changed. " + owner + " has the whole direct chat " + chat + " and is running. For a matter of your own just use shikigami lark send or reply: the answer comes to you, and the chat stays there. To have the whole chat, ask that session to hand it over: ocs dm " + owner + " \"…\", then it runs " + back(chat, me) + ". Your user can also move it in the Shikigami app",
-  answering: (owner: string) => "shikigami lark: not sent. That message woke " + owner + ", which answers it. Pass on what matters with: ocs dm " + owner + " \"…\". Something of your own goes without a quote: shikigami lark send",
+  answering: (owner: string) => owner === ONCALL ? "shikigami lark: not sent. On-call has the chat and is answering that message. Something of your own goes without a quote: shikigami lark send" : "shikigami lark: not sent. That message woke " + owner + ", which answers it. Pass on what matters with: ocs dm " + owner + " \"…\". Something of your own goes without a quote: shikigami lark send",
   passed: (owner: string, id: string) => "shikigami lark: not sent. " + id + " was passed to " + owner + ", and only that session answers it. Pass on what matters with: ocs dm " + owner + " \"…\"",
   keep: (chat: string) => "shikigami lark: this whole chat was handed to you, so nothing was changed. To stop following it: shikigami lark unwatch " + chat,
   released: (chat: string, n: number) => "shikigami lark: no longer following " + chat + " (" + n + " watched message(s) ended); no session has it now",
@@ -58,7 +59,7 @@ const en = {
 };
 const zh: typeof en = {
   taken: (owner, chat, me) => "shikigami lark: 没有改动。这个私聊（" + chat + "）整个归 " + owner + "，它还在运行。只说你自己的事，直接用 shikigami lark send 或 reply，对方的回答会叫醒你，聊天还归它。要整个接过来，请它交给你：ocs dm " + owner + " \"…\"，由它运行 " + back(chat, me) + "。用户也可以在式神 App 里改",
-  answering: (owner) => "shikigami lark: 没有发出。那条消息叫醒的是 " + owner + "，由它来回。要转告的事用：ocs dm " + owner + " \"…\"。你自己的事不引用，直接发：shikigami lark send",
+  answering: (owner) => owner === ONCALL ? "shikigami lark: 没有发出。这个聊天由值班接待，那条正由值班来回。你自己的事不引用，直接发：shikigami lark send" : "shikigami lark: 没有发出。那条消息叫醒的是 " + owner + "，由它来回。要转告的事用：ocs dm " + owner + " \"…\"。你自己的事不引用，直接发：shikigami lark send",
   passed: (owner, id) => "shikigami lark: 没有发出。" + id + " 已经转给 " + owner + "，只有它能回这条。要转告的事用：ocs dm " + owner + " \"…\"",
   keep: (chat) => "shikigami lark: 这个私聊整个交给了你，没有改动。不再跟进用：shikigami lark unwatch " + chat,
   released: (chat, n) => "shikigami lark: 不再跟进 " + chat + "（结束了 " + n + " 条在盯的消息），现在没有会话负责它",
@@ -135,7 +136,7 @@ export async function targetOf(state: WakeState, args: readonly string[], run: L
 export interface Direct { chat: string; peer?: string; name: string; /** Only in the other chat apps: Lark's groups are followed with `party join`. */ group?: true; all?: true; latest: { id: string; position: number | null; thread: string | null } }
 /** Agent party's share of the move (party/party.ts), inside the same change: whose binding it was, and the way back. */
 export type HandParty = (state: WakeState, chat: string, to: string) => { from?: string; back: (state: WakeState) => void };
-export type Undo = { watches: Watch[]; things: Thing[]; queued: Record<string, string>; sent: Record<string, string>; added?: string; party: (state: WakeState) => void };
+export type Undo = { watches: Watch[]; things: Thing[]; oncall?: Given[]; queued: Record<string, string>; sent: Record<string, string>; added?: string; party: (state: WakeState) => void };
 
 /** `to` has the chat from here on, with all that its last session had there, in one change of the state. What other sessions wait for
  * stays theirs. Whom it was taken from, and how to undo it. */
@@ -143,7 +144,7 @@ export function moveChat(env: NodeJS.ProcessEnv, d: Direct, to: string, handPart
   return updateState(env, P, (state) => {
     const here = state.watches.filter((w) => w.chat === d.chat && w.expires > now), bound = handParty(state, d.chat, to);
     const senders = Object.entries(state.senders ?? {}).filter(([, s]) => s.chat === d.chat);
-    const undo: Undo = { watches: structuredClone(here), things: structuredClone(thingsIn(state, d.chat, now)), queued: Object.fromEntries((state.queue ?? []).map((q) => [q.id, q.owner])), sent: Object.fromEntries(senders.map(([id, s]) => [id, s.owner])), party: bound.back };
+    const undo: Undo = { watches: structuredClone(here), things: structuredClone(thingsIn(state, d.chat, now)), ...(state.oncall?.[d.chat] !== undefined ? { oncall: structuredClone(state.oncall[d.chat]!) } : {}), queued: Object.fromEntries((state.queue ?? []).map((q) => [q.id, q.owner])), sent: Object.fromEntries(senders.map(([id, s]) => [id, s.owner])), party: bound.back };
     const old = here.find((w) => w.sole !== undefined)?.owner, before = [old, bound.from, by].filter((o) => o !== undefined), theirs = (o: string) => o === to || same(o, before.map((x) => x.toLowerCase()));
     const mine = here.filter((w) => theirs(w.owner)), from = [...new Set([...mine.map((w) => w.owner), ...(old !== undefined ? [old] : []), ...(bound.from !== undefined ? [bound.from] : [])])].filter((o) => o !== to);
     // Of another session's watch on the very newest message only the listening is taken: what answers it is still that session's.
@@ -151,6 +152,10 @@ export function moveChat(env: NodeJS.ProcessEnv, d: Direct, to: string, handPart
     for (const w of here) { w.p2p = d.group !== true; delete w.sole; if (theirs(w.owner) || w === last) { w.owner = to; delete w.once; } }
     for (const [, s] of senders) if (theirs(s.owner)) { s.owner = to; delete s.looked; }
     for (const o of from) moveThings(state, o, to, d.chat, now);
+    // What on-call had there and has not answered is the session's now.
+    moveWatches(state, ONCALL, to, d.chat);
+    giveBack(state, d.chat, givenIn(state, d.chat).filter((x) => x.position !== undefined && state.chats["user:" + d.chat] !== undefined).map((x) => x.id), to, now);
+    for (const x of givenIn(state, d.chat)) x.to = to;
     if (last === undefined) {
       // Nobody waited for anything: listen from the newest message on.
       last = { id: d.latest.id, chat: d.chat, as: "user", owner: to, created: now, expires: now, position: d.latest.position, thread: d.latest.thread, chatWide: true, p2p: d.group !== true, replies: [], ...(P.reactions === true ? { reactions: reactionsSince(now) } : {}) };
@@ -184,6 +189,7 @@ export function moveBack(env: NodeJS.ProcessEnv, chat: string, to: string, undo:
     for (const [id, owner] of Object.entries(undo.sent)) if (state.senders?.[id] !== undefined) state.senders[id]!.owner = owner;
     for (const q of state.queue ?? []) q.owner = undo.queued[q.id] ?? q.owner;
     for (const t of undo.things) if (state.things?.[t.id] !== undefined) state.things[t.id] = t;
+    if (undo.oncall !== undefined) state.oncall = { ...state.oncall, [chat]: undo.oncall };
     if (undo.added !== undefined) state.watches = state.watches.filter((w) => w.id !== undo.added);
     undo.party(state);
   });

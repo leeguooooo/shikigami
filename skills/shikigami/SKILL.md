@@ -159,6 +159,8 @@ shikigami lark unwatch <oc_chat>                                       # yours, 
   `--urgent '<why>'` before the `--` only if waiting ten minutes does harm; an ordinary question is not urgent.
 - You are the host and the wake names matters of other sessions? If the message is about one, `pass` it on. If one message answers
   two, ask the other session with `ocs` and send one answer for both. The other person should see one person writing.
+- No session has the chat, but on-call covers it? Then on-call is the host: it answers what is new and passes on what is about your matter. Do not answer a message
+  that on-call is at; the command refuses it. A session that is closed leaves what it had open to the host: a wake that says so makes it yours.
 - `shikigami lark list <oc_chat>` (or `telegram list <chat>`, …) shows whose each matter is and what it waits for. Settled? `unwatch` your message.
 - Told that the session you gave a chat to is gone: read the chat, then answer, take it back or hand it to a new session. Nobody else will.
 - A chat was given to you: read the last messages first. Report to the session that gave it only when it is done or stuck, or

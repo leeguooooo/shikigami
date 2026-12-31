@@ -480,3 +480,20 @@ test("in a chat that the user switched off nothing is asked at the time, and a s
   expect([get("1"), get("2")].map((f) => [f.state, f.result])).toEqual([["done", "shut"], ["done", "shut"]]);
   await expect(followup(desk, ["add", "Lin", "tomorrow 9am", "is it done"], () => true, (x) => x ?? S, NOON)).rejects.toThrow("switched off “Lin”");
 });
+
+test("a session is in the middle of something with them: on-call asks once that is settled or it was quiet for ten minutes", async () => {
+  add();
+  const state = (waits: "them" | undefined, at: number) => updateState(process.env, (s) => { s.things = { t1: { id: "t1", chat: lin.chat, owner: S, title: "Timetable", since: at, at, ...(waits ? { waits } : {}) } }; });
+  state("them", t(24, 8, 58));
+  await round(t(24, 9));
+  expect([prompts, sent]).toEqual([[], []]);
+  state(undefined, t(24, 9, 2));
+  await round(t(24, 9, 3));
+  expect(sent).toHaveLength(1);
+  add("Friday 9am");
+  state("them", t(25, 8, 55));
+  await round(t(25, 9));
+  expect(sent).toHaveLength(1);
+  await round(t(25, 9, 5));
+  expect(sent).toHaveLength(2);
+});

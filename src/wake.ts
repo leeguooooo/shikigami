@@ -27,8 +27,9 @@ import { habits, inChinese, voiced } from "./reply-style.ts";
 import { isMarked, wayToWrite } from "./mark.ts";
 import { APPS, type ChatApp } from "./i18n.ts";
 import { voiceOf } from "./voice.ts";
-import { begins, moveThings, onlyAsked, thingCame, thingSent, thingsIn, tidyThings, typedThere, type Said, type Thing } from "./things.ts";
+import { ONCALL, begins, moveThings, onlyAsked, thingCame, thingSent, thingsIn, tidyThings, typedThere, type Said, type Thing } from "./things.ts";
 import type { Queued } from "./queue.ts";
+import { closedRound, giveBack, givenBack, givenRound, giveOncall, hostOf, follower, inherit, type Given } from "./host.ts";
 import type { Line, Sorted, Verdict } from "./triage.ts";
 import type { Activity, ChatError, ChatPlatform, ChatSource, CliRun, Identity, Message, Reaction } from "./platforms/types.ts";
 
@@ -207,6 +208,10 @@ export interface WakeState {
   things?: Record<string, Thing>;
   /** Messages of sessions that wait their turn (queue.ts). */
   queue?: Queued[];
+  /** direct chat → what came there for on-call while sessions wait in it too (host.ts). No text is kept. */
+  oncall?: Record<string, Given[]>;
+  /** The last look at whether the sessions with something open still run. */
+  lookedAt?: number;
   /** Messages of ours that no session has noted yet, with the matters they would answer if the user wrote them (things.ts). */
   typed?: Record<string, { at: number; things: Record<string, number> }>;
   /** direct chat → up to where it was read when its last watch ended: late answers are still looked for (late.ts). */
@@ -340,7 +345,7 @@ export function moveSenders(state: WakeState, chat: string | undefined, from: st
 /** Every live address → its session id; null when it could not be read. */
 export type Roster = ReadonlyMap<string, string> | null;
 /** Not on the roster, and of a kind that would be. */
-export const missing = (owner: string, live: Roster): boolean => { const k = owner.toLowerCase(); return live !== null && !k.includes("@") && !["agy", "cursor"].includes(k) && !live.has(k); };
+export const missing = (owner: string, live: Roster): boolean => { const k = owner.toLowerCase(); return live !== null && !k.includes("@") && !["agy", "cursor", ONCALL].includes(k) && !live.has(k); };
 export const sameSession = (a: string, b: string, live: Roster): boolean => a.toLowerCase() === b.toLowerCase() || (live?.get(a.toLowerCase()) !== undefined && live.get(a.toLowerCase()) === live.get(b.toLowerCase()));
 /** Is the session that sent a message still there? "hold": it was missed for the first time, so look again before somebody else is woken. */
 export function whereIs(env: NodeJS.ProcessEnv, claim: Claim, live: Roster, now: number, platform: ChatPlatform = defaultChatPlatform()): "here" | "gone" | "hold" {
@@ -399,7 +404,7 @@ export interface AlsoHere { owner: string; id: string; at: number }
 /** Other sessions that wrote in the chat within a day, the last one first: a message that answers nothing may be for them. */
 export async function alsoHere(state: WakeState, chat: string, owner: string, now: number, roster?: PollDeps["roster"]): Promise<AlsoHere[]> {
   const last = new Map<string, AlsoHere>();
-  for (const [id, s] of Object.entries(state.senders ?? {})) if (s.chat === chat && s.got !== true && s.owner !== owner && now - s.at < RECENT_MS && s.at >= (last.get(s.owner)?.at ?? 0)) last.set(s.owner, { owner: s.owner, id, at: s.at });
+  for (const [id, s] of Object.entries(state.senders ?? {})) if (s.chat === chat && s.got !== true && s.owner !== owner && s.owner !== ONCALL && now - s.at < RECENT_MS && s.at >= (last.get(s.owner)?.at ?? 0)) last.set(s.owner, { owner: s.owner, id, at: s.at });
   if (last.size === 0) return [];
   const live = await roster?.([owner, ...last.keys()]) ?? null;
   return [...last.values()].filter((x) => !missing(x.owner, live) && !sameSession(x.owner, owner, live)).sort((a, b) => b.at - a.at).slice(0, 3);
@@ -639,6 +644,8 @@ export interface NoteText {
   sorted?: (follower: string, why: string, id: string, chat: string) => string;
   /** Other sessions have matters in the chat that this one hosts. */
   others?: (things: readonly Thing[], id: string) => string;
+  /** For the session that has the chat: another one was closed with this open. */
+  heir?: (gone: string, chat: string, things: readonly Thing[]) => string;
   /** It names another session, and this one got the message. late: said only afterwards. */
   guessed?: (to: string, why: string, id: string, late?: true) => string;
   /** Heading of a reaction wake; a platform without it wakes on messages only. */
@@ -750,6 +757,8 @@ export interface PollDeps {
   roster?: (need: readonly string[]) => Promise<Roster>;
   /** Which session opened this one. */
   spawner?: (owner: string) => Promise<string | undefined>;
+  /** Does on-call answer in this direct chat now, and this message? */
+  oncall?: (state: WakeState, chat: string, message?: Message) => boolean;
   /** Somebody else reads this chat and wakes for this message (Lark's agent party). */
   grouped?: (state: WakeState, chat: string, message: Message, ids: PollDeps["selfIds"]) => boolean;
   env: NodeJS.ProcessEnv;
@@ -835,7 +844,7 @@ export async function wakeFor(deps: PollDeps, report: Pick<PollReport, "delivere
   if (!go) return "done";
   return handing(env, platform, [id], deps.log, async () => {
   const context = deps.context?.(watch.owner) ?? null, said = remembered(readState(env, platform).told?.[watch.owner], context, now()), told = said.includes("style"), about = deps.about?.(message, said, watch), way = wayThere(watch, message, platform, deps.text.replyStyle, said, env);
-  const now0 = readState(env, platform), others = watch.p2p === true && (handedTo(now0, watch.chat, now())?.owner === watch.owner || loose(watch, message, inThread)) ? thingsIn(now0, watch.chat, now()).filter((t) => t.owner !== watch.owner) : [];
+  const now0 = readState(env, platform), others = watch.p2p === true && (handedTo(now0, watch.chat, now())?.owner === watch.owner || loose(watch, message, inThread)) ? thingsIn(now0, watch.chat, now()).filter((t) => t.owner !== watch.owner && t.owner !== ONCALL) : [];
   const near = others.length === 0 && gone === undefined && why === undefined && deps.text.mayBe !== undefined && loose(watch, message, inThread) ? await alsoHere(readState(env, platform), watch.chat, watch.owner, now(), deps.roster) : [];
   const hint = platform.id === "lark" ? await conversationBrief({
     chat: watch.chat, group: watch.p2p !== true, me: deps.selfIds[watch.as],
@@ -940,6 +949,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     const ended = state.watches.filter((w) => w.expires <= now());
     state.watches = state.watches.filter((w) => w.expires > now());
     tidyThings(state, now());
+    if (state.oncall !== undefined) givenRound(state, now(), (chat) => deps.oncall?.(state, chat) === true);
     // A watch from before reactions were followed starts now: what is already there is not replayed.
     if (platform.reactions === true) for (const w of state.watches) {
       if (typeof w.reactions?.since !== "number" || !Array.isArray(w.reactions.seen)) w.reactions = reactionsSince(now());
@@ -957,6 +967,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   });
   if (pruned > 0) deps.log("expired " + pruned + " watch(es)");
   if (deps.full !== false) report.delivered += settleUnclear(env, deps.log, platform, now());
+  if (deps.full !== false) await closedRound(deps, () => readState(env, platform), (change) => updateState(env, platform, change), platform);
   let snapshot = readState(env, platform);
   report.watches = snapshot.watches.length;
   if (snapshot.watches.length === 0) return report;
@@ -1027,8 +1038,19 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   snapshot = readState(env, platform);
 
   const own = (m: Message, as: Identity) => m.sender?.id !== undefined && ([] as Array<string | undefined>).concat(deps.selfIds[as]).includes(m.sender.id);
-  /** Wakes the session of a watch. Is it closed, the one that opened it takes over in this chat; is there none, the user hears of it. */
+  /** For on-call, which answers it (host.ts). Not any more: for the session that wrote there last, or the user hears of it. */
+  const forOncall = async (m: Message, w: Watch): Promise<"done" | "retry"> => {
+    const state = readState(env, platform), id = String(m.message_id), answers = deps.oncall?.(state, w.chat, m) === true, next = answers ? undefined : follower(state, w.chat, now());
+    if (state.inflight.includes(id)) return "retry";
+    if (state.handled.includes(id) || deps.allowWatch?.(state, w, m, deps.selfIds) === false) return "done";
+    if (next !== undefined) return wake(m, next, false);
+    updateState(env, platform, (s) => { giveOncall(s, m, w.chat, now()); if (!answers) giveBack(s, w.chat, [id], undefined, now()); });
+    deps.log(id + " in " + w.chat + (answers ? " is for on-call" : ": nobody is there for it"));
+    return "done";
+  };
+  /** Wakes the session of a watch. Is it closed, the host of the chat has what it waited for, else the one that opened it; is there none, the user hears of it. */
   const wake = async (m: Message, w: Watch, inThread: boolean, why?: string): Promise<"done" | "retry"> => {
+    if (w.owner === ONCALL) return forOncall(m, w);
     const state = readState(env, platform), id = String(m.message_id), plain = () => wakeFor(deps, report, m, w, inThread, undefined, why);
     if (deps.roster === undefined || handedTo(state, w.chat, now())?.owner === w.owner || state.handled.includes(id) || deps.allowWatch?.(state, w, m, deps.selfIds) === false) return plain();
     const live = await deps.roster([w.owner]), at = ownerIs(env, w.owner, live, now(), platform);
@@ -1037,6 +1059,13 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       // Back: what it missed was in its inbox.
       if (state.orphans?.[w.chat]?.owner === w.owner) updateState(env, platform, (s) => { const x = s.orphans?.[w.chat]; if (x !== undefined) x.items = []; });
       return plain();
+    }
+    const host = w.p2p === true ? hostOf(state, w.chat, now(), (chat) => deps.oncall?.(state, chat, m) === true) : undefined;
+    if (host !== undefined) {
+      const left = thingsIn(state, w.chat, now()).filter((t) => t.owner === w.owner);
+      updateState(env, platform, (s) => inherit(s, w.owner, host, w.chat, now()));
+      deps.log(w.owner + " is closed: " + host + " has the chat and what it had open in " + w.chat);
+      return host === ONCALL ? forOncall(m, w) : wakeFor(deps, report, m, { ...w, owner: host }, inThread, undefined, [why, deps.text.heir?.(w.owner, w.chat, left)].filter(Boolean).join("\n") || undefined);
     }
     const to = await heirOf(w.owner, live, deps.spawner);
     if (to !== undefined) {
@@ -1147,22 +1176,26 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
     const chat = all[0]!.chat, state = readState(env, platform), whole = handedTo(state, chat, now());
     // Another session waits there for its own matter: what does not answer that is for the one that has the chat.
     const routed = whole !== undefined && found !== null && found.owner !== whole.owner && !inThread && !(m.reply_to && (found.id === m.reply_to || found.replies.includes(m.reply_to))) ? whole : found;
+    const back = givenBack(state, chat, String(m.message_id));
+    if (back !== undefined) return wake(m, all.find((w) => w.owner === back) ?? { id: String(m.message_id), chat, as: all[0]!.as, owner: back, created: now(), expires: 0, position: null, thread: null, chatWide: false, p2p: true, replies: [], once: true }, inThread);
+    // On-call has the chat: it answers what belongs to no session's matter, and passes on what does.
+    const desk = whole === undefined && routed?.p2p === true && !inThread && loose(routed, m, false) && deps.oncall?.(state, chat, m) === true;
     const here = num(m.message_position) ?? Infinity, last = () => listed.filter((x) => own(x, all[0]!.as) && x.deleted !== true && x.msg_type !== "system" && (num(x.message_position) ?? Infinity) < here).sort((a, b) => num(a.message_position)! - num(b.message_position)!).at(-1)?.message_id ?? state.last?.[chat];
     const asked = () => (routed?.p2p === true && !inThread && !m.reply_to ? onlyAsked(state, chat, last(), now()) : undefined);
     let claim = claimOf(state, chat, [m.reply_to], now());
     if (claim === undefined && deps.topic !== undefined && routed !== null && routed.p2p === true && !inThread && whole === undefined && loose(routed, m, false)) {
       const to = await answers(state, m, routed, listed);
-      if (to !== null && "typed" in to) return byTopic(state, m, routed, to.typed, listed);
-      claim = to?.claim;
+      if (!desk && to !== null && "typed" in to) return byTopic(state, m, routed, to.typed, listed);
+      claim = to !== null && "claim" in to ? to.claim : undefined;
       const on = claim === undefined && !m.reply_to ? goesOn(state, chat, now()) : undefined;
       if (on?.passed === true && on.owner.toLowerCase() !== routed.owner.toLowerCase() && (await deps.roster?.([on.owner]) ?? null)?.has(on.owner.toLowerCase()) === true)
         return give(m, routed, on.owner, String(m.message_id), deps.text.picked?.(undefined, routed.owner, String(m.message_id), chat, "passed"), true);
       claim ??= asked();
       // It answers nothing that is known, and others wrote there too.
-      if (claim === undefined && deps.sort !== undefined && (await alsoHere(state, chat, routed.owner, now(), deps.roster)).length > 0) return unsettled(state, m, routed, String(m.message_id), listed);
+      if (!desk && claim === undefined && deps.sort !== undefined && (await alsoHere(state, chat, routed.owner, now(), deps.roster)).length > 0) return unsettled(state, m, routed, String(m.message_id), listed);
     }
     claim ??= asked();
-    if (claim === undefined) return routed === null ? null : wake(m, routed, inThread);
+    if (claim === undefined) return routed === null ? null : desk ? forOncall(m, routed) : wake(m, routed, inThread);
     const grouped = deps.grouped?.(state, chat, m, deps.selfIds) === true, theirs = claimWatch(state, claim, all[0]!.as);
     if (grouped && !inThread) return "done"; // the group's own round knows whose it is
     const others = all.filter((w) => w.owner !== claim.owner);
@@ -1171,7 +1204,11 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
       if (at === "hold") return "retry";
       if (at === "gone") {
         if (grouped) return "done";
-        const there = others.filter((w) => !missing(w.owner, live)), next = whole !== undefined && whole.owner !== claim.owner && whole.sole!.gone === undefined ? whole : inThread ? newest(there) : routeChatMessage(there, m, platform.matches);
+        if (!inThread && whole === undefined && theirs.thread === null && deps.oncall?.(state, chat, m) === true && all.some((w) => w.p2p === true)) {
+          updateState(env, platform, (s) => inherit(s, claim.owner, ONCALL, chat, now()));
+          return forOncall(m, theirs);
+        }
+        const there = others.filter((w) => w.owner !== ONCALL && !missing(w.owner, live)), next = whole !== undefined && whole.owner !== claim.owner && whole.sole!.gone === undefined ? whole : inThread ? newest(there) : routeChatMessage(there, m, platform.matches);
         if (next !== null) return wakeFor(deps, report, m, next, inThread, claim.owner);
       }
     }
@@ -1331,7 +1368,7 @@ export async function pollOnce(deps: PollDeps): Promise<PollReport> {
   const byOwner = new Map<string, Candidate[]>(), atNow = readState(env, platform);
   for (const r of reacted.values()) {
     const owner = due(atNow, r)?.w.owner;
-    if (owner !== undefined) byOwner.set(owner, [...(byOwner.get(owner) ?? []), r]);
+    if (owner !== undefined && owner !== ONCALL) byOwner.set(owner, [...(byOwner.get(owner) ?? []), r]);
   }
   if (reaction !== undefined) await each(byOwner, async ([owner, queue]) => { for (const item of queue) {
     const mine = (state: WakeState) => { const d = due(state, item); return d?.w.owner === owner ? d : null; };

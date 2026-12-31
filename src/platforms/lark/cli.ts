@@ -171,6 +171,7 @@ export function larkWake(lang: Locale): WakeCli {
     },
     roster: (env, need) => liveAddresses(env, undefined, undefined, { need, sure: true }),
     spawner: spawnerOf,
+    oncall: async () => { const { oncallAnswers } = await import("../host.ts"); return (state, chat, m) => oncallAnswers("lark", state, chat, m); },
     topic: async (env, m, typed, follower, chat) => {
       if (unmark(typed.content ?? "") !== (typed.content ?? "") || readSent(env).has(String(typed.message_id), typed.content ?? "", larkTime(typed.create_time))) return null; // an agent sent it, without a record of which
       const open = await roomsNow(env, follower);

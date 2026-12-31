@@ -9,6 +9,7 @@ import type { Desk } from "./oncall.ts";
 import { HOME } from "./people.ts";
 import { openAsks } from "./oncall-ask.ts";
 import { Sessions } from "../../sessions/index.ts";
+import { ONCALL } from "../../things.ts";
 
 /** `waits`: "me" for the user, else the name of a person or a session; none while it is being worked on. */
 export type Item = { id: string; what: string; owner: string; waits?: string; since: number; next?: string; chat?: string; at: number };
@@ -74,7 +75,8 @@ export function unfinish(desk: Desk, id: string): boolean {
 export interface Waits { watches: readonly (Watch & { app?: ChatApp })[] }
 export function waits(desk: Desk): Waits {
   const beside = desk.others.flatMap((d) => { try { return d.wake().watches.map((w: Watch) => ({ ...w, app: d.app })); } catch { return []; } });
-  return { watches: [...readState().watches, ...beside] };
+  // What on-call has from a closed session waits for no session.
+  return { watches: [...readState().watches, ...beside].filter((w) => w.owner !== ONCALL) };
 }
 /** What a chat in another app for work is called there. Sessions see this list, so whom the user talks to in private is not named. */
 export const nameBeside = (desk: Desk, chat: string): string => { for (const d of desk.others) { const t = HOME[d.app as ChatApp] === "work" && d.plan() ? d.plan().targets[chat] ?? d.rooms().find((r) => r.target.chat === chat)?.target : undefined; if (t) return t.name; } return ""; };

@@ -8,6 +8,7 @@
 import { chatPlatform } from "./platforms/index.ts";
 import type { ChatSource, CliRun, Message } from "./platforms/types.ts";
 import { claimOf, claimWatch, handedTo, heirOf, messageTime, noteOrphan, readState, SENT_KEEP_MS, updateState, wakeFor, whereIs, type Claim, type PollDeps, type WakeState } from "./wake.ts";
+import { ONCALL } from "./things.ts";
 
 export const LATE_MS = 10 * 60_000;
 /** Chats read after one list. The others wait for the next one. */
@@ -38,7 +39,7 @@ export interface LateDeps extends Omit<PollDeps, "activity" | "full"> {
 
 /** The last one first. */
 const sendersIn = (state: WakeState, chat: string, now: number): Claim[] =>
-  Object.entries(state.senders ?? {}).filter(([, s]) => s.chat === chat && s.got !== true && now - s.at < SENT_KEEP_MS).map(([id, s]) => ({ ...s, id })).reverse().sort((a, b) => b.at - a.at);
+  Object.entries(state.senders ?? {}).filter(([, s]) => s.chat === chat && s.got !== true && s.owner !== ONCALL && now - s.at < SENT_KEEP_MS).map(([id, s]) => ({ ...s, id })).reverse().sort((a, b) => b.at - a.at);
 /** The direct chats where an answer may still come and which nobody reads. */
 export function lateChats(state: WakeState, now: number): string[] {
   const read = new Set(state.watches.filter((w) => w.expires > now).map((w) => w.chat));

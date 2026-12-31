@@ -20,7 +20,7 @@ import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
 
 const ME = "wxid_me0001", LIN = "wxid_lin001", GROUP = "123456@chatroom";
-const before = process.env.OCS_HOME, checker = process.env.OCS_STOP_SLOP;
+const before = process.env.OCS_HOME, house = process.env.HOME, checker = process.env.OCS_STOP_SLOP;
 let busy = 0;
 let calls: string[][], history: object[], account: string, resolved: string | undefined, sendResult: { code: number | null; stdout: string };
 let desk: Desk, wechat: WechatDesk;
@@ -29,6 +29,8 @@ const lines = (view: { text: string }) => view.text.split("\n");
 
 beforeEach(() => {
   process.env.OCS_HOME = tempDir("oncall-wechat-ocs-");
+  // WeChat on this computer may be closed for maintenance just now.
+  process.env.HOME = tempDir("oncall-wechat-home-");
   // The style check for Chinese is not installed everywhere, and without it no Chinese goes out.
   const slop = process.env.OCS_STOP_SLOP = join(tempDir("slop-"), "slop");
   writeFileSync(slop, '#!/bin/sh\necho \'{"meta":{"mode":"chat"},"items":[{"id":"IM3","flagged":false}]}\'\n'); chmodSync(slop, 0o755);
@@ -50,7 +52,7 @@ beforeEach(() => {
   wechat = new WechatDesk(new WechatApi("wechat-use", run, (chat) => ({ expected_account: account, resolved_wxid: resolved ?? chat }), 1), tempDir("oncall-wechat-"));
   desk.others.push(wechat);
 });
-afterEach(() => { desk.db.close(); wechat.db.close(); if (checker === undefined) delete process.env.OCS_STOP_SLOP; else process.env.OCS_STOP_SLOP = checker; if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
+afterEach(() => { desk.db.close(); wechat.db.close(); if (house === undefined) delete process.env.HOME; else process.env.HOME = house; if (checker === undefined) delete process.env.OCS_STOP_SLOP; else process.env.OCS_STOP_SLOP = checker; if (before === undefined) delete process.env.OCS_HOME; else process.env.OCS_HOME = before; });
 
 test("WeChat starts on standby, covers named chats only, and starts over with another account", async () => {
   await wechat.round(desk);

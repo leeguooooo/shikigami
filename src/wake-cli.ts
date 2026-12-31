@@ -19,7 +19,7 @@ import {
 } from "./wake.ts";
 import { settleInflight } from "./unsettled.ts";
 import { enqueue, halfSaid, queueRound, sendsQueued, tellCut, type Turn } from "./queue.ts";
-import { chatView, othersLine, type Said, type Thing } from "./things.ts";
+import { chatView, heirLine, ONCALL, othersLine, type Said, type Thing } from "./things.ts";
 import { History } from "./sessions/history.ts";
 import { goHome } from "./place.ts";
 import { acquireLock, replaceFile } from "./store.ts";
@@ -101,6 +101,8 @@ export interface WakeText extends NoteText {
   none: string;
   /** `list <chat, message or address>` found nothing. */
   nobody: (what: string) => string;
+  /** On-call has this direct chat, and answers what belongs to no session. */
+  oncallHost: string;
   statusWatches: (n: number, chats: number) => string;
   autostartOn: (where: string) => string;
   autostartOff: (removed: boolean) => string;
@@ -162,6 +164,8 @@ export interface WakeCli {
   roster?(env: NodeJS.ProcessEnv, need: readonly string[]): Promise<import("./wake.ts").Roster>;
   /** Which session opened this one. */
   spawner?(env: NodeJS.ProcessEnv, owner: string): Promise<string | undefined>;
+  /** Whether on-call answers in a direct chat (platforms/host.ts). */
+  oncall?(): Promise<NonNullable<import("./wake.ts").PollDeps["oncall"]>>;
   /** Text in the user's language. */
   L: WakeText;
   /** The platform's CLI, or null when it is not installed. */
@@ -398,14 +402,16 @@ function resolveOwner(explicit: string | undefined, L: WakeText, env: NodeJS.Pro
 
 
 /** `only`: a chat, a message or the address of a session. */
-function listWatches(json: boolean, L: WakeText, env: NodeJS.ProcessEnv, only?: string): void {
+async function listWatches(json: boolean, L: WakeText, env: NodeJS.ProcessEnv, only?: string): Promise<void> {
   const key = only?.toLowerCase(), about = (x: { chat: string; owner: string }) => key === undefined || x.chat === only || x.owner.toLowerCase() === key;
   const watches = readState(env, P).watches.filter((w) => w.expires > Date.now() && (about(w) || w.id === only));
   // Who follows the whole chat is the answer too, when somebody asks about one. JSON stays the list of watches.
   const follows = only === undefined ? [] : (cli.status?.(env).follows ?? []).filter(about);
   for (const f of follows) (json ? console.error : console.log)(f.line);
   if (json) { console.log(JSON.stringify(watches)); return; }
-  const view = only !== undefined && P.ids.chat.test(only) ? chatView(readState(env, P), P.id, only) : undefined;
+  const oncall = only !== undefined && P.ids.chat.test(only) ? await cli.oncall?.() : undefined;
+  const view = only !== undefined && P.ids.chat.test(only) ? chatView(readState(env, P), P.id, only, oncall?.(readState(env, P), only) === true ? { oncall: true } : null) : undefined;
+  if (view?.host != null && "oncall" in view.host) console.log(L.oncallHost);
   for (const t of view?.things ?? []) console.log(["\"" + t.title + "\"", "→ " + t.session, t.waits === "them" ? "waits for them" + (t.asked ? ": " + t.asked : "") : t.waits === "us" ? "waits for us" : "", t.moved ? "from " + t.moved.from : ""].filter((s) => s !== "").join("  "));
   for (const q of view?.queue ?? []) console.log("\"" + q.text.replace(/\s+/g, " ").slice(0, 80) + "\"  → " + q.session + "  waits its turn (" + q.id + ")");
   if (watches.length + follows.length === 0) { console.log(only === undefined ? L.none : L.nobody(only)); return; }
@@ -445,7 +451,7 @@ function writePoller(record: PollerRecord, env: NodeJS.ProcessEnv): void {
     const owners = [...new Set([...live.map((w) => w.owner), ...extra.owners])];
     const running = owners.length === 0 ? new Map<string, string>() : await liveAddresses(env);
     // Only local session addresses: name@peer, the agy / cursor receivers are not in `ocs who`'s local list.
-    const missing = owners.filter((o) => running !== null && !o.includes("@") && !["agy", "cursor"].includes(o.toLowerCase()) && !running.has(o.toLowerCase()));
+    const missing = owners.filter((o) => running !== null && !o.includes("@") && !["agy", "cursor", ONCALL].includes(o.toLowerCase()) && !running.has(o.toLowerCase()));
     const parked = state.parked ?? {}, unclear = state.unclear ?? {};
     // How much each live Claude wake target re-reads on every wake (read-only; nothing when unknown).
     const contexts: Record<string, number> = {};
@@ -727,7 +733,8 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
       stamp("auth failure: " + error.type + " " + error.subtype + " " + error.message);
       for (const owner of new Set(owners)) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
     };
-    const text: NoteText = { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: L.styleAgain ?? (/\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en), quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late, again: L.again, wrote: L.wrote, mayBe: L.mayBe, others: (rows, id) => othersLine(P.id, rows, id, /\p{Script=Han}/u.test(L.replyStyle ?? "") && !/\p{Script=Hiragana}/u.test(L.replyStyle ?? "")), senderGone: L.senderGone, inherited: L.inherited, picked: L.picked, byHand: L.byHand, sorted: L.sorted, guessed: L.guessed, reaction: L.reaction, ...(L.cut !== undefined ? { cutWithVoice: L.cut } : {}) };
+    const text: NoteText = { replied: L.replied, matched: L.matched, replyHint: L.replyHint, replyStyle: L.replyStyle, styleAgain: L.styleAgain ?? (/\p{Script=Han}/u.test(L.replyStyle ?? "") ? styleAgain.zh : styleAgain.en), quoted: L.quoted, onlyLark: L.onlyLark, stop: L.stop, ended: L.ended, whole: L.whole, late: L.late, again: L.again, wrote: L.wrote, mayBe: L.mayBe, heir: (gone, chat, rows) => heirLine(P.id, gone, chat, rows, /\p{Script=Han}/u.test(L.replyStyle ?? "") && !/\p{Script=Hiragana}/u.test(L.replyStyle ?? "")), others: (rows, id) => othersLine(P.id, rows, id, /\p{Script=Han}/u.test(L.replyStyle ?? "") && !/\p{Script=Hiragana}/u.test(L.replyStyle ?? "")), senderGone: L.senderGone, inherited: L.inherited, picked: L.picked, byHand: L.byHand, sorted: L.sorted, guessed: L.guessed, reaction: L.reaction, ...(L.cut !== undefined ? { cutWithVoice: L.cut } : {}) };
+    const oncall = await cli.oncall?.();
     const roster = cli.roster === undefined ? undefined : (need: readonly string[]) => cli.roster!(env, need);
     // Lark says more about who wrote; how to speak of those who come up is told in every app.
     const { spokenOf } = await import("./platforms/index.ts"), called = await spokenOf(P.id, env), zh = /\p{Script=Han}/u.test(L.replyStyle ?? "");
@@ -749,7 +756,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
         if (began - idsAt > own.again) { own = knownIds(own.ids, await cli.selfIds(run)); idsAt = began; }
         try {
           const report = await pollOnce({
-            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: own.ids, allowWatch: cli.allowWatch, allowReaction: cli.allowReaction, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env), rest: ears && ((chat, read) => ears.rest(chat, read)), grouped: cli.grouped, roster, spawner: cli.spawner && ((owner) => cli.spawner!(env, owner)),
+            env, run, full, platform: P, now: Date.now, log: stamp, selfIds: own.ids, allowWatch: cli.allowWatch, allowReaction: cli.allowReaction, patient: cli.patient, aside: cli.aside, activity: cli.activity?.(env), rest: ears && ((chat, read) => ears.rest(chat, read)), grouped: cli.grouped, roster, ...(oncall !== undefined ? { oncall } : {}), spawner: cli.spawner && ((owner) => cli.spawner!(env, owner)),
             topic: cli.topic && ((m, typed, follower, chat) => cli.topic!(env, m, typed, follower, chat)),
             sort: cli.sort && ((x) => cli.sort!(env, x)),
             text,
@@ -757,7 +764,7 @@ function runDm(owner: string, text: string, env: NodeJS.ProcessEnv, later = fals
             context: (owner) => claudeMemory(owner, env), about: (m, told, w) => cli.about?.(env, m, told, w) ?? called?.(m.content ?? "", told, zh ? "zh" : "en") ?? { lines: [], tells: [] },
             authFailed: async (owners, error) => {
               stamp("auth failure: " + error.type + " " + error.subtype + " " + error.message);
-              for (const owner of owners) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
+              for (const owner of owners) if (owner !== ONCALL) await runDm(owner, L.authFailed(error.type + (error.subtype ? "/" + error.subtype : "")), clean);
             },
           });
           const extra = cli.round === undefined ? { errors: [], active: false, delivered: 0 }

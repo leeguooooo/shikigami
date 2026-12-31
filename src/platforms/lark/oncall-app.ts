@@ -97,6 +97,7 @@ import { smallOf } from "../../confined.ts";
 import { LEVELS, levelOf, setLevel } from "../../triage.ts";
 import { Notices } from "./oncall-notices.ts";
 import { atMac, locked } from "../../presence.ts";
+import { ONCALL } from "../../things.ts";
 
 export const PROTOCOL = 1;
 const PUSH_MS = 3_000, FRONT_MS = 6_000, BEHIND_MS = 60_000, RUN_MS = 10_000, ROSTER_MS = 30_000, NAMES_MS = 60_000, FIRST_MS = 6_000, FOUND_MS = 60_000, SIGNING_MS = 10 * 60_000, FACES_MS = 15_000, UNNAMED_MS = 10 * 60_000, LINE_MAX = 256 * 1024;
@@ -581,7 +582,7 @@ export class AppSession {
     };
     for (const m of members) put(m.chat, m.owner, "follows", 0, true, m.title);
     const followed = new Set(members.map((m) => m.chat)), pass = new Map<string, { from: string; to: string }>();
-    for (const w of state.watches) if (w.expires > now) {
+    for (const w of state.watches) if (w.expires > now && w.owner !== ONCALL) {
       put(w.chat, w.owner, w.sole ? "follows" : "waits", w.answered ?? w.created, followed.has(w.chat) || (w.p2p !== true && w.sole === undefined && this.target(this.desk, w.chat)?.scope !== "person"), w.sole?.name, w.sole?.peer);
       const from = w.sole?.from;
       if (from !== undefined && idOf(from) !== idOf(w.owner)) pass.set(from + ">" + w.owner, { from: idOf(from), to: idOf(w.owner) });

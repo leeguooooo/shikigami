@@ -34,6 +34,8 @@ import { troubleText, type RunTrouble } from "../../run-trouble.ts";
 import { selfTyped } from "../../idle.ts";
 import { reaches } from "../../sessions/put-state.ts";
 import { messageTime, updateState } from "../../wake.ts";
+import { talking } from "../../queue.ts";
+import { ONCALL } from "../../things.ts";
 
 /** How it ended, or why one time was left out. */
 export type Result = "answered" | "settled" | "asked" | "you" | "quiet" | "no" | "lapsed" | "cancelled" | "account" | "check" | "run" | Exclude<RunTrouble, "failed"> | "grave" | "sent" | "front" | "unsent" | "pace" | "left" | "shut";
@@ -498,6 +500,9 @@ async function step(main: Desk, desk: Desk, f: Followup, at: number): Promise<vo
     if (f.run) desk.set("cancel:" + f.run, true);
     return settle(main, desk, f, "shut", at);
   }
+  // A session is in the middle of something there: this waits until that is settled or the chat was quiet for a while.
+  const turn = f.scope === "person" && f.now === undefined && !late(f, at) && ["set", "ready"].includes(f.state) && talking(desk.wake(), f.chat, ONCALL, at);
+  if (turn && at >= f.due) return;
   switch (f.state) {
     case "set": return at < f.due || at < (f.held?.until ?? 0) || (await waits(main, desk, f, at)) ? undefined : begin(main, desk, f, at);
     case "drafting": return collect(main, desk, f, at);
