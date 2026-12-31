@@ -365,7 +365,7 @@ func (c *Client) tell(failed error) {
 }
 
 func (c *Client) greeting(lang string) map[string]any {
-	m := map[string]any{"do": "hello", "protocol": protocol, "people": true, "apps": desk.Apps}
+	m := map[string]any{"do": "hello", "protocol": protocol, "people": true, "apps": desk.Apps, "cards": desk.Cards}
 	if c.Pairing != nil {
 		m["phones"] = true
 	}

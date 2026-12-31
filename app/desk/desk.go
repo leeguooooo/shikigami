@@ -545,7 +545,7 @@ type Spoken struct {
 // Outcome is one thing that came of it: what Kind says of Act, which are in
 // src/platforms/talk.ts.
 type Outcome struct {
-	Kind, Act string
+	Kind, Act string // Kind is one of Cards
 	Things    []Whom
 	Total     int    // of a list that shows only its beginning
 	Name      string // what the user called it
@@ -563,6 +563,13 @@ type Outcome struct {
 	Text      string // an answer in words
 	Rows      []Row
 	Day, Ref  string // today, yesterday or week, and the report to open
+}
+
+// Cards are the kinds of an Outcome that this app can show. It says so in its
+// greeting, so that a newer service answers with none that it would not know.
+var Cards = []string{
+	"waiting", "covered", "did", "ask", "pick", "nobody", "already", "failed", "unclear", "page", "later",
+	"state", "app", "person", "day", "due", "matter", "help", "which", "missing",
 }
 
 // Row is a line of an answer. Kind and Ref are what it is from: a matter, date,

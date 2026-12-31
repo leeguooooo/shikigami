@@ -497,6 +497,9 @@ func TestNoPeople(t *testing.T) {
 	if on, _ := sift([]byte(`{"id":1,"do":"hello","protocol":1,"apps":["lark","slack"]}`)); !strings.Contains(string(on), `"apps":["lark","slack"]`) {
 		t.Errorf("which apps the phone knows is lost: %s", on)
 	}
+	if on, _ := sift([]byte(`{"id":1,"do":"hello","protocol":1,"cards":["did"]}`)); !strings.Contains(string(on), `"cards":["did"]`) {
+		t.Errorf("which cards the phone knows is lost: %s", on)
+	}
 	for _, v := range []string{"pp-set", "pp-say", "pp-link", "pp-undo", "pp-mark"} {
 		if on, _ := sift([]byte(`{"id":1,"do":"act","act":{"do":"` + v + `"}}`)); on != nil {
 			t.Errorf("a phone may %s", v)
