@@ -129,7 +129,7 @@ sh app/sign-cli.sh --publish v<version>   # and adds them to the release
 ```
 
 `install.sh`, and with it every update, prefers these and takes the usual ones where they are missing or a check fails.
-Homebrew has the usual ones.
+The Homebrew tap takes them within a quarter of an hour.
 
 Small updates are made from the last three versions. Their archives stay on that Mac, in
 `~/Library/Application Support/shikigami-autorelease/archives`, about 300 MB (`archives.sh`). One that is missing is
