@@ -160,7 +160,9 @@ func (m *Model) Phone(r Remote) {
 		m.asking()
 		m.tuneDialog()
 		m.signInDialog()
+		m.shareDialog()
 		m.sealDialog()
+		m.backDialog()
 	})
 }
 

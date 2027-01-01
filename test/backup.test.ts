@@ -313,7 +313,7 @@ test("save and open on the command line", async () => {
 });
 
 /** What stays as it is: what this computer is doing, looked up again when needed, or waits for an answer now. */
-const STAYS = new Set(`tab-answers waits-told
+const STAYS = new Set(`tab-answers waits-told same-only
   gap gap-seen
   lately-seen phone:lost site-shown site-ended site-try: site-held: site-log share: same-shown same-ended same-try: account-first awaits-seen set-up-in absent: absentAt again-tried alert: answer-count answer: greet-line greet-sent answers-read: hung inbound-asked ask: asked-back: asks-me: at-door: board-over: board-used board: handover notice: moment: moments-tried moments-send notify-asks phone:want sending-group: sends: standing: talk: waits-looked waits-tried waits-wanted waits: wechat-news notes-alone ask: asked-at asked-login asks backup-failed backup-last begun begun-trial block cancel: commandError deaf delegate-wish: digest-message digest-own digest-tried direct: dispatch drill error
   faces failing first-use flying: followHalt followSeq free: freeWith fuse generation handed heartbeat held inside: job: lastPoll lastSelf learning leave-back link-script link-secret looked mac menu mine: moved moved-lark moved-people name: notify-allowed notify-app notify-start open: opened ours

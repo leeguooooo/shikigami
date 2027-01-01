@@ -9,6 +9,7 @@ import { ends, rootOf, standings } from "../daily-ends.ts";
 import { split, told, wondered } from "../daily-kin.ts";
 import { dayOf, look as datesOf, type Time } from "../dates.ts";
 import { localeOf, type Locale } from "../i18n.ts";
+import { meetingsIn } from "../meetings.ts";
 import { Matters, memoryPath, type Agreed, type Folk, type Hit, type Page, type Session, type Sources, type Thing } from "../matters.ts";
 import { NONE, wordOf } from "../memory-words.ts";
 import { originLine, type Origin } from "../memory-origin.ts";
@@ -83,7 +84,7 @@ export function sourcesOf(desk: () => Pick<Desk, "db" | "get">, env: NodeJS.Proc
     kept: () => (existsSync(path) ? new Map([...ends((ledger ??= new Ledger(path)))].flatMap(([id, e]) => (e.over ? [] : [[id, e.at] as const]))) : new Map()),
     people: () => folk(desk(), localeOf(desk().get("locale"))),
     dates: () => agreed(env),
-    notes: noteReader(notes), sessions: all,
+    notes: noteReader(notes), sessions: all, meetings: () => meetingsIn(env),
     said: (q) => history().share(q),
     mentions: (address, text) => { const s = all().find((x) => x.address === address); return s !== undefined && history().says(s.id, text); },
   };
@@ -158,16 +159,16 @@ export function memoryPage(desk: () => Desk, env: NodeJS.ProcessEnv = process.en
 
 const words: Record<Locale, { none: string; empty: string; weak: string; forgot: (t: string) => string; usage: string; gone: string; kinds: Record<Hit["kind"] | "chat", string>; why: Record<string, string>; waits: (w: string) => string; quiet: string; note: string }> = {
   zh: { none: "没找到。", empty: "还没有记下的事。式神日报每天整理一次，有了日报就有。", weak: "没有完全对得上的，这些可能有关：", forgot: (t) => "已忘掉「" + t + "」，以后也不会再整理出来。日报、聊天和会话记录都还在。", gone: "没有这件事。",
-    usage: "recall [<想找的话>] [--json] | recall show <编号> | recall forget <编号>", kinds: { matter: "事", person: "人", session: "会话", note: "笔记", chat: "聊天", date: "日程", word: "词", project: "项目" },
+    usage: "recall [<想找的话>] [--json] | recall show <编号> | recall forget <编号>", kinds: { matter: "事", person: "人", session: "会话", note: "笔记", chat: "聊天", date: "日程", word: "词", project: "项目", recording: "录音" },
     why: { with: "跟这个人聊的", asked: "在这里聊过", named: "这个人在聊天里", worked: "是它做的", cited: "会话里写到了这条笔记", agreed: "在同一个聊天里说定的", about: "说的是同一件事", topic: "日报里归在这一类", given: "日报里说到", project: "是这个项目的", titled: "标题里有", written: "结果里写到" }, waits: (w) => "等 " + w, quiet: "有一阵没动静", note: "只存在这台电脑上。" },
   en: { none: "Nothing found.", empty: "Nothing kept yet. It comes from the daily report, once a day.", weak: "Nothing fits fully. These may be related:", forgot: (t) => "Forgot “" + t + "”. It will not be put together again. The daily report, chats and sessions stay as they are.", gone: "No such matter.",
-    usage: "recall [<words>] [--json] | recall show <id> | recall forget <id>", kinds: { matter: "matter", person: "person", session: "session", note: "note", chat: "chat", date: "date", word: "word", project: "project" },
+    usage: "recall [<words>] [--json] | recall show <id> | recall forget <id>", kinds: { matter: "matter", person: "person", session: "session", note: "note", chat: "chat", date: "date", word: "word", project: "project", recording: "recording" },
     why: { with: "talked with them", asked: "talked about here", named: "took part in the chat", worked: "did the work", cited: "a session wrote about this note", agreed: "agreed in the same chat", about: "about the same thing", topic: "the daily report files it under this", given: "named in the daily report", project: "part of this project", titled: "in its title", written: "in what came of it" }, waits: (w) => "waiting for " + w, quiet: "nothing heard for a while", note: "Kept on this computer only." },
   ja: { none: "見つかりませんでした。", empty: "まだ記録がありません。日報から 1 日 1 回まとめます。", weak: "ぴったりのものはありません。関係がありそうなもの：", forgot: (t) => "「" + t + "」を忘れました。もう作り直しません。日報、チャット、セッションはそのままです。", gone: "その件はありません。",
-    usage: "recall [<探す言葉>] [--json] | recall show <番号> | recall forget <番号>", kinds: { matter: "件", person: "人", session: "セッション", note: "メモ", chat: "チャット", date: "予定", word: "言葉", project: "プロジェクト" },
+    usage: "recall [<探す言葉>] [--json] | recall show <番号> | recall forget <番号>", kinds: { matter: "件", person: "人", session: "セッション", note: "メモ", chat: "チャット", date: "予定", word: "言葉", project: "プロジェクト", recording: "録音" },
     why: { with: "この人と話した", asked: "ここで話した", named: "チャットにいた", worked: "作業した", cited: "セッションがこのメモに触れた", agreed: "同じチャットで決まった", about: "同じ件の予定", topic: "日報でこの分類", given: "日報に出てきた", project: "このプロジェクトの件", titled: "題名にある", written: "結果に書いてある" }, waits: (w) => w + "待ち", quiet: "しばらく動きなし", note: "このパソコンにだけ保存しています。" },
   es: { none: "No se ha encontrado nada.", empty: "Aún no hay nada guardado. Sale del informe diario, una vez al día.", weak: "Nada encaja del todo. Esto puede tener que ver:", forgot: (t) => "Olvidado: «" + t + "». No se volverá a crear. El informe diario, los chats y las sesiones siguen igual.", gone: "No existe ese asunto.",
-    usage: "recall [<palabras>] [--json] | recall show <id> | recall forget <id>", kinds: { matter: "asunto", person: "persona", session: "sesión", note: "nota", chat: "chat", date: "fecha", word: "palabra", project: "proyecto" },
+    usage: "recall [<palabras>] [--json] | recall show <id> | recall forget <id>", kinds: { matter: "asunto", person: "persona", session: "sesión", note: "nota", chat: "chat", date: "fecha", word: "palabra", project: "proyecto", recording: "grabación" },
     why: { with: "se habló con esta persona", asked: "se habló aquí", named: "estaba en el chat", worked: "hizo el trabajo", cited: "una sesión escribió sobre esta nota", agreed: "se acordó en el mismo chat", about: "trata de lo mismo", topic: "el informe diario lo clasifica así", given: "aparece en el informe diario", project: "es de este proyecto", titled: "está en el título", written: "está en el resultado" }, waits: (w) => "espera a " + w, quiet: "sin novedades desde hace tiempo", note: "Solo se guarda en este ordenador." },
 };
 const day = (ms: number) => { const d = new Date(ms), two = (n: number) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };

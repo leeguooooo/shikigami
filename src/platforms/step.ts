@@ -12,6 +12,8 @@ export interface Step {
   ask?: { label: string; secret?: boolean; like?: string }[];
   /** A page to open. It is the button of the step until the user went there; then `next` follows. */
   link?: { url: string; label: string; /** Goes to the clipboard first. */ copy?: string; /** The service opens it: the button sends this step instead. */ next?: string };
+  /** To be typed in on the page, or in the chat app itself. */
+  code?: string;
   /** What the button that sends `next` says, where it is not the usual. */
   button?: string;
   /** Another way to go on, as a second button. */

@@ -70,6 +70,7 @@ type Service struct {
 	over      map[string]bool   // what the user said of a matter in a report
 	called    map[string]string // and what they call one
 	n         int
+	back      int  // how often it was asked how far a sign-in is
 	sealed    int  // how often the Mac was asked about this phone
 	begun     bool // the first use, in the scene of it
 	scans     int
@@ -358,8 +359,12 @@ func (d *Service) needs(a desk.Action) (detail string, yes bool) {
 		return d.awayCard(a), true
 	case desk.ToolAdd, desk.ToolRemove, desk.ToolTry, desk.ToolGuard:
 		return d.toolDetail(a), true
-	case desk.NotesStart, desk.NotesNew, desk.NotesConnect, desk.BringTake, desk.BringUndo:
+	case desk.NotesStart, desk.NotesNew, desk.NotesConnect, desk.BringTake, desk.BringUndo, desk.RecRead, desk.RecLocal:
 		return "", true
+	case desk.RecAuto:
+		return "", d.s.Notes != nil && d.s.Notes.Recordings != nil && !d.s.Notes.Recordings.Auto
+	case desk.RecSkip:
+		return "", d.s.Notes != nil && d.s.Notes.Recordings != nil && slices.ContainsFunc(d.s.Notes.Recordings.List, func(r desk.Recording) bool { return r.ID == a.Text && r.Count > 0 })
 	case desk.DatesOn:
 		return "Lark\n" + mailbox, true
 	case desk.TodoLevel:
@@ -943,6 +948,11 @@ func (d *Service) apply(a desk.Action) error {
 			return errGone
 		}
 		s.AI.On, s.AI.Name, s.AI.Model, s.AI.Chosen, s.AI.Small = x.ID, x.Name, a.Text, true, small[x.ID]
+		if s.AI.Sorter == nil || s.AI.Sorter.ID != "ollama" {
+			s.AI.Sorter = &desk.SorterAI{ID: x.ID, Name: x.Name}
+		}
+	case desk.SortWith:
+		return sortWith(s, a)
 	case desk.SaveCopy:
 		return nil
 	case desk.OpenCopy:
@@ -992,6 +1002,15 @@ func (d *Service) apply(a desk.Action) error {
 	case desk.LearnAgain:
 		s.Net = reads(s.Net, a.App, func(r *desk.Reading) {
 			r.On, r.State, r.Why, r.Done, r.Total, r.Of, r.Minutes = true, "read", "", 0, 221, "chats", 5
+		})
+	case desk.LearnOn:
+		if a.ID != "" {
+			if err := sortWith(s, a); err != nil {
+				return err
+			}
+		}
+		s.Net = reads(s.Net, a.App, func(r *desk.Reading) {
+			r.State, r.Why, r.Left, r.Goes, r.Asks, r.First, r.Next = "read", "", 0, false, 0, 0, time.Time{}
 		})
 	case desk.LearnMore:
 		s.Net = reads(s.Net, a.App, func(r *desk.Reading) {
@@ -1072,7 +1091,8 @@ func (d *Service) apply(a desk.Action) error {
 		return d.tool(a)
 	case desk.NotesOpen:
 	case desk.NotesStart, desk.NotesUpdate, desk.NotesSync, desk.NotesRepos, desk.NotesNew, desk.NotesConnect, desk.NotesStop, desk.NotesCalm,
-		desk.BringLook, desk.BringShut, desk.BringBack, desk.BringFrom, desk.BringFolder, desk.BringWeb, desk.BringPaste, desk.BringRead, desk.BringOpen, desk.BringAll, desk.BringGroup, desk.BringOne, desk.BringPick, desk.BringTake, desk.BringUndo:
+		desk.BringLook, desk.BringShut, desk.BringBack, desk.BringFrom, desk.BringFolder, desk.BringWeb, desk.BringPaste, desk.BringRead, desk.BringOpen, desk.BringAll, desk.BringGroup, desk.BringOne, desk.BringPick, desk.BringTake, desk.BringUndo,
+		desk.RecLook, desk.RecShow, desk.RecShut, desk.RecOne, desk.RecAll, desk.RecOpen, desk.RecRead, desk.RecStop, desk.RecCalm, desk.RecDrop, desk.RecSkip, desk.RecUnskip, desk.RecAuto, desk.RecLocal:
 		return d.notes(a)
 	case desk.NoRex:
 		x := *s.Extras

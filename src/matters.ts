@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { flat, hash, type Matter, type Report } from "./daily.ts";
 import { chosen, NONE, plain, wordTies, type Choices, type Told, type WordWhy } from "./memory-words.ts";
+import { originOf, type Meeting } from "./meetings.ts";
 import type { Origin } from "./memory-origin.ts";
 import { apart, asked, PAIR, pieces, weigher } from "./pieces.ts";
 import { secretive } from "./secretive.ts";
@@ -13,7 +14,7 @@ import { secretive } from "./secretive.ts";
 export { asked, pieces };
 
 export type Circle = "work" | "life";
-export type Kind = "person" | "session" | "chat" | "note" | "date" | "word" | "project";
+export type Kind = "person" | "session" | "chat" | "note" | "date" | "word" | "project" | "recording";
 /** Why two things belong together. The app says it in the user's language. */
 export type Why = "with" | "named" | "worked" | "asked" | "cited" | "agreed" | "about" | WordWhy;
 export interface Link { kind: Kind; ref: string; app: string; name: string; at: number; why: Why }
@@ -34,6 +35,8 @@ export interface Sources {
   choices?(): Choices;
   people(): Folk[];
   notes(): Page[];
+  /** Recorded meetings that were read. */
+  meetings?(): Meeting[];
   sessions(): Session[];
   /** Which sessions said something with these pieces in it, and how many of them. */
   said(pieces: string[]): Map<string, number>;
@@ -52,6 +55,7 @@ export class Matters {
   readonly db: Database;
   private folk: Folk[] = [];
   private dates: Agreed[] = [];
+  private meetings: Meeting[] = [];
   private handed = new Map<string, string>();
   private kept = new Map<string, number>();
   private asOf = 0;
@@ -83,13 +87,14 @@ export class Matters {
   /** Takes in what changed since the last look. Nobody waits for an AI, and nothing runs while nobody looks. */
   sync(now = Date.now(), every = 60_000): void {
     if (this.asOf > 0 && now - this.asOf < every) return;
-    const reports = this.from.reports(), choices = this.from.choices?.() ?? NONE, people = this.from.people().filter((p) => !secretive(p.name)), notes = this.from.notes().filter((n) => !secretive(n.path + "\n" + n.title)), dates = (this.from.dates?.() ?? []).filter((d) => !secretive(d.title + "\n" + d.line));
+    const reports = this.from.reports(), choices = this.from.choices?.() ?? NONE, people = this.from.people().filter((p) => !secretive(p.name)), notes = this.from.notes().filter((n) => !secretive(n.path + "\n" + n.title)), dates = (this.from.dates?.() ?? []).filter((d) => !secretive(d.title + "\n" + d.line)), meetings = this.from.meetings?.() ?? [];
     this.db.transaction(() => {
       const changed = this.takeMatters(reports);
       this.takeList("person", people.map((p) => ({ ref: p.key, title: [p.name, ...p.names].join(" "), body: secretive(p.about) ? "" : p.about })));
       // A line with a password in it is not even indexed.
       const fresh = this.takeList("note", notes.map((n) => ({ ref: n.path, title: n.title, body: n.text.split("\n").filter((l) => !secretive(l)).join("\n") })));
       this.cite(notes, changed, fresh);
+      this.takeList("recording", meetings.map((m) => ({ ref: m.id, title: m.title, body: m.items.map((x) => [x.who, x.text, x.quote].join(" ")).join("\n") })));
       const came = this.takeList("date", dates.map((d) => ({ ref: d.id, title: d.title, body: d.line })));
       if (changed.size > 0 || came.size > 0 || this.mark("agree") !== AGREE) { this.agree(dates, people); this.setMark("agree", AGREE); }
       // Everybody who has a name is nobody's word.
@@ -99,6 +104,7 @@ export class Matters {
     this.choices = choices;
     this.folk = people;
     this.dates = dates;
+    this.meetings = meetings;
     this.kept = this.from.kept?.() ?? new Map();
     this.asOf = now;
   }
@@ -231,6 +237,7 @@ export class Matters {
     if (kind === "person") { const p = this.person(ref); return p && { ref: p.key, name: p.name, line: secretive(p.about) ? "" : p.about }; }
     if (kind === "note") { const n = this.from.notes().find((x) => x.path === ref); return n && { ref, name: n.title, at: n.at }; }
     if (kind === "date") { const d = this.dates.find((x) => x.id === ref); return d && { ref, name: d.title, line: d.line, at: d.at }; }
+    if (kind === "recording") { const m = this.meetings.find((x) => x.id === ref); return m && { ref, name: m.title, line: flat(m.items.map((x) => x.text).join(" · "), 200), at: m.at }; }
     if (kind !== "session") return undefined;
     const s = this.from.sessions().find((x) => x.address === ref || x.id === ref);
     return s && { ref: s.address, name: s.title, at: s.last };
@@ -275,6 +282,7 @@ export class Matters {
     else if (kind === "person") for (const t of this.list(ref).slice(0, most)) matter(t.id);
     else if (kind === "session") { const s = this.from.sessions().find((x) => x.address === ref || x.id === ref); if (s) add(session(s.address, s.title, s.last)); }
     else if (kind === "date") { const d = this.dates.find((x) => x.id === ref); if (d) add({ kind: "chat", app: d.app, name: d.where ?? "", who: d.who || "me", at: d.at, made: "ai", ref: d.chat }); }
+    else if (kind === "recording") { const m = this.meetings.find((x) => x.id === ref); if (m) add(originOf(m)); }
     else if (kind === "note") {
       const n = this.from.notes().find((x) => x.path === ref), from = n && /^>\s*(?:来源|Source)[：:]\s*(.+)$/im.exec(n.text)?.[1]?.trim();
       if (n) add({ kind: "note", name: n.path, at: n.at, ref: n.path });
@@ -328,6 +336,7 @@ export class Matters {
     for (const r of good) {
       if (r.kind === "matter") { const t = this.get(r.ref)!; out.push({ kind: "matter", ref: t.id, title: t.title, line: t.outcome, at: t.to }); }
       else if (r.kind === "date") { const d = this.dates.find((x) => x.id === r.ref); if (d) out.push({ kind: "date", ref: d.id, title: d.title, line: d.line, at: d.at }); }
+      else if (r.kind === "recording") { const m = this.meetings.find((x) => x.id === r.ref); if (m) out.push({ kind: "recording", ref: m.id, title: m.title, line: bestLine(m.items.map((x) => (x.who ? x.who + ": " : "") + x.text + (x.due ? " (" + x.due + ")" : "")).join("\n"), q), at: m.at }); }
       else if (r.kind === "person") { const p = this.person(r.ref); if (p) out.push({ kind: "person", ref: p.key, title: p.name, line: secretive(p.about) ? "" : flat(p.about, 120), at: 0 }); }
       else if (r.kind === "word" || r.kind === "project") { const x = this.db.query("select name, max(at) at from link where kind=? and ref=?").get(r.kind, r.ref) as { name: string | null; at: number }; if (x.name) out.push({ kind: r.kind, ref: r.ref, title: x.name, line: "", at: x.at }); }
       else { const n = notes.get(r.ref); if (n) out.push({ kind: "note", ref: n.path, title: n.title, line: bestLine(n.text, q), at: n.at }); }

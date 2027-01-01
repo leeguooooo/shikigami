@@ -30,6 +30,14 @@ type AI struct {
 	// Small has a smaller model sort and find.
 	Small    string
 	SmallSub func(model string) string
+	// Tidy is who sorts and finds. Own is the model set in the program itself,
+	// with its name where that is known, Same the one that writes the replies,
+	// Auto the small one. Kinds say in a few words how good a model is, and
+	// Refused that the account may not use the one that was picked.
+	Tidy, TidySub, Same string
+	Own, Refused        func(ai, model string) string
+	Auto                func(model string) string
+	Kinds               map[string]string
 	// Spare is the second AI, for while the allowance of the first is used up,
 	// SpareOff none, SpareNow that it writes just now. SpareChat lets it write in
 	// one chat, and SpareChatSub says what it means not to.
@@ -135,7 +143,7 @@ var aiZh = AI{
 	Ready: "已登录", SignedOut: "装了，还没登录", Here: "正在这台 Mac 上运行", Relay: "内容会转给下面选的模型",
 	None: "没找到能用的 AI", NoneSub: "装好并登录 Claude Code、Codex、OpenCode、Pi 中的任何一个，或者打开 Ollama、LM Studio、magpie，再点「重新找」。", Again: "重新找",
 	Model: "模型", Use: "就用它",
-	Setting: "用哪个 AI", SettingSub: "梳理人脉、拟回复、看邮件和认日程都用它。选 Claude Code 或 Codex 时，工具和邮件里新开的会话也用它", Changed: "已经换好",
+	Setting: "回复用哪个 AI", SettingSub: "拟回复、跟进，还有平时从新消息里认人，都用它。选 Claude Code 或 Codex 时，工具和邮件里新开的会话也用它，会话的模型照那个程序自己的设置", Changed: "已经换好",
 	Lacks: map[string]string{
 		"signin":   "{AI} 装了，还没登录。登录后点「重新找」。",
 		"key":      "{AI} 缺 key：它的设置要从环境变量 {KEY} 里读，在你的登录 shell 里没找到。把它写进 shell 的启动文件（zsh 是 ~/.zshrc），再点「重新找」。",
@@ -146,7 +154,19 @@ var aiZh = AI{
 	Small: "整理的活用小模型", SmallSub: func(m string) string {
 		return "日报、认日程和看邮件用 " + m + "，省额度，偶尔会把「等对方回」记成「还在做」。替你回聊天的模型不变"
 	},
-	Spare: "额度用完时换用", SpareOff: "不换", SpareSub: "上面那家的额度用完后，由这里选的 AI 接着写回复，恢复了自动换回来，每次换都通知你。那段时间的聊天内容会交给它。选「不换」就等额度恢复",
+	Tidy: "整理用哪个 AI", TidySub: "第一遍梳理人脉、日报、认日程和看邮件用它。小模型省额度，偶尔会把「等对方回」记成「还在做」", Same: "和回复用的一样",
+	Own: func(ai, model string) string {
+		if model == "" {
+			return "跟你在 " + ai + " 里的设置一样"
+		}
+		return "现在是 " + model + "，跟你在 " + ai + " 里的设置一样"
+	},
+	Refused: func(ai, model string) string {
+		return "你的账号现在用不了 " + model + "，先用 " + ai + " 平常的模型，没有停。明天会再试。"
+	},
+	Auto:  func(model string) string { return "省额度的小模型（" + model + "）" },
+	Kinds: map[string]string{"top": "最强，也最费额度", "strong": "强，难的也行", "even": "够用，也比较快", "quick": "快，省额度"},
+	Spare: "额度用完时回复换用", SpareOff: "不换", SpareSub: "上面那家的额度用完后，由这里选的 AI 接着写回复，恢复了自动换回来，每次换都通知你。那段时间的聊天内容会交给它。选「不换」就等额度恢复",
 	SpareNow: func(n string) string { return "正在由 " + n + " 写回复" }, SpareChat: func(n string) string { return "额度用完时让 " + n + " 回" },
 	SpareChatSub: func(n string) string {
 		return "关掉后，这个对话的内容不会交给 " + n + "，额度恢复了再回"
@@ -173,7 +193,7 @@ var aiEn = AI{
 	Ready: "Signed in", SignedOut: "Installed, not signed in", Here: "Running on this Mac", Relay: "Passes the text on to the model chosen below",
 	None: "No AI found to use", NoneSub: "Install and sign in to any of Claude Code, Codex, OpenCode and Pi, or open Ollama, LM Studio or magpie. Then look again.", Again: "Look again",
 	Model: "Model", Use: "Use it",
-	Setting: "Which AI", SettingSub: "It reads chats to know people, drafts replies, goes through mail and finds dates. Claude Code or Codex also runs the sessions opened from Tools and Mail", Changed: "Changed",
+	Setting: "AI for replies", SettingSub: "It drafts replies and follow-ups, and gets to know people from new messages. Claude Code or Codex also runs the sessions opened from Tools and Mail, with the model set in that program", Changed: "Changed",
 	Lacks: map[string]string{
 		"signin":   "{AI} is installed and not signed in. Sign in, then look again.",
 		"key":      "{AI} has no key: its settings take it from the variable {KEY}, which your login shell does not set. Put it into the file your shell starts with (~/.zshrc for zsh), then look again.",
@@ -184,7 +204,19 @@ var aiEn = AI{
 	Small: "Small model for sorting", SmallSub: func(m string) string {
 		return "The daily report, dates and mail use " + m + ". It saves allowance, and now and then notes “waiting for them” as “still going on”. Chat replies keep your model"
 	},
-	Spare: "When the allowance is used up", SpareOff: "Wait", SpareSub: "This one then writes the replies until the allowance is back, and you are told of each change. What is said in the chats goes to it too. With Wait, replies wait for the allowance",
+	Tidy: "AI for sorting", TidySub: "It does the first pass over your chats, the daily report, dates and mail. A small model saves allowance, and now and then notes “waiting for them” as “still going on”", Same: "Same as for replies",
+	Own: func(ai, model string) string {
+		if model == "" {
+			return "As set in " + ai
+		}
+		return "Now " + model + ", as set in " + ai
+	},
+	Refused: func(ai, model string) string {
+		return "Your account cannot use " + model + " now. The usual model of " + ai + " does the work, nothing stopped. It is tried again tomorrow."
+	},
+	Auto:  func(model string) string { return "Small model, saves allowance (" + model + ")" },
+	Kinds: map[string]string{"top": "strongest, uses the most", "strong": "strong, for hard things too", "even": "good enough, fairly quick", "quick": "quick, saves allowance"},
+	Spare: "For replies when the allowance is used up", SpareOff: "Wait", SpareSub: "This one then writes the replies until the allowance is back, and you are told of each change. What is said in the chats goes to it too. With Wait, replies wait for the allowance",
 	SpareNow: func(n string) string { return n + " writes the replies now" }, SpareChat: func(n string) string { return "Let " + n + " reply when the allowance is used up" },
 	SpareChatSub: func(n string) string {
 		return "When off, nothing of this chat goes to " + n + ". Replies wait until the allowance is back"
@@ -211,7 +243,7 @@ var aiJa = AI{
 	Ready: "ログイン済み", SignedOut: "インストール済み、未ログイン", Here: "この Mac で動作中", Relay: "内容を下で選んだモデルに渡します",
 	None: "使える AI が見つかりません", NoneSub: "Claude Code、Codex、OpenCode、Pi のどれかを入れてログインするか、Ollama、LM Studio、magpie を開いてから、もう一度探してください。", Again: "もう一度探す",
 	Model: "モデル", Use: "これを使う",
-	Setting: "使う AI", SettingSub: "人脈の読み取り、返信の下書き、メールの確認、予定の検出に使います。Claude Code か Codex を選ぶと、ツールとメールから開くセッションにも使います", Changed: "切り替えました",
+	Setting: "返信に使う AI", SettingSub: "返信の下書きとフォローアップ、新しいメッセージから人を覚えるのに使います。Claude Code か Codex なら、ツールとメールから開くセッションにも使い、そのモデルは各プログラムの設定に従います", Changed: "切り替えました",
 	Lacks: map[string]string{
 		"signin":   "{AI} は入っていますが、ログインしていません。ログインしてから、もう一度探してください。",
 		"key":      "{AI} のキーがありません。設定では環境変数 {KEY} から読みますが、ログインシェルにありません。シェルの起動ファイル（zsh なら ~/.zshrc）に書いてから、もう一度探してください。",
@@ -222,7 +254,19 @@ var aiJa = AI{
 	Small: "整理は小さいモデルで", SmallSub: func(m string) string {
 		return "日報、予定の検出、メールの確認に " + m + " を使います。利用枠を節約できますが、「相手の返事待ち」を「進行中」とすることがあります。チャットの返信のモデルは変わりません"
 	},
-	Spare: "利用枠を使い切ったとき", SpareOff: "待つ", SpareSub: "枠が回復するまで、ここで選んだ AI が返信を書きます。切り替わるたびにお知らせします。その間、チャットの内容はこの AI にも渡ります。「待つ」なら回復まで返信しません",
+	Tidy: "整理に使う AI", TidySub: "チャットの最初の読み込み、日報、予定、メールの確認に使います。小さいモデルは利用枠を節約できますが、「相手待ち」を「進行中」と記録することがあります", Same: "返信と同じ",
+	Own: func(ai, model string) string {
+		if model == "" {
+			return ai + " の設定と同じ"
+		}
+		return "今は " + model + "。" + ai + " の設定と同じ"
+	},
+	Refused: func(ai, model string) string {
+		return "今このアカウントでは " + model + " を使えないため、" + ai + " のいつものモデルで続けています。明日もう一度試します。"
+	},
+	Auto:  func(model string) string { return "枠を節約する小さいモデル（" + model + "）" },
+	Kinds: map[string]string{"top": "最も賢いが、枠を一番使う", "strong": "賢い。難しい内容も", "even": "十分で、わりと速い", "quick": "速くて、枠を節約"},
+	Spare: "利用枠がなくなったら返信に使う AI", SpareOff: "待つ", SpareSub: "枠が回復するまで、ここで選んだ AI が返信を書きます。切り替わるたびにお知らせします。その間、チャットの内容はこの AI にも渡ります。「待つ」なら回復まで返信しません",
 	SpareNow: func(n string) string { return "いまは " + n + " が返信を書いています" }, SpareChat: func(n string) string { return "枠を使い切ったら " + n + " が返信" },
 	SpareChatSub: func(n string) string {
 		return "オフにすると、このチャットの内容は " + n + " に渡りません。枠が回復してから返信します"
@@ -249,7 +293,7 @@ var aiEs = AI{
 	Ready: "Sesión iniciada", SignedOut: "Instalada, sin sesión", Here: "En marcha en este Mac", Relay: "Pasa el texto al modelo elegido abajo",
 	None: "No se encontró ninguna IA", NoneSub: "Instala Claude Code, Codex, OpenCode o Pi e inicia sesión, o abre Ollama, LM Studio o magpie. Después busca otra vez.", Again: "Buscar otra vez",
 	Model: "Modelo", Use: "Usarla",
-	Setting: "Qué IA usar", SettingSub: "Lee los chats para conocer a tu gente, redacta respuestas, revisa el correo y detecta fechas. Claude Code o Codex también lleva las sesiones que se abren desde Herramientas y Correo", Changed: "Cambiada",
+	Setting: "IA para las respuestas", SettingSub: "Redacta respuestas y seguimientos, y conoce a la gente por los mensajes nuevos. Claude Code o Codex lleva también las sesiones abiertas desde Herramientas y Correo, con el modelo de ese programa", Changed: "Cambiada",
 	Lacks: map[string]string{
 		"signin":   "{AI} está instalada, sin sesión iniciada. Inicia sesión y busca otra vez.",
 		"key":      "A {AI} le falta la clave: su configuración la toma de la variable {KEY}, que tu shell de inicio no define. Ponla en el archivo de arranque del shell (~/.zshrc en zsh) y busca otra vez.",
@@ -260,7 +304,19 @@ var aiEs = AI{
 	Small: "Modelo pequeño para ordenar", SmallSub: func(m string) string {
 		return "El informe diario, las fechas y el correo usan " + m + ". Ahorra cuota; a veces anota «a la espera de respuesta» como «en curso». Las respuestas de chat siguen con tu modelo"
 	},
-	Spare: "Cuando se agote el cupo", SpareOff: "Esperar", SpareSub: "Esta IA escribe entonces las respuestas hasta que vuelva el cupo, y se te avisa de cada cambio. Lo que se dice en los chats le llega también a ella. Con «Esperar», las respuestas esperan al cupo",
+	Tidy: "IA para ordenar", TidySub: "Hace la primera lectura de tus chats, el informe diario, las fechas y el correo. Un modelo pequeño ahorra cuota, y a veces anota «espera respuesta» como «sigue en marcha»", Same: "El mismo de las respuestas",
+	Own: func(ai, model string) string {
+		if model == "" {
+			return "Como en los ajustes de " + ai
+		}
+		return "Ahora " + model + ", como en los ajustes de " + ai
+	},
+	Refused: func(ai, model string) string {
+		return "Tu cuenta no puede usar " + model + " ahora. Sigue el modelo habitual de " + ai + "; nada se detuvo. Mañana se prueba de nuevo."
+	},
+	Auto:  func(model string) string { return "Modelo pequeño, ahorra cuota (" + model + ")" },
+	Kinds: map[string]string{"top": "el más capaz, el que más gasta", "strong": "capaz, también para lo difícil", "even": "suficiente y bastante rápido", "quick": "rápido, ahorra cuota"},
+	Spare: "Para responder cuando se agote la cuota", SpareOff: "Esperar", SpareSub: "Esta IA escribe entonces las respuestas hasta que vuelva el cupo, y se te avisa de cada cambio. Lo que se dice en los chats le llega también a ella. Con «Esperar», las respuestas esperan al cupo",
 	SpareNow: func(n string) string { return "Ahora " + n + " escribe las respuestas" }, SpareChat: func(n string) string { return "Que responda " + n + " si se agota el cupo" },
 	SpareChatSub: func(n string) string {
 		return "Si lo desactivas, nada de este chat llega a " + n + ". Se responde cuando vuelva el cupo"

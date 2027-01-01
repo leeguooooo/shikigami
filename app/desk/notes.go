@@ -25,6 +25,8 @@ type Notes struct {
 	Batches []NotesBatch
 	Ended   *NotesEnded
 	Import  *NotesImport
+	// Recordings is nil where nobody records.
+	Recordings *Recordings
 }
 
 // NotesBatch is one import. ID is when it was, as 20261231-180405.

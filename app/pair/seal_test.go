@@ -39,12 +39,16 @@ func sealed(t *testing.T) *sealBench {
 	b := &sealBench{T: t, asks: map[string]desk.Ask{
 		"site": {ID: "site", From: "atlas-7", Text: "sign in", Site: desk.LoginAsk{Login: desk.Login{Host: "app.example.com", Manager: "bitwarden", Item: "i1", Name: "ex***"}, Project: "Atlas", Why: "the log"}},
 		"work": {ID: "work", From: "atlas-7", Text: "Delete the old backups"},
+		"kind": {ID: "kind", From: "atlas-7", Text: "Deploy 1.4", Same: desk.Routine{Project: "Atlas", Text: "deploy to staging"}},
 	}}
 	b.h, b.w = setup(t)
 	b.h.ProveSeal = func(string) error { return b.proof }
 	b.h.Asked = func(id string) (desk.Ask, bool) { a, ok := b.asks[id]; return a, ok }
 	b.h.Give = func(a desk.Ask, choice string, by Phone) error {
 		b.gave = append(b.gave, given{a.ID, choice, by.Name})
+		if text, _, ok := desk.SameOf(choice); ok && strings.Contains(text, "delete") {
+			return desk.ErrNever
+		}
 		return nil
 	}
 	b.h.Took = func(key string) { b.took = append(b.took, key) }
@@ -247,6 +251,37 @@ func TestSeal(t *testing.T) {
 	})
 }
 
+// All work of a kind: the phone signs its text and its end.
+func TestSealForAKindOfWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := sealed(t)
+		defer b.end()
+		c := b.one()
+		k, raw := aKey(t)
+		b.register(c, raw)
+		if x := b.slip(c, "work"); x.Same != nil {
+			t.Error("offered where the session did not propose it")
+		}
+		x, end := b.slip(c, "kind"), time.Now().Add(24*time.Hour)
+		if x.Same == nil || *x.Same != b.asks["kind"].Same {
+			t.Fatalf("%+v", x.Same)
+		}
+		if why := b.sign(c, k, x.Nonce, x.Raw, desk.ForSame("deploy to staging", end), desk.ForSame("deploy to staging", end.Add(time.Hour))); why != "notowner" {
+			t.Errorf("another end: %q", why)
+		}
+		wide := desk.ForSame("deploy and delete", end)
+		x = b.slip(c, "kind")
+		if why := b.sign(c, k, x.Nonce, x.Raw, wide, wide); why != "never" {
+			t.Errorf("%q", why)
+		}
+		all := desk.ForSame("deploy to staging", end)
+		x = b.slip(c, "kind")
+		if why := b.sign(c, k, x.Nonce, x.Raw, all, all); why != "" || b.gave[len(b.gave)-1].choice != all {
+			t.Error(why, b.gave)
+		}
+	})
+}
+
 // What one phone was given is of no use to another, and neither is a Mac's.
 func TestSealOfOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -391,6 +426,82 @@ func TestSealGreeting(t *testing.T) {
 		b.h.mu.Unlock()
 		if got := talk(t, c, hello); strings.Contains(got, "seal") {
 			t.Error("said on a Mac that cannot:", got)
+		}
+	})
+}
+
+// A phone that signed for it can go on with one sign-in to a chat app: no other
+// app, no other phone, not for long, and each try is signed for anew.
+func TestSignInAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := sealed(t)
+		defer b.end()
+		steps := make(chan string, 20)
+		b.h.Renew = func(app desk.App, step string) (desk.Joined, error) {
+			steps <- string(app) + " " + step
+			return desk.Joined{Next: "wait", Code: "ABCD"}, nil
+		}
+		b.asks["back:lark"] = desk.Ask{ID: "back:lark", Back: desk.Lark}
+		one, two := b.one(), b.one()
+		k, raw := aKey(t)
+		how := func(c io.ReadWriter, app string, stop bool) string {
+			t.Helper()
+			line, _ := json.Marshal(map[string]any{"id": 1, "do": "renew", "app": app, "stop": stop})
+			var got struct {
+				OK    desk.Joined
+				Error string
+			}
+			if err := json.Unmarshal([]byte(talk(t, c, string(line))), &got); err != nil {
+				t.Fatal(err)
+			}
+			return got.OK.Code + got.Error
+		}
+		if _, why := b.do(one, map[string]any{"do": "slip", "ask": "back:lark"}); why != "readonly" {
+			t.Errorf("before it is registered: %q", why)
+		}
+		b.register(one, raw)
+		if got := how(one, "lark", false); got != "gone" {
+			t.Errorf("nothing was signed for: %q", got)
+		}
+		sign := func() {
+			t.Helper()
+			x := b.slip(one, "back:lark")
+			if x.Back != desk.Lark {
+				t.Fatal(x)
+			}
+			if why := b.sign(one, k, x.Nonce, x.Raw, "once", "once"); why != "" {
+				t.Fatal(why)
+			}
+		}
+		sign()
+		if a, b, c := how(one, "lark", false), how(one, "slack", false), how(two, "lark", false); a != "ABCD" || b != "gone" || c != "gone" {
+			t.Errorf("%q, another app %q, another phone %q", a, b, c)
+		}
+		if a, b := how(one, "lark", true), how(one, "lark", false); a != "ABCD" || b != "gone" {
+			t.Errorf("stopped: %q, %q", a, b)
+		}
+		sign()
+		b.h.mu.Lock()
+		b.h.back.till = b.h.now()
+		b.h.mu.Unlock()
+		if got := how(one, "lark", false); got != "gone" {
+			t.Errorf("much later: %q", got)
+		}
+		sign()
+		if err := b.h.Unseal(""); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := how(one, "lark", false); got != "gone" {
+			t.Errorf("a phone that was lost: %q", got)
+		}
+		close(steps)
+		var all []string
+		for x := range steps {
+			all = append(all, x)
+		}
+		if got := strings.Join(all, ", "); got != "lark wait, lark stop, lark stop" {
+			t.Error(got)
 		}
 	})
 }

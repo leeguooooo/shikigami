@@ -59,6 +59,46 @@ func TestSealOnPhone(t *testing.T) {
 	}
 }
 
+// A kind of work is agreed to on a phone that proves who holds it, and only there.
+func TestShareOnPhone(t *testing.T) {
+	b := phone(t, demo.Normal, pageHome, "en", Remote{})
+	w := b.m.T.Same
+	b.d.Offer("a1", desk.Routine{Project: "Atlas", Text: "deploy to staging"})
+	b.settle()
+	_, _, _ = b.d.Seal(t.Context(), true)
+	_, _, _ = b.d.Seal(t.Context(), false)
+	a, _ := b.m.askOf("a1")
+	if !b.m.canShare(a) {
+		t.Fatal("not offered")
+	}
+	b.m.shareThis(a)
+	b.settle()
+	b.has(w.Title, "Atlas", w.Now)
+	x := b.m.sharing.Peek()
+	x.work.Set("deploy to staging, delete the rest")
+	x.days.Set(2)
+	b.click(w.Yes)
+	b.settle()
+	b.has(w.Never)
+	if x = b.m.sharing.Peek(); x.work.Peek() != "deploy to staging, delete the rest" || x.days.Peek() != 2 {
+		t.Error("what the user wrote is lost")
+	}
+	x.work.Set("deploy to staging")
+	b.d.Stranger = true
+	b.click(w.Yes)
+	b.settle()
+	b.has(b.m.T.Seal.NotYou)
+	b.d.Stranger = false
+	b.click(w.Yes)
+	b.settle()
+	if b.m.sharing.Peek() != nil {
+		t.Error("the question is still there")
+	}
+	if _, there := b.m.askOf("a1"); there {
+		t.Error("not agreed to")
+	}
+}
+
 // Before any phone is registered a tap does as ever, with the offer beside it.
 func TestSealOffer(t *testing.T) {
 	b := phone(t, demo.Normal, pageHome, "en", Remote{})

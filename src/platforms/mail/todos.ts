@@ -2,13 +2,14 @@
 // Read only, like the round that the user starts (round.ts), and with a question of its own. The model that reads has no tools;
 // what it says of a mail counts only as far as the mail bears it out: a date and "it is done" need words that stand in the mail.
 import type { Answer, Asker } from "../../confined.ts";
-import { timeOf, dayOf } from "../../dates.ts";
+import { dayOf, dueIn } from "../../dates.ts";
 import type { Locale } from "../../i18n.ts";
 import { active, answered as close, asksLeft, change, countAsk, fill, hash, look, looked, offer, openIn, ready, saidDone, standingOf, type Standing, type Want } from "../../todos.ts";
 import type { CliRun } from "../types.ts";
 import { accounts, day, inboxSince, isObject, line, mailId, mailThread, writtenTo, type Json } from "./chat.ts";
 import { addressOf, answered, bulk, cover, DAYS, LINK, masked, nameOf, short, showEach, speak, withholds, type Letter } from "./round.ts";
 
+export { dueIn };
 const DAY = 86_400_000, AT_ONCE = 20, CHARS = 1500;
 
 export const SCHEMA = {
@@ -39,13 +40,6 @@ export function question(letters: object[], locale: Locale, today: string): stri
 const flat = (s: string): string => s.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 /** The words, if they stand in the mail. */
 const quoted = (v: unknown, said: string): string | undefined => { const w = line(v, 120); return [...w].length >= 2 && !w.endsWith("…") && flat(said).includes(flat(w)) ? w : undefined; };
-/** "By" and "before" around a date: the day itself is what counts. */
-const UNTIL = /^(?:(?:due|by|before|until|till|no later than|on|the|antes|hasta|para|del?|el)\s+)+|\s*(?:之前|以前|前|截止|为止|までに|まで)$/gi;
-/** The last day, if the words name one. */
-export function dueIn(words: string, at: number): string | undefined {
-  const time = timeOf([words.replace(UNTIL, "")], at);
-  return typeof time !== "object" ? undefined : "day" in time ? time.day : dayOf(time.at);
-}
 /** An address that an app for reminders would make a link of. */
 const SITE = /\b(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?/gi;
 const MONEY = /付款|汇款|转账|支付|缴费|发票|账单|振込|支払|請求|\b(?:invoice|payment|pay|transfer|factura|pago|transferencia)\b/i;

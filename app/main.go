@@ -144,6 +144,11 @@ func main() {
 				defer cancel()
 				return a.link.Agreed(ctx, x, choice, time.Now(), by.Name, by.Key)
 			}
+			a.host.Renew = func(app desk.App, step string) (desk.Joined, error) {
+				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				return a.link.SignBack(ctx, app, step)
+			}
 			a.host.Prove = func(name string) error {
 				return prove(words.For(mygo.App.Locale()).Macs.Prove(name))
 			}

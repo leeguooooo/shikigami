@@ -82,9 +82,13 @@ func (m *Model) notes() {
 			}
 			if x.State == "local" || x.State == "synced" {
 				m.imports(x)
+				m.recordingsRow(x.Recordings)
 			}
 		})
 		m.bringing(x)
+		if x.State == "local" || x.State == "synced" {
+			m.recordings(x.Recordings)
+		}
 	})
 }
 

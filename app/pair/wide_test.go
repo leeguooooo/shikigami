@@ -75,7 +75,7 @@ var atHome = map[string]string{
 	"connect": "signs in", "begin": "signs in", "first": "signs in", "ai-login": "signs in",
 	"dy-install": "signs in", "dy-list": "signs in", "dy-connect": "signs in", "dy-signin": "signs in", "dy-check": "signs in", "dy-cancel": "signs in",
 	"me-start": "signs in to GitHub", "me-hub": "signs in to GitHub", "me-new": "signs in to GitHub", "me-connect": "signs in to GitHub",
-	"session": "opens a window there", "open": "opens a window there", "ch-usual": "opens a window there", "tr-open": "opens a window there", "bg-show": "opens a window there",
+	"rx-show": "opens a window there", "ch-usual": "opens a window there", "tr-open": "opens a window there", "bg-show": "opens a window there",
 	"rc-open": "opens a window there", "dy-open": "opens a window there", "dy-visit": "opens a window there", "me-open": "opens a window there", "ml-gmail": "opens a window there",
 	"sm-give": "takes the proof of the user in the window there", "st-give": "takes the proof of the user in the window there", "sealed": "comes from the app there, which checked a phone's signature",
 	"wc-take": "takes the clipboard there",

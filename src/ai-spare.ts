@@ -3,7 +3,7 @@
 // what is learned, sorted and summed up waits for the first AI, as it always did.
 import { readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { AIS, choiceOf, placeOf, SERVED, type Ai, type AiId } from "./ai.ts";
+import { AIS, choiceOf, placeOf, type Ai, type AiId } from "./ai.ts";
 import type { RunTrouble } from "./run-trouble.ts";
 
 type Env = NodeJS.ProcessEnv;
@@ -24,10 +24,10 @@ const nowOf = (env: Env): Now => read<Now>(file(env, "ai-out.json")) ?? {};
 /** The one the user named, unless it is the first by now. */
 export function spareOf(env: Env): Ai | undefined {
   const s = read<Ai>(file(env, "ai-spare.json"));
-  return s && AIS.includes(s.id) && s.id !== choiceOf(env)?.id ? { id: s.id, ...(SERVED[s.id] && typeof s.model === "string" ? { model: s.model } : {}) } : undefined;
+  return s && AIS.includes(s.id) && s.id !== choiceOf(env)?.id ? { id: s.id, ...(typeof s.model === "string" ? { model: s.model } : {}) } : undefined;
 }
 export function setSpare(env: Env, to: Ai | undefined): void {
-  if (to) put(env, "ai-spare.json", { id: to.id, ...(to.model && SERVED[to.id] ? { model: to.model } : {}) });
+  if (to) put(env, "ai-spare.json", { id: to.id, ...(to.model ? { model: to.model } : {}) });
   else rmSync(file(env, "ai-spare.json"), { force: true });
   rmSync(file(env, "ai-out.json"), { force: true }); // both are asked anew
 }

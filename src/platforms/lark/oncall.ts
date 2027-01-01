@@ -1923,7 +1923,9 @@ export class Desk {
     } catch { return false; }
   }
   /** Notes which AI could not write. again: the second one takes this message at once. spare: it was that one, and the first is what the chat waits for. */
-  private ranOut(chat: string, r: { host?: string; trouble?: RunTrouble }): "again" | "spare" | undefined {
+  private ranOut(chat: string, r: { host?: string; trouble?: RunTrouble; refused?: true }): "again" | "spare" | undefined {
+    // Only the model that the user picked is out of reach: the usual one takes the message at once.
+    if (r.refused) return "again";
     const spare = r.host !== undefined && r.host === spareOf(process.env)?.id;
     return gaveOut(process.env, r.host, r.trouble) && this.maySpare(chat) ? "again" : spare ? "spare" : undefined;
   }

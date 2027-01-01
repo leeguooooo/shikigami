@@ -217,7 +217,7 @@ func (m *Model) givenTo(g desk.Given) {
 			return m.T.Waits.Given(when, g.Name) + m.T.Waits.Now[g.State]
 		}).Style(small, s.MaxLines(2))
 	}
-	if m.afar() || g.Session == "" {
+	if !m.sessionOpens() || g.Session == "" {
 		line()
 		return
 	}

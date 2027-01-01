@@ -89,6 +89,31 @@ func TestPasses(t *testing.T) {
 	if err := c.Share(within(t), seen, "delete", until); !errors.Is(err, desk.ErrNever) {
 		t.Error(err)
 	}
+	// A phone signed it: nobody is asked here, and it goes with the phone.
+	c.Prove = func(string, string) error { t.Error("asked at the Mac"); return nil }
+	c.Grants = &purse{}
+	if err := c.Agreed(within(t), seen, desk.ForSame("deploy", until), until.Add(-time.Hour), "iPhone", "k1"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := p.List(); len(list) != 2 || list[1].Phone != "iPhone" || list[1].Pair != "k1" || !list[1].Until.Equal(until) {
+		t.Errorf("%+v", list)
+	}
+	if err := c.Agreed(within(t), seen, desk.ForSame("delete", until), until, "iPhone", "k1"); !errors.Is(err, desk.ErrNever) {
+		t.Error(err)
+	}
+	if err := c.Agreed(within(t), desk.Ask{ID: "a1", Text: "deploy 1.4"}, desk.ForSame("deploy", until), until, "iPhone", "k1"); !errors.Is(err, desk.ErrGone) {
+		t.Error("for a request that proposes no kind of work: ", err)
+	}
+	p.mu.Lock()
+	p.list = []desk.Pass{{ID: "mac"}, {ID: "one", Pair: "k1"}, {ID: "two", Pair: "k2"}}
+	p.mu.Unlock()
+	if c.Took("k1"); !slices.Equal(p.ids(), []string{"mac", "two"}) {
+		t.Error(p.ids())
+	}
+	if c.Took(""); !slices.Equal(p.ids(), []string{"mac"}) {
+		t.Error(p.ids())
+	}
+	c.Prove = prove
 	p.shut = true
 	if c.Share(within(t), seen, "deploy", until) == nil {
 		t.Error("counts without being kept")

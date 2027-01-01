@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { refuse } from "../src/ai.ts";
 import { tabAnswers } from "../src/platforms/lark/answer-tab.ts";
 import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -33,7 +34,7 @@ autoCleanupTempDirs();
 
 const lin: Target = { chat: "oc_lin", scope: "person", peer: "ou_lin", name: "小林", since: 1 };
 const plan: Plan = { owner: "ou_me", epoch: "one", allSince: 0, targets: { oc_lin: lin }, excluded: [] };
-const before = process.env.OCS_HOME, LOOK = ["chat", "session", "open", "pin", "unpin"];
+const before = process.env.OCS_HOME, LOOK = ["chat", "session", "open", "pin", "unpin", "rx-show"];
 let past: Record<string, unknown>;
 let desk: Desk, wechat: Desk, s: AppSession, deps: Deps, now: number, may: boolean, ran: string[][];
 
@@ -108,6 +109,44 @@ test("a chat that another Mac asks for is not opened here: it gets the address",
   expect(await act("chat", { id: "x y", app: "lark" })).toMatchObject({ error: "readonly" });
   expect(await act("chat", { id: "1@chatroom", app: "wechat" })).toMatchObject({ error: "readonly" });
   expect(ran).toEqual([]);
+});
+
+test("a session that another Mac asks for: that one gets its tab, and nothing here comes to the front", async () => {
+  const id = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0"), tab = { server: id(1), session: "session:" + id(2), window: "window:" + id(3) }, block = "block:" + id(4);
+  deps.run = async (...c) => { ran.push(c); return c[1] === "whoami" ? JSON.stringify({ instance_id: tab.server }) : c[1] === "block" ? JSON.stringify({ session_id: tab.session, block: { window_id: tab.window } }) : ""; };
+  deps.tabs = () => ({ "claude-a": { block, misses: 0 } });
+  let there: object = { how: "there", block };
+  const asked: unknown[] = [];
+  past = { openThere: async (x: string) => { asked.push(x); return there; }, open: async (...x: unknown[]) => { asked.push(x); return { how: "resumed" }; }, one: () => ({ title: "Atlas" }) };
+  await send({ id: 1, do: "hello", protocol: PROTOCOL, people: true, far: true });
+  expect(await act("open", { id: "s1" })).toEqual({ id: 1, ok: { tab } });
+  ask("a1", "发布");
+  expect(await act("session", { id: "a1" })).toEqual({ id: 1, ok: { tab } });
+  expect(ran.every((c) => c[0] === "rex" && ["whoami", "block"].includes(c[1]!))).toBeTrue();
+  // In another terminal: which one. Without Rex nothing opens where nobody sees it.
+  there = { how: "elsewhere", app: "Ghostty", tty: "ttys001" };
+  expect((await act("open", { id: "s1" })).ok).toEqual({ app: "Ghostty", tty: "ttys001" });
+  // A question first: after the yes it opens behind, and that Mac asks for the tab again.
+  past.openThere = async () => { throw new Trouble("args"); };
+  const q = (await act("open", { id: "s1" })).ask!;
+  asked.length = 0;
+  expect(await confirm(q.question)).toMatchObject({ ok: {} });
+  expect(asked).toEqual([["s1", true, true]]);
+  // It is not for another Mac to have this one show a tab.
+  expect(await act("rx-show", { text: JSON.stringify(tab) })).toMatchObject({ error: "unknown" });
+});
+
+test("a tab of another Mac is shown here, and that Mac becomes a host of Rex only for our own app", async () => {
+  const id = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0"), tab = { server: id(1), session: "session:" + id(2), window: "window:" + id(3) }, got: unknown[] = [];
+  deps.showTab = async (...x) => { got.push(x); return { is: "apart", can: true }; };
+  await send({ id: 1, do: "hello", protocol: PROTOCOL, people: true });
+  expect((await act("rx-show", { text: JSON.stringify(tab) })).ok).toEqual({ rex: "apart", can: true });
+  await act("rx-show", { text: JSON.stringify({ ...tab, join: "Studio" }) });
+  expect(got).toEqual([[tab, undefined], [tab, "Studio"]]);
+  may = false;
+  expect(await act("rx-show", { text: JSON.stringify({ ...tab, join: "Studio" }) })).toMatchObject({ error: "readonly" });
+  for (const text of ["", "null", "{}"]) expect(await act("rx-show", { text })).toMatchObject({ error: "unknown" });
+  expect(got).toHaveLength(2);
 });
 
 test("a session in Rex is shown with Rex in front, and Rex stays where it is when it did not switch", async () => {
@@ -1276,6 +1315,26 @@ test("the user chooses among the AIs that are there, and what rested goes on", a
     expect(ai().sort).toBe("hint"); // whose a message is: nothing is set at first
     expect(await act("ai-sort", { text: "maybe" })).toMatchObject({ error: "unknown" });
     for (const to of ["off", "auto", "hint"]) { expect(await act("ai-sort", { text: to })).toEqual({ id: 1, ok: {} }); expect(ai().sort).toBe(to); }
+    // The models that a program lists for this account, for replies and for sorting.
+    deps.models = async () => ({ claude: { list: [{ id: "opus", name: "Opus 5.6", kind: "strong" }, { id: "haiku", name: "Haiku 5.5", kind: "quick" }], own: "Opus 5.6" } });
+    await act("ai-look");
+    await Bun.sleep(1);
+    expect(ai().found.find((x: any) => x.id === "claude")).toMatchObject({ own: "Opus 5.6", light: "Haiku", offers: [{ id: "opus" }, { id: "haiku" }] });
+    for (const text of ["gone", "--tools"]) expect(await act("ai-set", { id: "claude", text })).toMatchObject({ error: "gone" });
+    expect(await act("ai-set", { id: "claude", text: "opus" })).toEqual({ id: 1, ok: {} });
+    expect(ai()).toMatchObject({ on: "claude", model: "opus", sorter: { id: "claude", model: "", own: false }, refused: [] });
+    expect(await act("ai-tidy", { id: "claude", text: "=" })).toEqual({ id: 1, ok: {} });
+    expect(ai()).toMatchObject({ saves: false, sorter: { id: "claude", own: true } });
+    expect(await act("ai-tidy", { id: "ollama", text: "a" })).toEqual({ id: 1, ok: {} });
+    expect(ai()).toMatchObject({ on: "claude", model: "opus", sorter: { id: "ollama", name: "Ollama", model: "a", own: false } });
+    for (const [id, text] of [["ollama", ""], ["pi", ""], ["claude", "c"]] as const) expect(await act("ai-tidy", { id, text })).toMatchObject({ error: "gone" });
+    refuse(process.env, { id: "claude", model: "opus" });
+    expect(ai().refused).toEqual([{ name: "Claude Code", model: "Opus 5.6" }]);
+    expect(await act("ai-set", { id: "claude", text: "opus" })).toEqual({ id: 1, ok: {} }); // picked once more
+    expect(ai().refused).toEqual([]);
+    expect(await act("ai-tidy", { id: "claude" })).toEqual({ id: 1, ok: {} });
+    expect(ai()).toMatchObject({ sorter: { id: "claude", model: "", own: false }, saves: true });
+    expect(await act("all-go", { app: "wechat", id: "" })).toMatchObject({ error: "gone" }); // nothing stands still
     may = false;
     expect(await act("ai-small", { text: "off" })).toMatchObject({ error: "readonly" });
     expect(await act("ai-set", { id: "claude" })).toMatchObject({ error: "readonly" });

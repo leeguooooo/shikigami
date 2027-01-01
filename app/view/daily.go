@@ -225,7 +225,7 @@ func (m *Model) onYou(all []desk.Handled, x dayView) {
 					ui.Text(m.sentence(k)).Style(normal)
 					ui.Text(dotted(cmp.Or(x.Names[k.Project], k.Project), cmp.Or(k.Name, k.SessionName), m.whenOf(k.From, x))).Style(small)
 				})
-				if label := m.T.OpenChat[k.App]; !m.afar() && k.Session != "" {
+				if label := m.T.OpenChat[k.App]; m.sessionOpens() && k.Session != "" {
 					button(m.T.OpenSession, nil, primary, func() { m.Do(desk.Action{Do: desk.Open, ID: k.Session, Name: k.SessionName}) })
 				} else if m.chatOpens(k.App) && label != "" && k.Chat != "" {
 					button(label, nil, primary, func() { m.Do(desk.Action{Do: desk.OpenChat, ID: k.Chat, App: k.App, Name: k.Name}) })
@@ -485,7 +485,7 @@ func (m *Model) origin(k desk.Handled) {
 		if label := m.T.OpenChat[k.App]; label != "" && k.Chat != "" && m.chatOpens(k.App) {
 			button(label, icons.ExternalLink, plain, func() { m.Do(desk.Action{Do: desk.OpenChat, ID: k.Chat, App: k.App, Name: k.Name}) })
 		}
-		if k.Session != "" && !m.afar() {
+		if k.Session != "" && m.sessionOpens() {
 			button(m.T.OpenSession, icons.SquareTerminal, plain, func() { m.Do(desk.Action{Do: desk.Open, ID: k.Session, Name: k.SessionName}) })
 		}
 	})

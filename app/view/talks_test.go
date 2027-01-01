@@ -50,6 +50,25 @@ func TestGiveAndUndo(t *testing.T) {
 	}
 }
 
+// It is said when a chat is with them already, and a yes is asked before on-call begins in one that nobody answers.
+func TestGiveAnswers(t *testing.T) {
+	b := open(t, demo.Normal, pageChats)
+	w := b.m.T.Talks
+	c := b.m.chatOf("c4")
+	load := carried{do: desk.GiveChat, id: c.ID, name: c.Name, app: c.App, from: desk.OnCall}
+	b.m.give(load, desk.OnCall)
+	b.settle()
+	b.has(w.Same(c.Name, w.OnCall))
+	// The list on the screen may be older than what the service knows.
+	load.from = ""
+	b.m.give(load, desk.OnCall)
+	b.settle()
+	b.has(w.Same(c.Name, w.OnCall))
+	if b.m.question.Peek() != nil {
+		t.Error("asked for what is so already")
+	}
+}
+
 // A chat is dragged to a session on the left; what a name cannot take stays.
 func TestDragChat(t *testing.T) {
 	b := open(t, demo.Normal, pageChats)

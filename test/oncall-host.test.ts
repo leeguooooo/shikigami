@@ -159,7 +159,7 @@ for (const which of APPS) {
     add(KIM, "Is the office open tomorrow?");
     await poll();
     const id = view().things.find((t) => t.session === "oncall")!.id;
-    const d = { env: process.env, lang: "en" as const, live: async () => live, deliver: async (o: string, t: string) => deliver(o, t), self: async () => true, oncall: () => oncall.on };
+    const d = { env: process.env, lang: "en" as const, live: async () => live, deliver: async (o: string, t: string) => deliver(o, t), self: async () => true as const, oncall: () => oncall.on };
     expect(await moveMatter(app, id, SHOP, d)).toEqual({ from: "oncall" });
     expect(woken.map((w) => w.owner)).toEqual([SHOP]);
     await rounds();

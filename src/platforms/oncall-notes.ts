@@ -1,6 +1,10 @@
 // The notes on the page of memory (src/notes.ts) beside on-call, and the one reminder that they are only on this computer.
+import { AI_NAME, aiFor } from "../ai.ts";
+import { sorter } from "../confined.ts";
 import { localeOf, type Locale } from "../i18n.ts";
+import { Meetings, meetingsPath } from "../meetings.ts";
 import { Notes, notesDeps } from "../notes.ts";
+import { hasWeType, Recordings } from "../recordings.ts";
 import { forgetNotesDir } from "./lark/memory.ts";
 import type { NotesPage } from "./lark/oncall-app.ts";
 import { tell } from "./lark/notify.ts";
@@ -25,7 +29,22 @@ export async function remindNotes(desk: Desk, notes: Pick<Notes, "alone">, now =
   desk.set("notes-alone", { ...was, told: true });
   await tell(desk, w.text(n), { id: "notes-alone", tier: "fyi", title: w.title, open: { page: "memory" } }, now);
 }
+/** The notes, and beside them the recordings (src/recordings.ts). */
 export function notesPage(desk: Desk, env: NodeJS.ProcessEnv = process.env): NotesPage {
-  const notes = new Notes(notesDeps(env, forgetNotesDir), env);
-  return Object.assign(notes, { remind: () => remindNotes(desk, notes) });
+  const deps = notesDeps(env, forgetNotesDir), notes = new Notes(deps, env), recordings = new Recordings({
+    run: deps.run, put: () => deps.put(true), ask: sorter("memory"), ai: () => { const ai = aiFor(env); return ai && AI_NAME[ai.id]; }, store: () => new Meetings(meetingsPath(env)),
+    hints: hasWeType, lang: () => localeOf(desk.get("locale")), kept: () => {}, now: Date.now,
+  });
+  return {
+    view() { const n = notes.view(), r = recordings.view(); return n && { ...n, ...(r ? { recordings: r } : {}) }; },
+    act(verb, words, l) {
+      if (verb.startsWith("me-rec-")) return recordings.act(verb.slice(7), words, l);
+      if (verb === "me-look") void recordings.act("peek", "", l);
+      return notes.act(verb, words, l);
+    },
+    get changed() { return notes.changed; },
+    set changed(fn) { notes.changed = recordings.changed = fn; },
+    remind: () => remindNotes(desk, notes),
+    round: () => recordings.round(),
+  };
 }

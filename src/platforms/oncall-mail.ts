@@ -89,7 +89,7 @@ export function mailRound(running: () => boolean, env: NodeJS.ProcessEnv = proce
         if (!room || cli === null || opening) return "failed";
         opening = true;
         try {
-          const show = async (block: string) => (await jump({ kind: "pane", block }, async () => null, room.run)) !== "gone";
+          const show = room.show ?? (async (block: string) => (await jump({ kind: "pane", block }, async () => null, room.run)) !== "gone");
           // One session has all of them already.
           const old = items[0]!.session;
           if (old !== undefined && items.every((i) => i.session === old) && await show(old)) return undefined;

@@ -94,6 +94,8 @@ func (m *Model) toOrigin(o desk.Whence) (label string, do func()) {
 		if o.ID != "" {
 			return m.T.Open, func() { m.openHit(desk.Hit{Kind: o.Kind, Ref: o.ID, Title: o.Name}) }
 		}
+	case "recording":
+		return m.T.Open, func() { m.openHit(desk.Hit{Kind: o.Kind, Ref: o.Ref, Title: o.Name}) }
 	case "note":
 		return m.T.Memory.CopyPath, func() { m.openHit(desk.Hit{Kind: o.Kind, Ref: o.Ref, Title: o.Name}) }
 	case "report":

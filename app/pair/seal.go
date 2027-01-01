@@ -30,7 +30,17 @@ const (
 	slipsMax = 20
 	// sealsMost is how often an hour a phone can ask for its seal to be taken.
 	sealsMost = 6
+	// backFor is how long a phone can go on with a sign-in that it signed for.
+	backFor = 15 * time.Minute
 )
+
+// goingBack is a sign-in to a chat app that ran out, done from a phone. It is
+// for that phone and that app alone, and every new try is signed for anew.
+type goingBack struct {
+	phone string
+	app   desk.App
+	till  time.Time
+}
 
 // Sealing is a phone whose seal waits for the user.
 type Sealing struct {
@@ -71,9 +81,10 @@ func (h *Host) seals(key string, line []byte) (answer []byte, ours bool) {
 		ID                     json.RawMessage
 		Do, Ask, Nonce, Choice string
 		Key, Sig               []byte
-		First                  bool
+		First, Stop            bool
+		App                    desk.App
 	}
-	if json.Unmarshal(line, &m) != nil || len(m.ID) == 0 || m.Do != "seal" && m.Do != "slip" && m.Do != "sign" {
+	if json.Unmarshal(line, &m) != nil || len(m.ID) == 0 || m.Do != "seal" && m.Do != "slip" && m.Do != "sign" && m.Do != "renew" {
 		return nil, false
 	}
 	say := func(ok any, err error) ([]byte, bool) {
@@ -96,8 +107,34 @@ func (h *Host) seals(key string, line []byte) (answer []byte, ours bool) {
 	case "slip":
 		text, err := h.slip(key, m.Ask)
 		return say(map[string]string{"slip": text}, err)
+	case "renew":
+		x, err := h.goBack(key, m.App, m.Stop)
+		return say(x, err)
 	}
 	return say(map[string]any{}, h.sign(key, m.Nonce, m.Choice, m.Sig))
+}
+
+// goBack says how far a phone's sign-in is, or ends it.
+func (h *Host) goBack(key string, app desk.App, stop bool) (desk.Joined, error) {
+	h.mu.Lock()
+	x := h.back
+	ok := x != nil && x.phone == key && x.app == app && h.now().Before(x.till) && h.Renew != nil
+	if ok && stop {
+		h.back = nil
+	}
+	h.mu.Unlock()
+	if !ok {
+		return desk.Joined{}, errors.New("gone")
+	}
+	step := "wait"
+	if stop {
+		step = "stop"
+	}
+	got, err := h.Renew(app, step)
+	if err != nil {
+		return desk.Joined{}, errors.New("failed")
+	}
+	return got, nil
 }
 
 // sealable tells whether the user can let this one agree for them.
@@ -274,6 +311,12 @@ func (h *Host) forgetSeal(key string) {
 			delete(h.slips, n)
 		}
 	}
+	if x := h.back; x != nil && (key == "" || x.phone == key) {
+		h.back = nil
+		if h.Renew != nil {
+			go func() { _, _ = h.Renew(x.app, "stop") }()
+		}
+	}
 }
 
 // slip writes down what the user is asked, as this Mac knows it. The phone says
@@ -292,9 +335,12 @@ func (h *Host) slip(key, ask string) (string, error) {
 	if i := h.at(key); i < 0 || h.kept.Phones[i].Seal == "" {
 		return "", errors.New("readonly")
 	}
-	x := desk.Slip{Nonce: hex.EncodeToString(b), Mac: h.called(), Phone: key, Ask: a.ID, From: a.From, Text: a.Text}
+	x := desk.Slip{Nonce: hex.EncodeToString(b), Mac: h.called(), Phone: key, Ask: a.ID, From: a.From, Text: a.Text, Back: a.Back}
 	if a.Site.Host != "" {
 		x.Text, x.Site, x.Project, x.Guarded, x.Why = "", &a.Site.Login, a.Site.Project, a.Site.Guarded, a.Site.Why
+	}
+	if a.Same.Text != "" {
+		x.Same = &a.Same
 	}
 	text, err := json.Marshal(x)
 	if err != nil {
@@ -346,10 +392,17 @@ func (h *Host) sign(key, nonce, choice string, sig []byte) error {
 		return errors.New("notowner")
 	}
 	switch err := h.Give(x.ask, choice, p); {
-	case errors.Is(err, desk.ErrGone), errors.Is(err, desk.ErrNever):
+	case errors.Is(err, desk.ErrNever):
+		return errors.New("never")
+	case errors.Is(err, desk.ErrGone):
 		return errors.New("gone")
 	case err != nil:
 		return errors.New("failed")
+	}
+	if x.ask.Back != "" {
+		h.mu.Lock()
+		h.back = &goingBack{key, x.ask.Back, now.Add(backFor)}
+		h.mu.Unlock()
 	}
 	return nil
 }

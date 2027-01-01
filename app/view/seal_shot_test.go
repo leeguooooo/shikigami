@@ -45,6 +45,12 @@ func TestSealShots(t *testing.T) {
 		b.settle()
 		b.m.Ask("w2")
 		shot(b, tag+"-4")
+		b.m.entering.Set(nil)
+		b.d.Offer("a1", desk.Routine{Project: "Atlas", Text: "Merge into test and deploy to staging"})
+		b.settle()
+		a, _ := b.m.askOf("a1")
+		b.m.shareThis(a)
+		shot(b, tag+"-5")
 	}
 	b := open(t, demo.Normal, pageHome)
 	p := &phones{m: b.m}

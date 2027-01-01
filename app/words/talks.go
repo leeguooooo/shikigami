@@ -16,13 +16,15 @@ type Talks struct {
 	WeOwe   string
 	You     string
 	// Head is who owns a group.
-	Head               func(name string) string
-	Paused, Careful    string
-	Closed             func(name string) string
-	Reopen             string
-	After              func(name string) string
-	Now, Opening       string
-	Gave               func(chat, to string) string
+	Head            func(name string) string
+	Paused, Careful string
+	Closed          func(name string) string
+	Reopen          string
+	After           func(name string) string
+	Now, Opening    string
+	Gave            func(chat, to string) string
+	// Same: it was theirs already.
+	Same               func(chat, to string) string
 	Told, Then, Mover  string
 	Life               Question
 	Apart              string
@@ -45,6 +47,7 @@ var talksZh = Talks{
 	Head: named("群主 %s"),
 	You:  "你：", Paused: "已暂停", Careful: "先给我看", Closed: func(n string) string { return n + " · 已关闭" }, Reopen: "重新打开",
 	After: func(n string) string { return "回完就换给" + setOff(n) }, Now: "现在就换", Opening: "正在开新会话",
+	Same: func(c, to string) string { return "「" + c + "」现在就归" + setOff(to) + "，没有改动" },
 	Gave: func(c, to string) string { return "「" + c + "」换给" + setOff(to) + "了" }, Told: "撤销能换回来。已经告诉那个会话的内容收不回。", Then: "它正在忙，做完这一轮就换", Mover: "换会话",
 	Life:  Question{Title: named("把和「%s」的私聊交给这个会话？"), Body: body("这是私人聊天，这个会话会读到里面的内容。也可以单独开一个会话来回。"), Yes: "交给它"},
 	Apart: "单独开一个", Empty: "这里没有聊天", EmptySub: "把一个聊天拖到左边的会话上，就由它来回", Copy: "复制打开命令", Rest: "其他设置", NewHow: "把一个聊天拖到这里，会开一个新会话来回它",
@@ -78,6 +81,7 @@ var talksEn = Talks{
 	Head: named("owned by %s"),
 	You:  "You: ", Paused: "Paused", Careful: "Shown to you first", Closed: func(n string) string { return n + " · closed" }, Reopen: "Reopen",
 	After: func(n string) string { return "Goes to " + n + " after this turn" }, Now: "Move now", Opening: "Opening a new session",
+	Same: func(c, to string) string { return "“" + c + "” is with " + to + " already. Nothing changed" },
 	Gave: func(c, to string) string { return "“" + c + "” went to " + to }, Told: "Undo moves it back. What that session was told stays with it.", Then: "The session is busy. The chat moves after this turn.", Mover: "Change session",
 	Life:  Question{Title: named("Give your chat with “%s” to this session?"), Body: body("This is a private chat, and the session will read what is in it. You can also open a session just for this chat."), Yes: "Give it"},
 	Apart: "Open a separate one", Empty: "No chats here", EmptySub: "Drag a chat onto a session on the left, and that session answers it", Copy: "Copy the command to open it", Rest: "Other settings", NewHow: "Drag a chat here to open a new session for it",
@@ -94,6 +98,9 @@ var talksJa = Talks{
 	Head: named("オーナー：%s"),
 	You:  "自分：", Paused: "一時停止", Careful: "送信前に確認", Closed: func(n string) string { return n + " · 終了" }, Reopen: "開き直す",
 	After: func(n string) string { return "作業後に" + n + "へ" }, Now: "今すぐ変更", Opening: "新しいセッションを起動中",
+	Same: func(c, to string) string {
+		return "「" + c + "」の担当はすでに" + to + "です。何も変えていません"
+	},
 	Gave: func(c, to string) string { return "「" + c + "」の担当を" + to + "に変えました" }, Told: "取り消すと元に戻ります。そのセッションに伝えた内容は残ります。", Then: "作業中のため、この作業が終わると変わります", Mover: "担当を変更",
 	Life:  Question{Title: named("「%s」との個人チャットをこのセッションに任せますか？"), Body: body("個人的なチャットです。このセッションが内容を読みます。専用のセッションを開くこともできます。"), Yes: "任せる"},
 	Apart: "専用のものを開く", Empty: "チャットはありません", EmptySub: "チャットを左のセッションにドラッグすると、そのセッションが返信します", Copy: "開くコマンドをコピー", Rest: "その他の設定", NewHow: "チャットをここにドラッグすると、専用の新しいセッションが開きます",
@@ -110,6 +117,7 @@ var talksEs = Talks{
 	Head: named("de %s"),
 	You:  "Tú: ", Paused: "En pausa", Careful: "Lo ves antes", Closed: func(n string) string { return n + " · cerrada" }, Reopen: "Reabrir",
 	After: func(n string) string { return "Pasará a " + n + " al acabar" }, Now: "Cambiar ya", Opening: "Abriendo una sesión nueva",
+	Same: func(c, to string) string { return "«" + c + "» ya está con " + to + ". No ha cambiado nada" },
 	Gave: func(c, to string) string { return "«" + c + "» pasa a " + to }, Told: "Al deshacer vuelve atrás. Lo que ya se contó a esa sesión se queda en ella.", Then: "La sesión está ocupada. El chat cambia cuando acabe.", Mover: "Cambiar de sesión",
 	Life:  Question{Title: named("¿Dar a esta sesión tu chat con «%s»?"), Body: body("Es un chat privado y la sesión leerá su contenido. También puedes abrir una sesión solo para este chat."), Yes: "Dárselo"},
 	Apart: "Abrir una aparte", Empty: "Aquí no hay chats", EmptySub: "Arrastra un chat a una sesión de la izquierda y ella responderá", Copy: "Copiar el comando para abrirla", Rest: "Otros ajustes", NewHow: "Arrastra aquí un chat y se abrirá una sesión nueva para él",

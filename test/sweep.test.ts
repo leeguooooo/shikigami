@@ -4,6 +4,8 @@ import { appendFileSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import type { LarkMessage } from "../src/platforms/lark/chat.ts";
 import { ASKS_A_DAY, askMore, befriend, befriended, friend, friends } from "../src/platforms/lark/friends.ts";
+import { noteAllowance } from "../src/ai-use.ts";
+import { choose, setSorter } from "../src/ai.ts";
 import type { GroupReader } from "../src/platforms/lark/groups.ts";
 import { forget } from "../src/platforms/lark/know.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
@@ -11,7 +13,7 @@ import { impressions } from "../src/platforms/lark/impression.ts";
 import { apart, metDirect, metIn, setApart, unmeet } from "../src/platforms/lark/people.ts";
 import { People, peopleView } from "../src/platforms/lark/people-view.ts";
 import { catchUp, sessionsSince } from "../src/platforms/lark/session-lines.ts";
-import { hurry, MOST, progress, recount, resting, sweep, sweepStep, unsweep, type Room } from "../src/platforms/lark/sweep.ts";
+import { goOn, hurry, MOST, progress, recount, resting, sweep, sweepStep, unsweep, type Room } from "../src/platforms/lark/sweep.ts";
 import { study } from "../src/platforms/study.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
@@ -438,4 +440,38 @@ test("the page is quick with a thousand people", () => {
   const at = performance.now(), n = peopleView(main, [], NOW, "zh").people.length;
   console.log("a thousand people: " + Math.round(performance.now() - at) + " ms");
   expect(n).toBe(1000);
+});
+
+test("stopped to leave the rest of the allowance to the user: it goes on when they say so, until nothing is left, or with another AI", async () => {
+  const had = process.env.SHIKIGAMI_HOME;
+  process.env.SHIKIGAMI_HOME = tempDir("sweep-ai-");
+  const beside = new Desk(undefined, tempDir("sweep-wechat-"));
+  Object.assign(beside, { app: "wechat" }); beside.set("plan", { owner: "wx_me", epoch: "e", allSince: 0, targets: {}, excluded: [] }); main.others.push(beside);
+  try {
+    for (let i = 0; i < 12; i++) person("wx_p" + i, 4);
+    choose(process.env, { id: "claude" });
+    const until = NOW + 2 * DAY, at = NOW + 100 * 20_000, used = (x: number) => noteAllowance(process.env, "claude", { used: x, until });
+    sweep(main, true, NOW);
+    used(0.98);
+    await run(60);
+    expect(prompts).toEqual([]);
+    expect(progress(main, at)).toMatchObject({ why: "spare", left: 12, next: until });
+    // Also after the button that goes on to the last few percent.
+    main.set("sweep", { ...main.get<object>("sweep")!, full: true });
+    expect(progress(main, at)).toMatchObject({ why: "spare", left: 12 });
+    expect(goOn(main, "wechat", at)).toBe(true);
+    await run(7, at);
+    expect(prompts.length).toBeGreaterThan(1);
+    used(1);
+    const n = prompts.length;
+    await run(20, at + 20 * 20_000);
+    expect(prompts.length).toBeLessThanOrEqual(n + 1);
+    expect(progress(main, at + 40 * 20_000)).toMatchObject({ why: "used", next: until });
+    // Another AI has an allowance of its own.
+    setSorter(process.env, { id: "codex" }, false);
+    expect(goOn(main, "wechat", at + 50 * 20_000)).toBe(true);
+    await run(60, at + 50 * 20_000);
+    expect(progress(main, at + 110 * 20_000)).toMatchObject({ people: 12, none: 12 });
+    expect(goOn(main, "wechat", at)).toBe(false);
+  } finally { beside.db.close(); if (had === undefined) delete process.env.SHIKIGAMI_HOME; else process.env.SHIKIGAMI_HOME = had; }
 });

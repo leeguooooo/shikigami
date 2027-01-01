@@ -6,6 +6,7 @@ import type { ChatApp } from "../../i18n.ts";
 import { thaw } from "../../live.ts";
 import { ownRunner } from "../../own-process.ts";
 import { cliRunner } from "../run.ts";
+import type { CliResult } from "../types.ts";
 import { CHAT_ID_RE } from "./chat.ts";
 import type { Act } from "./oncall-controls.ts";
 import { rexPath } from "./tabs.ts";
@@ -34,11 +35,13 @@ export function rexArgs(args: readonly string[]): string[] {
 }
 /** Rex answers for itself. A server that on-call or the app started would otherwise make macOS ask in their name
  * about all that runs in every tab (#351). */
-async function rex(args: readonly string[], env = process.env): Promise<string | null> {
+export async function rexSays(args: readonly string[], env = process.env): Promise<CliResult | null> {
   const bin = rexPath(env);
-  if (bin === null) return null;
-  const r = await ownRunner(bin, env, 10_000, cliRunner(bin, env, 10_000))(rexArgs(args));
-  return r.code === 0 ? r.stdout : null;
+  return bin === null ? null : ownRunner(bin, env, 10_000, cliRunner(bin, env, 10_000))(rexArgs(args));
+}
+async function rex(args: readonly string[]): Promise<string | null> {
+  const r = await rexSays(args);
+  return r?.code === 0 ? r.stdout : null;
 }
 export const exec: Exec = async (...command) => {
   try {
@@ -82,22 +85,26 @@ export function chatLink(chat: string, home = homedir()): string {
   return "://applink." + host + "/client/chat/open?openChatId=" + encodeURIComponent(chat);
 }
 
+export type RexClient = { client_id?: string; info?: { kind?: string; platform?: string; label?: string; version?: string }; principal?: { transport?: string; pid?: number }; connection_state?: string };
+/** The apps in what `rex client ls --json` printed. */
+export const appsOf = (out: string): RexClient[] => (JSON.parse(out) as { clients: RexClient[] }).clients.filter(c => c.info?.kind === "app" && c.connection_state === "connected");
+/** Those that run on this Mac. The Rex of another computer that comes in over ssh looks local too: behind it is sshd, not the app. */
+export async function appsHere(apps: RexClient[], run: Exec): Promise<RexClient[]> {
+  const local = apps.filter(c => c.principal?.transport === "unix");
+  if (local.length === 0) return [];
+  const ps = await run("ps", "-o", "pid=,comm=", "-p", local.map(c => c.principal?.pid ?? 0).join(","));
+  const here = new Set([...(ps ?? "").matchAll(/^\s*(\d+)\s+\/.*\.app\/Contents\/MacOS\/[^/]+$/gm)].map(m => Number(m[1])));
+  return local.filter(c => here.has(c.principal?.pid ?? 0));
+}
 // Rex cannot infer a target with multiple apps. Keep explicit targets and single-app defaults.
 async function clientArgs(run: Exec): Promise<string[]> {
   if (process.env.REX_CLIENT) return [];
   const out = await run("rex", "client", "ls", "--json");
   if (!out) return [];
-  type Client = { client_id?: string; info?: { kind?: string }; principal?: { transport?: string; pid?: number }; connection_state?: string };
   try {
-    const { clients } = JSON.parse(out) as { clients: Client[] };
-    const apps = clients.filter(c => c.info?.kind === "app" && c.connection_state === "connected");
+    const apps = appsOf(out);
     let local = apps.filter(c => c.principal?.transport === "unix");
-    // The Rex of another computer that comes in over ssh looks local too: behind it is sshd, not the app.
-    if (local.length > 1) {
-      const ps = await run("ps", "-o", "pid=,comm=", "-p", local.map(c => c.principal?.pid ?? 0).join(","));
-      const here = new Set([...(ps ?? "").matchAll(/^\s*(\d+)\s+\/.*\.app\/Contents\/MacOS\/[^/]+$/gm)].map(m => Number(m[1])));
-      local = local.filter(c => here.has(c.principal?.pid ?? 0));
-    }
+    if (local.length > 1) local = await appsHere(local, run);
     const id = local[0]?.client_id;
     if (apps.length > 1 && local.length === 1 && typeof id === "string" && id) return ["-C", id];
   } catch { /* Older Rex versions may return a different listing. */ }

@@ -83,6 +83,9 @@ func (d *Service) Slip(ctx context.Context, ask string) (desk.Slip, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if app, ok := d.s.SignedOut(ask); ok {
+		return desk.Slip{Ask: ask, Back: app}, nil
+	}
 	i := slices.IndexFunc(d.s.Asks, func(x desk.Ask) bool { return x.ID == ask })
 	if i < 0 {
 		return desk.Slip{}, errGone
@@ -92,17 +95,32 @@ func (d *Service) Slip(ctx context.Context, ask string) (desk.Slip, error) {
 	if a.Site.Host != "" {
 		x.Text, x.Site, x.Project, x.Guarded, x.Why = "", &a.Site.Login, a.Site.Project, a.Site.Guarded, a.Site.Why
 	}
+	if a.Same.Text != "" {
+		x.Same = &a.Same
+	}
 	return x, nil
 }
 
 func (d *Service) Sign(ctx context.Context, x desk.Slip, choice, _ string) error {
 	d.mu.Lock()
+	if x.Back != "" {
+		defer d.mu.Unlock()
+		if d.Stranger {
+			return desk.ErrNotOwner
+		}
+		d.back = 0
+		return nil
+	}
 	i := slices.IndexFunc(d.s.Asks, func(a desk.Ask) bool { return a.ID == x.Ask })
 	if i < 0 {
 		d.mu.Unlock()
 		return errGone
 	}
 	a := d.s.Asks[i]
+	if text, until, ok := desk.SameOf(choice); ok {
+		d.mu.Unlock()
+		return d.Share(ctx, a, text, until)
+	}
 	if x.Site != nil {
 		d.mu.Unlock()
 		return d.Enter(ctx, a, choice, d.Now().Add(desk.PhoneProject))

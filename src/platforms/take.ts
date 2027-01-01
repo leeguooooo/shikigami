@@ -128,6 +128,11 @@ const zh: Texts = {
   },
   warn: (app, a, name, chat) => "[" + app + "] 和 " + name + " 的聊天（" + chat + "）六天没有消息了，明天自动交还给用户。办完了就不用管。用户还要你接着跟，就运行：" + cmd(a) + " take " + quote(chat),
 };
+/** Nothing was changed, and why, for a program that runs this for the user: it has words of its own. */
+export type Why = "empty" | "unread" | "roster" | "gone" | "undone" | "said";
+class Halt extends Error { constructor(message: string, readonly why: Why, readonly detail = "") { super(message); } }
+/** Set by that program. The line it then finds among what went wrong. */
+export const TELLS = "SHIKIGAMI_TELLS_WHY", MARK = "shikigami-why ";
 /** Read by sessions. What the user sees is in the App. */
 export const takeTexts = (lang: Locale): Texts => (lang === "zh" ? zh : en);
 
@@ -152,13 +157,14 @@ export interface TakeDeps {
   first?(): Promise<string>;
 }
 
+const unread = (e: { message: string; type: string }, T: Texts) => new Halt(T.noChat(e.message || e.type), "unread", e.message || e.type);
 /** The last messages of a chat, oldest first. A page that is full lacks the newest, so a shorter time is asked for then. */
 async function recent(source: ChatSource, chat: string, now: number, T: Texts): Promise<Message[]> {
-  const look = async (ms: number) => { const r = await source.listChat("user", chat, new Date(now - ms).toISOString()); if (!r.ok) throw Error(T.noChat(r.error.message || r.error.type)); return r.value; };
+  const look = async (ms: number) => { const r = await source.listChat("user", chat, new Date(now - ms).toISOString()); if (!r.ok) throw unread(r.error, T); return r.value; };
   let got: { messages: Message[]; hasMore: boolean } = { messages: [], hasMore: false };
   for (const ms of [OPEN_MS, 3 * 3_600_000, 30 * 60_000, 5 * 60_000]) { got = await look(ms); if (!got.hasMore) break; }
   if (got.messages.length === 0) got = await look(7 * 86_400_000);
-  if (got.hasMore) throw Error(T.noChat("too many messages"));
+  if (got.hasMore) throw new Halt(T.noChat("too many messages"), "unread", "too many messages");
   const at = (m: Message) => Number(m.message_position ?? 0);
   return got.messages.filter((m) => typeof m.message_id === "string").sort((a, b) => at(a) - at(b));
 }
@@ -177,7 +183,7 @@ async function chatOf(d: TakeDeps, what: string, T: Texts): Promise<Found> {
   if (!d.P.ids.chat.test(what)) { const hit = await d.find(what).catch(() => undefined); if (hit === undefined) throw Error(T.noName(what, app)); return hit; }
   const old = handedTo(readState(d.env, d.P), what)?.sole;
   const mode = await d.P.source(d.run).chatMode("user", what);
-  if (!mode.ok) throw Error(T.noChat(mode.error.message || mode.error.type));
+  if (!mode.ok) throw unread(mode.error, T);
   return { chat: what, name: old?.name ?? "", ...(old?.peer !== undefined ? { peer: old.peer } : {}), ...(mode.value === "group" ? { group: true as const } : {}) };
 }
 function briefing(d: TakeDeps, chat: string, brief: string | undefined, T: Texts, how: string): string[] {
@@ -196,21 +202,21 @@ export async function take(d: TakeDeps, what: string, o: { all?: boolean; to?: s
   if (o.to === undefined && d.me.length === 0) throw Error(T.noSession);
   const to = await chatOf(d, what, T), { chat } = to, group = to.group === true;
   const shut = shutIn(env, app, { chat, person: to.peer }, d.lang);
-  if (shut !== undefined) throw Error(shut);
+  if (shut !== undefined) throw new Halt(shut, "said", shut);
   if (app === "slack" && group) throw Error(T.channels);
   let owner = d.me[0]!, live: ReadonlyMap<string, string> | null = null;
   if (o.to !== undefined) {
     live = await d.live();
-    if (live === null) throw Error(T.noRoster);
+    if (live === null) throw new Halt(T.noRoster, "roster");
     const found = live.get(o.to.toLowerCase());
-    if (found === undefined) throw Error(T.gone(o.to));
+    if (found === undefined) throw new Halt(T.gone(o.to), "gone");
     owner = found;
   }
   const mine = d.me.includes(owner.toLowerCase()), prior = handedTo(readState(env, P), chat), before = prior?.sole?.gone === undefined ? prior : undefined;
   if (d.me.length > 0 && before !== undefined && !mineIs(before.owner, d.me)) throw Error(T.held(before.owner, app, chat));
   const all = group && (o.all === true || (o.all === undefined && before?.sole?.all === true)), now = Date.now(), source = P.source(d.run), self = await d.self();
   const rows = await recent(source, chat, now, T), top = rows.findLast((m) => P.ids.message.test(m.message_id!));
-  if (top === undefined) throw Error(T.empty(app));
+  if (top === undefined) throw new Halt(T.empty(app), "empty");
   const theirs = group ? undefined : rows.findLast((m) => m.sender?.id !== undefined && !self.includes(m.sender.id))?.sender;
   const name = (to.name || theirs?.name || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim() || chat, peer = to.peer ?? theirs?.id;
   const waiting = await openOnes(source, rows, self, group, all, now), position = Number(top.message_position), at = Number.isFinite(position) ? position : null;
@@ -237,7 +243,7 @@ export async function take(d: TakeDeps, what: string, o: { all?: boolean; to?: s
   if (mine) d.say(note);
   else {
     const code = await d.deliver(owner, note);
-    if (code === null || code === 1) { moveBack(env, chat, owner, undo, P); throw Error(T.undone(owner)); }
+    if (code === null || code === 1) { moveBack(env, chat, owner, undo, P); throw new Halt(T.undone(owner), "undone"); }
     if (code !== 0 && code !== "deferred") d.say(T.unsure(owner));
   }
   d.say(cmd(app) + ": " + T.done(name, owner));
@@ -286,7 +292,8 @@ export async function takeCommand(d: TakeDeps, sub: string, rest: readonly strin
   if (sub === "give-back") return giveBack(d, what);
   let brief: string | undefined;
   if (o.brief !== undefined) try { brief = readFileSync(o.brief === "-" ? 0 : o.brief, "utf8"); } catch { throw Error(T.noBrief(o.brief)); }
-  return take(d, what, { ...(o.all ? { all: true } : {}), ...(o.to !== undefined ? { to: o.to } : {}), ...(brief !== undefined ? { brief } : {}) });
+  const told = (e: unknown): never => { if (d.env[TELLS] === "1" && e instanceof Halt) console.error(MARK + JSON.stringify({ why: e.why, detail: e.detail })); throw e; };
+  return take(d, what, { ...(o.all ? { all: true } : {}), ...(o.to !== undefined ? { to: o.to } : {}), ...(brief !== undefined ? { brief } : {}) }).catch(told);
 }
 
 /** One round of the poller for whole chats: is their session there, what does it have to hear, and does a chat go back? */

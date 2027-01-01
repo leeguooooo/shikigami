@@ -9,8 +9,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agyEnv, agyHome, aiFor, AI_NAME, canLink, choiceOf, codexHome, codexSettings, envFor, findAis, lacksKey, LIGHT, namedIn, ownCodexLogin, placeOf, programOf, SERVED, type Ai, type AiId } from "./ai.ts";
-import { stepsIn } from "./ai-spare.ts";
+import { agyEnv, agyHome, aiFor, AI_NAME, allowedModel, canLink, choiceOf, codexHome, codexSettings, envFor, findAis, lacksKey, LIGHT, namedIn, ownCodexLogin, placeOf, programOf, refuse, SERVED, sorterOf, type Ai, type AiId } from "./ai.ts";
+import { spareOf, stepsIn } from "./ai-spare.ts";
 import { featureOf, minus, note, noteAllowance, used, type Allowance, type Feature, type Used } from "./ai-use.ts";
 import { agyId, OTHERS, type Other } from "./confined-others.ts";
 import { forgetOld, noteOld } from "./ai-old.ts";
@@ -227,28 +227,38 @@ export function confinedRuns(env: () => NodeJS.ProcessEnv = () => process.env, p
       return { ...more, state: "ended", code: 0, reply: told.reply };
     }
     const trouble = told.acted ? "failed" as const : why();
+    // The account may not use the model that the user picked. From now on the usual one is taken, and whoever asked can ask again at once.
+    const picked = text(join(dir, "picked"));
+    if (trouble === "model" && picked !== "") {
+      if (!existsSync(join(dir, "refused"))) { refuse(env(), { id: ai.id, model: picked }); writeFileSync(join(dir, "refused"), "", { mode: 0o600 }); }
+      return { ...more, state: "failed", code: Number(code) || 1, reply: "", trouble, refused: true as const };
+    }
     // One that used a tool did answer, and the small model has the user's own behind it.
     if (!told.acted && !(trouble === "model" && "light" in base)) lately("ai", env());
     return { ...more, state: "failed", code: Number(code) || 1, reply: "", trouble };
   };
+  /** A conversation goes on with whom it was begun, and with the model that the user has for that one by now. */
+  const onWith = (mine: NodeJS.ProcessEnv, was: Ai): Ai => { const now = [choiceOf(mine), spareOf(mine)].find((x) => x?.id === was.id); return now ? { id: was.id, ...(now.model ? { model: now.model } : {}) } : was; };
   /** schema: what the answer has to look like, as JSON. */
   const start = (id: string, prompt: string, { schema, light, what, spare, ...how }: { what: Feature; /** The second AI may write it while the first one's allowance is used up (ai-spare.ts). */ spare?: boolean; session?: string; from?: string; keep?: boolean; schema?: string; /** Sorting and finding: with the small model, unless the user wants their own. */ light?: boolean; /** Pictures that go with a reply's prompt as images (DingTalk); the session gets no tool for them. */ pictures?: string[] }) => {
     const mine = env(), dir = dirOf(id);
     if (existsSync(dir)) throw Error("There is such a run already");
-    // A conversation goes on with whom it was begun.
-    const ai = how.session ? aiOf(dirOf(how.from!)) : (spare ? stepsIn(mine) : undefined) ?? pick(mine);
+    const second = spare && !how.session ? stepsIn(mine) : undefined, sorts = light && !how.session && !second ? sorterOf(mine) : undefined;
+    const who = how.session ? onWith(mine, aiOf(dirOf(how.from!))) : second ?? (sorts && { id: sorts.id, ...(SERVED[sorts.id] ? { model: sorts.model } : {}) }) ?? pick(mine), ai = who && allowedModel(mine, who);
     if (ai === undefined) { // none, or one that is not ready: then say what it lacks
       const why = findAis(mine).find((x) => x.why)?.why;
       throw new NotStarted(why === undefined ? "start" : why === "key" ? "key" : "signin");
     }
     const e = envFor(ai.id, mine);
     if (lacksKey(ai.id, e) !== undefined) { forgetShell(); throw new NotStarted("key"); }
-    const small = light && choiceOf(mine)?.full !== true ? smallOf(ai.id, e)?.model : undefined;
-    if (ai.id !== "codex") return begin(id, dir, e, small ? { ...ai, light: small } : ai, OTHERS[ai.id], prompt, schema, how, what);
+    const small = sorts ? (SERVED[ai.id] || sorts.own ? undefined : sorts.model ?? smallOf(ai.id, e)?.model) : light && choiceOf(mine)?.full !== true ? smallOf(ai.id, e)?.model : undefined;
+    // By the user's own word, not only by ours. A server has no other to take, unless it only sorts.
+    const picked = sorts?.model ?? (small || SERVED[ai.id] ? undefined : ai.model);
+    if (ai.id !== "codex") return begin(id, dir, e, small ? { ...ai, light: small } : ai, OTHERS[ai.id], prompt, schema, how, what, picked);
     const bin = programOf("codex", e);
     if (bin === null) throw new NotStarted("start");
     let args: string[] | null, own: NodeJS.ProcessEnv, can: ReturnType<typeof abilitiesOf>;
-    try { own = ownEnv(e, ownHome(e)); can = abilitiesOf(bin, own); args = confinedArgs(can.help, can.features, { ...how, ...(small ? { model: small } : {}), ...(schema ? { schema: join(dir, "schema.json") } : {}) }); } catch { throw new NotStarted("start"); }
+    try { own = ownEnv(e, ownHome(e)); can = abilitiesOf(bin, own); args = confinedArgs(can.help, can.features, { ...how, ...(small ?? ai.model ? { model: small ?? ai.model } : {}), ...(schema ? { schema: join(dir, "schema.json") } : {}) }); } catch { throw new NotStarted("start"); }
     if (args === null) {
       if (can.help === "") forgetOld(mine); else noteOld(mine, "codex", bin, lacking(can.help)); // one that said nothing need not be old
       throw new NotStarted("old");
@@ -260,6 +270,8 @@ export function confinedRuns(env: () => NodeJS.ProcessEnv = () => process.env, p
     writeFileSync(join(dir, "prompt"), prompt, { mode: 0o600 });
     if (schema) writeFileSync(join(dir, "schema.json"), schema, { mode: 0o600 });
     if (small) writeFileSync(join(dir, "light"), small, { mode: 0o600 });
+    if (picked) writeFileSync(join(dir, "picked"), picked, { mode: 0o600 });
+    if (ai.model) writeFileSync(join(dir, "ai"), JSON.stringify({ id: ai.id, model: ai.model } satisfies Ai), { mode: 0o600 });
     writeFileSync(join(dir, "for"), what, { mode: 0o600 });
     if (how.from) { const u = readRun(text(join(dirOf(how.from), "out"))).used; writeFileSync(join(dir, "before"), u ? JSON.stringify(u) : "?", { mode: 0o600 }); }
     for (const f of ["out", "err"]) writeFileSync(join(dir, f), "", { mode: 0o600 });
@@ -276,7 +288,7 @@ export function confinedRuns(env: () => NodeJS.ProcessEnv = () => process.env, p
     p.unref();
     return { id };
   };
-  const begin = (id: string, dir: string, e: NodeJS.ProcessEnv, ai: Ai, other: Other, prompt: string, schema: string | undefined, how: { session?: string; from?: string; keep?: boolean; pictures?: string[] }, what: Feature) => {
+  const begin = (id: string, dir: string, e: NodeJS.ProcessEnv, ai: Ai, other: Other, prompt: string, schema: string | undefined, how: { session?: string; from?: string; keep?: boolean; pictures?: string[] }, what: Feature, picked?: string) => {
     const bin = SERVED[ai.id] ? "curl" : programOf(ai.id, e);
     if (bin === null) throw new NotStarted("start");
     // Pictures go in with the prompt as images, where the AI takes them that way; the others are told they see none.
@@ -309,6 +321,7 @@ export function confinedRuns(env: () => NodeJS.ProcessEnv = () => process.env, p
     const all = pictures.length ? before + prompt : (before + prompt).replaceAll(PICTURE_SEEN, "[picture, not visible to you]"), asked = schema ? all + "\n\nAnswer with one JSON value and nothing else. It has to fit this JSON schema:\n" + schema : all;
     writeFileSync(join(dir, "ai"), JSON.stringify({ id: ai.id, ...(ai.model ? { model: ai.model } : {}) } satisfies Ai), { mode: 0o600 });
     if (ai.light) writeFileSync(join(dir, "light"), ai.light, { mode: 0o600 });
+    if (picked) writeFileSync(join(dir, "picked"), picked, { mode: 0o600 });
     writeFileSync(join(dir, "for"), what, { mode: 0o600 });
     if (!native && (how.keep || how.from)) writeFileSync(join(dir, "talk"), all, { mode: 0o600 });
     writeFileSync(join(dir, "prompt"), other.body ? other.body(asked, ai, pictures) : asked, { mode: 0o600 });
@@ -379,7 +392,7 @@ export type Asker = (prompt: string, schema: object, signal: AbortSignal) => Pro
 /** One question that is waited for. Nothing of it stays on the disk. light: for sorting and finding. An account that may not use the small model gets its own, and the small one is tried again the next day. */
 export function asking(run = confined, patienceMs = 5 * 60_000, light = false, what: Feature = "other"): Asker {
   let without = 0;
-  const ask = async (prompt: string, schema: object, signal: AbortSignal, light: boolean): Promise<Answer> => {
+  const ask = async (prompt: string, schema: object, signal: AbortSignal, light: boolean, refused = 0): Promise<Answer> => {
     if (signal.aborted) return { ok: false, why: "stopped" };
     const id = randomUUID(), until = Date.now() + patienceMs;
     try { run("spawn", "--run-id", id, "--for", what, ...(light ? ["--light"] : []), "--schema", JSON.stringify(schema), "--", prompt); } catch (e) { return { ok: false, why: troubleOf(e) }; }
@@ -387,6 +400,8 @@ export function asking(run = confined, patienceMs = 5 * 60_000, light = false, w
       for (;;) {
         const r = run("result", id);
         if (r.state === "ended") return { ok: true, text: r.reply, ...(r.light ? { light: true as const } : {}) };
+        // The model that the user picked may not be used: the usual one is asked, which is not refused this way again.
+        if (r.state !== "running" && r.refused && refused < 2) return ask(prompt, schema, signal, light, refused + 1);
         if (r.state !== "running" && r.light && r.trouble === "model") { without = Date.now() + DAY; break; }
         if (r.state !== "running") return { ok: false, why: r.trouble ?? "failed" };
         if (signal.aborted || Date.now() > until) { run("cancel", id); return { ok: false, why: signal.aborted ? "stopped" : "slow" }; }

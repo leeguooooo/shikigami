@@ -144,12 +144,13 @@ var looks = map[string]bool{"tl-list": true, "tl-look": true, "me-look": true, "
 // acts are what a Mac that may do everything asks for beyond a phone, as if the
 // user sat here. Each goes into the record; see Host.note. What is in none of
 // these lists is refused, and TestEveryAction wants a reason for it. The answer
-// to "chat" is an address, which the Mac in front of the user opens.
+// to "chat" is an address, which the Mac in front of the user opens, and that to
+// "session" and "open" is a tab, which its Rex shows.
 var acts = map[string]bool{
-	"chat": true, "pin": true, "unpin": true, "close": true, "unhold": true, "unexcept": true, "agree-once": true,
+	"chat": true, "session": true, "open": true, "pin": true, "unpin": true, "close": true, "unhold": true, "unexcept": true, "agree-once": true,
 	"trust": true, "distrust": true, "trustall": true, "distrustall": true, "free": true, "unfree": true, "pm-end": true, "pl-drop": true,
 	"delegate": true, "nodelegate": true, "undelegate": true, "grave": true, "ungrave": true, "tag": true, "rule": true, "right": true, "wrong": true,
-	"learn": true, "stoplearn": true, "readnow": true, "forget": true, "all-learn": true, "all-stop": true, "all-forget": true, "all-again": true, "all-more": true,
+	"learn": true, "stoplearn": true, "readnow": true, "forget": true, "all-learn": true, "all-stop": true, "all-forget": true, "all-again": true, "all-more": true, "all-go": true,
 	"ch-back": true, "ch-keep": true, "ch-plain": true, "vo-set": true, "vo-off": true,
 	"leave-set": true, "leave-mind": true, "leave-seen": true, "lv-note": true, "lv-off": true, "lv-mark": true, "lv-now": true,
 	"ho-make": true, "ho-to": true, "ho-edit": true, "ho-send": true,
@@ -161,11 +162,12 @@ var acts = map[string]bool{
 	"fd-cover": true, "fd-uncover": true, "fd-level": true, "fd-unfile": true, "fd-repo": true, "fd-issue": true, "fd-noissue": true, "fd-direct": true, "fd-fixer": true, "fd-again": true, "fd-done": true, "fd-send": true, "fd-back": true,
 	"pp-set": true, "pp-link": true, "pp-part": true, "pp-unlink": true, "pp-move": true, "pp-undo": true, "pp-say": true, "pp-hand": true, "pp-learn": true, "pp-rewrite": true, "pp-settle": true, "pp-nick": true, "pp-mark": true, "pp-heir": true, "pp-drop": true, "pp-hide": true, "cn-aside": true, "pp-heard": true, "pp-skip": true, "pp-again": true,
 	"in-auto": true, "in-hook": true, "in-x": true, "mm-name": true, "mm-cut": true, "mm-forget": true, "mm-same": true, "mm-two": true, "mm-split": true, "mm-word": true, "mm-drop": true, "mm-keep": true,
-	"nt-set": true, "ai-look": true, "ai-set": true, "ai-spare": true, "ch-spare": true, "ai-small": true, "ai-sort": true, "rc-install": true, "rc-no": true, "bk-back": true, "pa-on": true, "pa-off": true,
+	"nt-set": true, "ai-look": true, "ai-set": true, "ai-spare": true, "ch-spare": true, "ai-small": true, "ai-tidy": true, "ai-sort": true, "rc-install": true, "rc-no": true, "bk-back": true, "pa-on": true, "pa-off": true,
 	"wk-on": true, "wk-off": true,
 	"wx-seen": true, "up-seen": true, "tr-one": true, "tr-next": true, "bd-done": true, "wt-need": true, "bg-again": true,
 	"tl-install": true, "tl-upgrade": true, "tl-remove": true, "tl-fix": true, "tl-guard": true, "tl-try": true, "tl-end": true, "tl-calm": true,
 	"me-update": true, "me-sync": true, "me-stop": true, "me-calm": true, "me-in-look": true, "me-in-shut": true, "me-in-back": true, "me-in-from": true, "me-in-paste": true, "me-in-read": true, "me-in-open": true, "me-in-all": true, "me-in-group": true, "me-in-one": true, "me-in-pick": true, "me-in-take": true, "me-in-undo": true,
+	"me-rec-look": true, "me-rec-show": true, "me-rec-shut": true, "me-rec-one": true, "me-rec-all": true, "me-rec-open": true, "me-rec-read": true, "me-rec-stop": true, "me-rec-calm": true, "me-rec-drop": true, "me-rec-skip": true, "me-rec-unskip": true, "me-rec-auto": true, "me-rec-local": true,
 }
 
 // MayDo tells whether a Mac that may do everything can ask for an action.

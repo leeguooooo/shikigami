@@ -326,6 +326,14 @@ export function timeOf(words: string[], written: number, old?: Time): Time | "pa
   return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate(), c.getHours(), c.getMinutes()).getTime() };
 }
 
+/** "By" and "before" around a date: the day itself is what counts. */
+const UNTIL = /^(?:(?:due|by|before|until|till|no later than|on|the|antes|hasta|para|del?|el)\s+)+|\s*(?:之前|以前|前|截止|为止|までに|まで)$/gi;
+/** The last day, if the words name one. */
+export function dueIn(words: string, at: number): string | undefined {
+  const time = timeOf([words.replace(UNTIL, "")], at);
+  return typeof time !== "object" ? undefined : "day" in time ? time.day : dayOf(time.at);
+}
+
 // ---- the question
 
 export const SCHEMA = {

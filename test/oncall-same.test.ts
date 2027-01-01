@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AppSession, PROTOCOL, type Deps } from "../src/platforms/lark/oncall-app.ts";
 import { answerNote, asked, decide, openAsks, type Ask } from "../src/platforms/lark/oncall-ask.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
+import { lostPhone } from "../src/platforms/lark/oncall-phone.ts";
 import { didSame, never, proposal, sames, Shares, underSame, uses, type Same } from "../src/platforms/lark/oncall-same.ts";
 import { endPermit, permits } from "../src/platforms/lark/permits.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
@@ -173,4 +174,29 @@ test("taken back, it ends at once, before the app has heard of it", async () => 
   expect(said).toEqual([{ event: "same", drop: [s.id] }]);
   await app.look();
   expect(said).toHaveLength(1);
+});
+
+test("one from a phone says so, and ends with the phone", async () => {
+  put("a1"); put("a2");
+  const mac = click("a1") as Same, s = { ...(click("a2") as Same), phone: "iPhone" };
+  kept = [mac, s];
+  app.told(kept);
+  expect((await go(s.id)).until).toBe(s.until);
+  expect(permits(desk, now, () => false).map((p) => [p.id, p.phone])).toEqual([[mac.id, undefined], [s.id, "iPhone"]]);
+  lostPhone(desk, now);
+  expect(sames(desk, now).map((x) => x.id)).toEqual([mac.id]);
+  await expect(go(s.id)).rejects.toThrow("Not agreed");
+  await app.look();
+  expect(said).toContainEqual({ event: "same", drop: [s.id] });
+});
+
+test("a phone hears of the kind of work where the Mac takes what it signs, and still cannot give it by itself", async () => {
+  const deps = { now: () => now, mayAct: async () => true, run: async () => null, running: () => true, touched: () => {}, tabs: () => ({}), hasRex: () => false } as unknown as Deps;
+  const s = new AppSession(desk, deps), send = (m: object) => s.handle(JSON.stringify(m)) as Promise<any>;
+  put("a1");
+  await send({ id: 1, do: "hello", protocol: PROTOCOL, seal: true });
+  const a = (s.state() as any).asks[0];
+  expect(a.same).toEqual({ project: "星图", text: "合并到 test、部署测试环境" });
+  expect(await send({ id: 1, do: "act", act: { do: "sm-give", id: "a1", project: "星图", request: a.text, text: "部署测试环境", until: new Date(now + HOUR).toISOString() } })).toMatchObject({ error: "readonly" });
+  expect(openAsks(desk)).toHaveLength(1);
 });

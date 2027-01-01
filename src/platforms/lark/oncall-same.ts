@@ -10,7 +10,7 @@ import type { Did } from "./oncall-mandate.ts";
 import type { Desk } from "./oncall.ts";
 
 /** What the user agreed to, as the app has it. */
-export type Same = { id: string; project: string; text: string; at: number; until: number };
+export type Same = { id: string; project: string; text: string; at: number; until: number; /** The phone it was agreed to on, if not on the Mac. */ phone?: string };
 /** A session that wants to go by one. */
 type Try = { owner: string; same: string; project: string; text: string; undo: string; at: number; answer?: "yes" | "no"; ask?: string; scope?: string; until?: number; agreed?: number };
 const SHOWN = "same-shown", ENDED = "same-ended", TRY = "same-try:";
@@ -28,7 +28,7 @@ export const never = (text: string): boolean => NEVER.test(clean(text));
 
 const isSame = (x: unknown): x is Same => {
   const r = x as Same;
-  return typeof r === "object" && r !== null && [r.id, r.project, r.text].every((s) => typeof s === "string" && s !== "") && r.text.length <= MAX_SAME && r.project.length <= 80 && Number.isFinite(r.at) && Number.isFinite(r.until) && r.until - r.at <= LONGEST;
+  return typeof r === "object" && r !== null && [r.id, r.project, r.text].every((s) => typeof s === "string" && s !== "") && r.text.length <= MAX_SAME && r.project.length <= 80 && Number.isFinite(r.at) && Number.isFinite(r.until) && r.until - r.at <= LONGEST && (r.phone === undefined || (typeof r.phone === "string" && r.phone.length <= 80));
 };
 const ended = (desk: Desk): string[] => desk.get<string[] | null>(ENDED) ?? [];
 /** The copy to show. */
@@ -49,6 +49,8 @@ export function endSame(desk: Desk, id: string, at = Date.now()): boolean {
     return true;
   }).immediate();
 }
+/** The user lost a phone: what was agreed to on one ends at once. */
+export const endSamesFromPhones = (desk: Desk, at = Date.now()): void => { for (const s of sames(desk, at)) if (s.phone !== undefined) endSame(desk, s.id, at); };
 
 /** What a session proposes with its question: the user reads it, and can make it narrower. */
 export function proposal(project: string, text: string): NonNullable<Ask["same"]> {
@@ -111,7 +113,7 @@ export class Shares {
   /** What the app has, said after every change and when it starts. */
   told(raw: unknown): void {
     if (!Array.isArray(raw)) return;
-    this.list = raw.filter(isSame).slice(-FEW).map(({ id, project, text, at, until }) => ({ id, project, text, at, until }));
+    this.list = raw.filter(isSame).slice(-FEW).map(({ id, project, text, at, until, phone }) => ({ id, project, text, at, until, ...(phone ? { phone } : {}) }));
     this.mirror();
   }
   /** Whatever somebody wrote there meanwhile goes. */

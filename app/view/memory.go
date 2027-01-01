@@ -513,6 +513,9 @@ func (m *Model) openHit(h desk.Hit) {
 		m.Do(desk.Action{Do: desk.Open, ID: h.Ref, Name: h.Title})
 	case "note":
 		m.copy(h.Ref)
+	case "recording":
+		m.root().MemoryList.Set(1)
+		m.Do(desk.Action{Do: desk.RecShow, Text: h.Ref})
 	case "date":
 		m.Go(pageDates)
 	}

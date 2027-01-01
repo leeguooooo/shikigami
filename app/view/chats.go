@@ -39,7 +39,7 @@ func answered(c desk.Chat) bool {
 // it was handed over, or on-call answers by itself. The user can have one all
 // the same, to read what was said before and deal with it.
 func (m *Model) without(c desk.Chat) bool {
-	return !m.afar() && c.State == desk.Covered && !c.Followed && c.Session == desk.NoSession
+	return m.sessionOpens() && c.State == desk.Covered && !c.Followed && c.Session == desk.NoSession
 }
 
 // typed waits until nothing more is typed: every search asks Lark and WeChat.
@@ -422,7 +422,7 @@ func (m *Model) chatMenu(menu *ui.Menu, c desk.Chat) {
 	menu.Separator()
 	if c.Session == desk.Closed {
 		menu.Item(t.Reopen).OnClick(m.about(c, desk.Reopen))
-	} else if c.Session != desk.NoSession && !m.afar() {
+	} else if c.Session != desk.NoSession && m.sessionOpens() {
 		menu.Item(t.OpenSession).OnClick(m.about(c, desk.OpenSession))
 	} else if m.without(c) {
 		menu.Item(t.NewSession).OnClick(m.about(c, desk.OpenSession))

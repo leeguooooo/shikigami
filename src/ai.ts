@@ -21,8 +21,10 @@ export const SERVED: Partial<Record<AiId, { at: string; list: string; ask: strin
 };
 /** The model that sorts and finds: the daily report, dates and mail. In a trial of December 2026 Terra and Haiku missed nothing; GPT-6 Luna, cheaper still, missed deadlines. */
 export const LIGHT: Partial<Record<AiId, { model: string; name: string }>> = { agy: { model: "gemini-helium-low", name: "Gemini Helium (Low)" }, codex: { model: "gpt-6.1-terra", name: "GPT-6.1 Terra" }, claude: { model: "haiku", name: "Haiku" } };
-export interface Ai { id: AiId; /** Only for those that are served. */ model?: string; /** The small model, for this run. */ light?: string }
-export interface Choice extends Ai { /** first: taken because it was there. */ by: "user" | "first"; /** The user wants their own model for sorting and finding too. */ full?: true }
+export interface Ai { id: AiId; /** Those that are served need one. For the others it is the user's choice, and without it the program takes its own. */ model?: string; /** The small model, for this run. */ light?: string }
+export interface Choice extends Ai { /** first: taken because it was there. */ by: "user" | "first"; /** The user wants their own model for sorting and finding too. */ full?: true; /** Who sorts and finds, where the user named somebody. */ sort?: Sorter }
+/** Without a model: the small one it has. own: the one set in the program itself. */
+export interface Sorter extends Ai { own?: true }
 export interface FoundAi { id: AiId; name: string; /** Signed in, or there is a model. */ ready: boolean; models?: string[]; /** Why it is not ready. keychain: its login is where only the program itself gets at it. */ why?: Lack; /** The variable with the key that is not there; for "failed" what the program said. */ lacks?: string }
 export type Lack = Extract<RunTrouble, "key" | "signin"> | "keychain" | /** Whether it is signed in could not be found out. */ "failed";
 type Env = NodeJS.ProcessEnv;
@@ -30,7 +32,7 @@ type Env = NodeJS.ProcessEnv;
 /** Codex in the folder where npm installs for all projects. */
 const CODEX_IN_NPM = [["x64", "x86_64"], ["arm64", "aarch64"]].flatMap(([arch, cpu]) => [join("@openai", "codex", "node_modules"), ""].map((within) => join("node_modules", within, "@openai", "codex-win32-" + arch, "vendor", cpu + "-pc-windows-msvc", "bin", "codex.exe")));
 
-const homeOf = (env: Env) => env.HOME || homedir();
+export const homeOf = (env: Env) => env.HOME || homedir();
 export const placeOf = (env: Env) => join(env.SHIKIGAMI_HOME || join(homeOf(env), ".shikigami"), "oncall");
 /** Keep personal agents, MCP servers and hooks out of the on-call profile. */
 export const agyHome = (env: Env) => join(placeOf(env), "agy");
@@ -158,14 +160,53 @@ const file = (env: Env) => join(placeOf(env), "ai.json");
 export function choiceOf(env: Env): Choice | undefined {
   try {
     const c = JSON.parse(read(file(env))) as Choice;
-    return AIS.includes(c.id) && (c.by === "user" || c.by === "first") ? { id: c.id, by: c.by, ...(SERVED[c.id] && typeof c.model === "string" ? { model: c.model } : {}), ...(c.full === true ? { full: true as const } : {}) } : undefined;
+    return AIS.includes(c.id) && (c.by === "user" || c.by === "first") ? { id: c.id, by: c.by, ...(typeof c.model === "string" ? { model: c.model } : {}), ...(c.full === true ? { full: true as const } : {}), ...(c.sort && AIS.includes(c.sort.id) ? { sort: { id: c.sort.id, ...(typeof c.sort.model === "string" ? { model: c.sort.model } : {}), ...(c.sort.own === true ? { own: true as const } : {}) } } : {}) } : undefined;
   } catch { return undefined; }
 }
-export function choose(env: Env, to: Ai, by: Choice["by"] = "user", full = choiceOf(env)?.full === true): void {
+export function choose(env: Env, to: Ai, by: Choice["by"] = "user", full = choiceOf(env)?.full === true, sort: Sorter | null = keptSorter(env, to.id)): void {
   mkdirSync(placeOf(env), { recursive: true, mode: 0o700 });
   const part = file(env) + "." + process.pid + ".part";
-  writeFileSync(part, JSON.stringify({ id: to.id, by, ...(to.model && SERVED[to.id] ? { model: to.model } : {}), ...(full ? { full: true as const } : {}) } satisfies Choice), { mode: 0o600 });
+  writeFileSync(part, JSON.stringify({ id: to.id, by, ...(to.model ? { model: to.model } : {}), ...(full ? { full: true as const } : {}), ...(sort ? { sort } : {}) } satisfies Choice), { mode: 0o600 });
   renameSync(part, file(env));
+}
+/** Another AI that sorts stays. One that only was a model of the AI that is left now goes with it. */
+function keptSorter(env: Env, to: AiId): Sorter | null { const had = choiceOf(env); return had?.sort && (had.sort.id !== had.id || had.id === to) ? had.sort : null; }
+
+/** Models that the account was refused: asked for again after a day, or when the user picks them once more. told: the user heard of it. */
+interface No { at: number; told?: true }
+const noFile = (env: Env) => join(placeOf(env), "ai-refused.json"), AGAIN_MS = 86_400_000;
+const noes = (env: Env): Record<string, No> => { try { const x = JSON.parse(read(noFile(env))); return x !== null && typeof x === "object" ? x : {}; } catch { return {}; } };
+function putNoes(env: Env, all: Record<string, No>): void {
+  mkdirSync(placeOf(env), { recursive: true, mode: 0o700 });
+  const part = noFile(env) + "." + process.pid + ".part";
+  writeFileSync(part, JSON.stringify(all), { mode: 0o600 });
+  renameSync(part, noFile(env));
+}
+const noKey = (x: Ai) => x.id + "/" + x.model;
+export const refused = (env: Env, x: Ai, now = Date.now()): boolean => { const n = x.model === undefined ? undefined : noes(env)[noKey(x)]; return n !== undefined && now - n.at < AGAIN_MS; };
+/** This account may not use it: the one set in the program does it from now on. */
+export function refuse(env: Env, x: Ai, now = Date.now()): void { if (x.model !== undefined) { const all = noes(env); putNoes(env, { ...all, [noKey(x)]: { ...all[noKey(x)], at: now } }); } }
+/** The user picked it, again or for the first time. */
+export function permit(env: Env, x: Ai): void { const all = noes(env); if (all[noKey(x)]) { delete all[noKey(x)]; putNoes(env, all); } }
+/** Those the user has not heard of yet. Each is given once. */
+export function newlyRefused(env: Env): Ai[] {
+  const all = noes(env), fresh = Object.entries(all).filter(([, n]) => !n.told);
+  if (fresh.length === 0) return [];
+  putNoes(env, Object.fromEntries(Object.entries(all).map(([k, n]) => [k, { ...n, told: true as const }])));
+  return fresh.flatMap(([k]) => { const at = k.indexOf("/"), id = k.slice(0, at) as AiId; return AIS.includes(id) ? [{ id, model: k.slice(at + 1) }] : []; });
+}
+/** The AI with the model that the user picked, or without it while the account is refused that one. A server has nothing else to take. */
+export const allowedModel = <T extends Ai>(env: Env, x: T): T => { if (SERVED[x.id] || !refused(env, x)) return x; const { model: _, ...rest } = x; return rest as T; };
+/** Who sorts and finds, where the user named somebody. Undefined: the AI that writes does, with its small model. */
+export function sorterOf(env: Env): Sorter | undefined {
+  const s = choiceOf(env)?.sort;
+  return s === undefined || (SERVED[s.id] && (s.model === undefined || refused(env, s))) ? undefined : allowedModel(env, s);
+}
+export function setSorter(env: Env, to: Sorter | undefined, full: boolean): void {
+  const had = choiceOf(env);
+  if (!had) return;
+  if (to) permit(env, to);
+  choose(env, had, had.by, full, to ?? null);
 }
 /** The AI that the user picked, where a session of its own can be opened with it. */
 export function sessionAi(env: Env): "claude" | "codex" | undefined {

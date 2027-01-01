@@ -86,7 +86,7 @@ func (m *Model) decision(a desk.Ask) {
 			})
 			if took && !onPhone {
 				keep()
-			} else if !took && a.CanOpen && !m.afar() {
+			} else if !took && a.CanOpen && m.sessionOpens() {
 				iconButton(icons.SquareTerminal, m.T.OpenSession, func() { m.Do(desk.Action{Do: desk.OpenSession, ID: a.ID}) })
 			}
 		})

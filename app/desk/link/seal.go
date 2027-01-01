@@ -26,6 +26,8 @@ func (c *Client) askMac(ctx context.Context, m map[string]any, to any) error {
 			return desk.ErrMacOld
 		case "notowner":
 			return desk.ErrNotOwner
+		case "never":
+			return desk.ErrNever
 		}
 	}
 	if err != nil {
@@ -80,12 +82,27 @@ func (c *Client) Sign(ctx context.Context, x desk.Slip, choice, why string) erro
 	return c.askMac(ctx, map[string]any{"do": "sign", "nonce": x.Nonce, "choice": choice, "sig": sig}, &struct{}{})
 }
 
+func (c *Client) Back(ctx context.Context, app desk.App, stop bool) (x desk.Joined, err error) {
+	err = c.askMac(ctx, map[string]any{"do": "renew", "app": app, "stop": stop}, &x)
+	return x, err
+}
+
+// SignBack is a step of signing in to a chat app again for a phone; pair.Host
+// saw to it that the user signed for that.
+func (c *Client) SignBack(ctx context.Context, app desk.App, step string) (j desk.Joined, err error) {
+	err = c.join(ctx, map[string]any{"step": "back", "app": app, "field": step}, &j)
+	return j, err
+}
+
 // Asked finds a request that waits for the user, as the service says it.
 func (c *Client) Asked(id string) (desk.Ask, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.snap == nil {
 		return desk.Ask{}, false
+	}
+	if app, ok := c.snap.SignedOut(id); ok {
+		return desk.Ask{ID: id, Back: app}, true
 	}
 	i := slices.IndexFunc(c.snap.Asks, func(a desk.Ask) bool { return a.ID == id && !a.Calm && !a.Left })
 	if i < 0 {
@@ -96,8 +113,18 @@ func (c *Client) Asked(id string) (desk.Ask, bool) {
 
 // Agreed is a yes that a paired phone signed; pair.Host saw to that.
 func (c *Client) Agreed(ctx context.Context, seen desk.Ask, choice string, now time.Time, name, key string) error {
+	if seen.Back != "" {
+		_, err := c.SignBack(ctx, seen.Back, "begin")
+		return err
+	}
 	if c.Grants == nil {
 		return desk.ErrReadOnly
+	}
+	if text, until, ok := desk.SameOf(choice); ok {
+		if seen.Same.Text == "" {
+			return desk.ErrGone
+		}
+		return c.share(ctx, seen, text, until, name, key)
 	}
 	if seen.Site.Host == "" {
 		_, err := c.call(ctx, map[string]any{"do": "act", "act": map[string]any{"do": desk.AgreeSealed, "id": seen.ID, "request": seen.Text}})
@@ -116,21 +143,33 @@ func (c *Client) Agreed(ctx context.Context, seen desk.Ask, choice string, now t
 
 // Took ends what was agreed to on a phone, or with an empty key on any.
 func (c *Client) Took(key string) {
-	if c.Grants == nil {
-		return
-	}
-	list, err := c.Grants.List()
-	if err != nil {
-		return
-	}
-	var ids []string
-	for _, x := range list {
-		if x.Pair != "" && (key == "" || x.Pair == key) {
-			ids = append(ids, x.ID)
+	theirs := func(pair string) bool { return pair != "" && (key == "" || pair == key) }
+	if c.Grants != nil {
+		if list, err := c.Grants.List(); err == nil {
+			var ids []string
+			for _, x := range list {
+				if theirs(x.Pair) {
+					ids = append(ids, x.ID)
+				}
+			}
+			if len(ids) > 0 {
+				_ = c.Grants.Drop(ids) // gone for this run also when the keychain does not answer
+				c.tellSites()
+			}
 		}
 	}
-	if len(ids) > 0 {
-		_ = c.Grants.Drop(ids) // gone for this run also when the keychain does not answer
-		c.tellSites()
+	if c.Passes != nil {
+		if list, err := c.Passes.List(); err == nil {
+			var ids []string
+			for _, x := range list {
+				if theirs(x.Pair) {
+					ids = append(ids, x.ID)
+				}
+			}
+			if len(ids) > 0 {
+				_ = c.Passes.Drop(ids)
+				c.tellPasses()
+			}
+		}
 	}
 }

@@ -25,6 +25,8 @@ import { OPEN_COMMAND } from "../run-windows.ts";
 /** A session that runs, and what it runs in. */
 export interface Running { id: string; agent: Agent; pid: number; ppid: number; cwd: string; busy: boolean; /** It stands at a question or a permission prompt. */ waits: boolean; /** Its turn is over, and a command of it goes on. */ background: boolean; tty: string; block?: string; tmux?: { socket: string; pane: string }; /** The pane of Orca. */ orca?: string; herdr?: Herdr; host: string; /** Put away: its tab waits for a message, or for Return. */ put?: Put }
 export type Where = { how: "shown" } | /** A new one, for a covered chat. */ { how: "started" } | { how: "resumed"; plain?: true } | { how: "elsewhere"; app: string; tty: string };
+/** For another Mac, which shows it in its own Rex: the pane, and nothing on the screen of this one changed. */
+export type There = { how: "there"; block: string } | { how: "elsewhere"; app: string; tty: string };
 /** `gone`: no such session. `moved`: its directory is gone. `args`: started with an option not known here.
  * `unsure`: cannot tell whether it runs. `blocked`: Rex does not let itself be controlled. */
 export class Trouble extends Error { constructor(public code: "gone" | "moved" | "args" | "unsure" | "blocked" | "failed", message = "", public at?: Spot) { super(message); } }
@@ -307,21 +309,37 @@ export class Sessions {
     if (got === "blocked") throw new Trouble("blocked", "", await spotOf(block, this.deps.run));
     return { how: "shown" };
   }
+  /** Turns tmux to it. The pane of Rex that tmux shows in, if it does. */
+  private async throughTmux(at: NonNullable<Running["tmux"]>): Promise<string | undefined> {
+    const tmux = (...args: string[]) => this.deps.run("tmux", "-S", at.socket, ...args);
+    await tmux("select-window", "-t", at.pane); await tmux("select-pane", "-t", at.pane);
+    const client = (await tmux("list-clients", "-t", at.pane, "-F", "#{client_pid}"))?.trim().split("\n")[0];
+    const env = client ? this.deps.look("/bin/ps", "eww", "-o", "command=", "-p", client) ?? "" : "";
+    return /(?:^|\s)REX_BLOCK=(block:[0-9a-f-]{36})(?:\s|$)/.exec(env)?.[1];
+  }
+  /** Turns herdr to it. `out`: the session as it would run where herdr shows. */
+  private async throughHerdr(l: Running): Promise<{ shown: boolean; out?: Running }> {
+    const shown = await showInHerdr(l.herdr!, this.deps.run), pid = herdrWindow(l.herdr!.socket, this.deps.look);
+    const m = pid === undefined ? null : /^\s*(\S+)\s+(.*)$/.exec(this.deps.look("/bin/ps", "eww", "-o", "tty=,command=", "-p", String(pid))?.trim() ?? "");
+    const at = m && terminalOf(m[2]!, m[1]!);
+    return { shown, ...(at && !at.herdr ? { out: { ...l, block: undefined, tmux: undefined, orca: undefined, herdr: undefined, ...at } } : {}) };
+  }
+  /** The pane of Rex it runs in, for another Mac, or the program that has it. No window here comes to the front. */
+  private async paneOf(l: Running): Promise<There> {
+    const block = l.block ?? (l.tmux && (await this.throughTmux(l.tmux)));
+    if (block) return { how: "there", block };
+    const herdr = l.herdr && (await this.throughHerdr(l)), got = herdr?.shown && herdr.out ? await this.paneOf(herdr.out) : undefined;
+    return got?.how === "there" ? got : { how: "elsewhere", app: l.herdr ? "herdr" : l.orca ? "Orca" : l.host, tty: l.tty };
+  }
   /** Where it runs; never starts a second one. */
   private async visit(l: Running): Promise<Where> {
     if (l.block) return this.show(l.block);
     if (l.tmux) {
-      const tmux = (...args: string[]) => this.deps.run("tmux", "-S", l.tmux!.socket, ...args);
-      await tmux("select-window", "-t", l.tmux.pane); await tmux("select-pane", "-t", l.tmux.pane);
-      const client = (await tmux("list-clients", "-t", l.tmux.pane, "-F", "#{client_pid}"))?.trim().split("\n")[0];
-      const env = client ? this.deps.look("/bin/ps", "eww", "-o", "command=", "-p", client) ?? "" : "", block = /(?:^|\s)REX_BLOCK=(block:[0-9a-f-]{36})(?:\s|$)/.exec(env)?.[1];
+      const block = await this.throughTmux(l.tmux);
       if (block) return this.show(block);
     }
     if (l.herdr) {
-      const shown = await showInHerdr(l.herdr, this.deps.run), pid = herdrWindow(l.herdr.socket, this.deps.look);
-      const m = pid === undefined ? null : /^\s*(\S+)\s+(.*)$/.exec(this.deps.look("/bin/ps", "eww", "-o", "tty=,command=", "-p", String(pid))?.trim() ?? "");
-      const at = m && terminalOf(m[2]!, m[1]!);
-      const there = at && !at.herdr ? await this.visit({ ...l, block: undefined, tmux: undefined, orca: undefined, herdr: undefined, ...at }) : undefined;
+      const { shown, out } = await this.throughHerdr(l), there = out && (await this.visit(out));
       return shown && there?.how === "shown" ? there : { how: "elsewhere", app: "herdr", tty: l.tty };
     }
     const cli = this.deps.mac && l.orca ? this.deps.orca?.() : undefined;
@@ -335,9 +353,20 @@ export class Sessions {
 
   /** `plain`: with the usual options, when those it had are not known here. `behind`: what the user looks at stays in front. */
   async open(ref: string, plain = false, behind = false): Promise<Where> {
+    const still = async (): Promise<Where> => ({ how: "shown" });
+    return this.reach(ref, plain, behind ? still : (block) => this.show(block), behind ? still : (l) => this.visit(l));
+  }
+  /** The same for another Mac of the user, which has the tab shown in front of it: here it only runs or is opened. */
+  async openThere(ref: string, plain = false): Promise<There> {
+    let at: There = { how: "elsewhere", app: "", tty: "" };
+    if (!this.deps.has("rex") && !this.live(this.one(ref))) return at; // it would open in a terminal that nobody sees
+    const got = await this.reach(ref, plain, async (block) => { at = { how: "there", block }; return { how: "shown" }; }, async (l) => { at = await this.paneOf(l); return { how: "shown" }; });
+    return got.how === "elsewhere" ? got : at;
+  }
+  private async reach(ref: string, plain: boolean, show: (block: string) => Promise<Where>, visit: (l: Running) => Promise<Where>): Promise<Where> {
     const p = this.one(ref), l = this.live(p);
-    if (l?.put) { if (!(await enter(l.put, this.deps.env, this.deps.run, this.deps.now()))) throw new Trouble("failed"); if (!behind) await this.show(l.put.block); return { how: "resumed" }; }
-    if (l) return behind ? { how: "shown" } : this.visit(l);
+    if (l?.put) { if (!(await enter(l.put, this.deps.env, this.deps.run, this.deps.now()))) throw new Trouble("failed"); await show(l.put.block); return { how: "resumed" }; }
+    if (l) return visit(l);
     const path = this.history.path(p.id);
     if (path === undefined) throw new Trouble("gone", "Its transcript is gone");
     const tab = Object.values(readTabs(this.deps.env)).find((t) => t.start?.id === p.id)?.start, start = tab?.args ? tab : this.history.start(p.id) ?? tab;
@@ -354,8 +383,8 @@ export class Sessions {
       if (rex) await inRex(command, dir, p.title, (sessions) => this.room(dir, sessions), this.deps.run, opened);
       else await this.terminal(p, command, dir, opened);
     });
-    if (where === null) { const now = this.live(p); if (now) return behind ? { how: "shown" } : this.visit(now); throw new Trouble("failed"); }
-    if (where.startsWith("block:")) { if (!behind) await this.show(where); }
+    if (where === null) { const now = this.live(p); if (now) return visit(now); throw new Trouble("failed"); }
+    if (where.startsWith("block:")) await show(where);
     else if (!resumed) return { how: "elsewhere", app: where, tty: "" };
     return resumed ? { how: "resumed", ...(start?.args === undefined && p.agent === "claude" ? { plain: true as const } : {}) } : { how: "shown" };
   }

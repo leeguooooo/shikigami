@@ -3,6 +3,7 @@ package desk
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -94,15 +95,22 @@ type Slip struct {
 	Site    *Login `json:"site,omitempty"`
 	Guarded bool   `json:"guarded,omitempty"`
 	Why     string `json:"why,omitempty"`
+	// Same is the kind of work that can be agreed to as well.
+	Same *Routine `json:"same,omitempty"`
+	// Back is the chat app to sign in to again, with the account from before.
+	Back App `json:"back,omitempty"`
 	// Raw is all of that as it was written.
 	Raw string `json:"-"`
 }
 
 // Asks is the slip as a request to show.
 func (x Slip) Asks() Ask {
-	a := Ask{ID: x.Ask, From: x.From, Text: x.Text}
+	a := Ask{ID: x.Ask, From: x.From, Text: x.Text, Back: x.Back}
 	if x.Site != nil {
 		a.Site = LoginAsk{Login: *x.Site, Project: x.Project, Why: x.Why, Guarded: x.Guarded}
+	}
+	if x.Same != nil {
+		a.Same = *x.Same
 	}
 	return a
 }
@@ -120,6 +128,25 @@ type Seals interface {
 	Slip(ctx context.Context, ask string) (Slip, error)
 	// Sign has the phone look for its owner, saying why, and agrees.
 	Sign(ctx context.Context, x Slip, choice, why string) error
+	// Back tells how far a sign-in is that was signed for; stop ends it.
+	Back(ctx context.Context, app App, stop bool) (Joined, error)
+}
+
+// Backs are the chat apps that a phone can sign in to again once their sign-in
+// ran out. The others need the Mac.
+var Backs = []App{Lark, DingTalk, WhatsApp}
+
+// BackAsk is what a phone asks to sign for then.
+func BackAsk(app App) string { return "back:" + string(app) }
+
+// SignedOut finds the app that such a question is about, if it is signed out.
+func (x Snapshot) SignedOut(ask string) (App, bool) {
+	for _, c := range x.Apps {
+		if c.Connected && c.State == "signin" && slices.Contains(Backs, c.App) && BackAsk(c.App) == ask {
+			return c.App, true
+		}
+	}
+	return "", false
 }
 
 // PhoneProject is how long a yes for a whole project holds from a phone.

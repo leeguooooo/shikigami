@@ -58,6 +58,12 @@ type Learn struct {
 	Clear, ClearSub string
 	Choose          string
 	ClearOf         func(app string) string
+	// GoOn reads on with what is left of the allowance, and All says how much
+	// that is, NoTell that the AI does not say. Else has another AI or model go
+	// on: Whom asks which, WhomSub says what that means, Go does it.
+	GoOn, Else, NoTell string
+	All                func(percent int, until string) string
+	Whom, WhomSub, Go  string
 	// Waits is why it stands still, by desk.Reading.Why; {App} is the app.
 	Waits map[string]string
 	// Everyone leads back from those with a guess.
@@ -148,7 +154,12 @@ var learnZh = Learn{
 	InUseSub: "名片上带虚线的就是，看到不对的随时改", See: "看看",
 	One: "只梳理某一个人", OneSub: "打开上面的开关后不用点，聊得多的人会自己读到", Pick: "选人", Shut: "收起",
 	Clear: "清掉梳理出来的", ClearSub: "可以只清一个软件，你自己写的会留着。全部忘掉会连你写的一起删", Choose: "清掉…", ClearOf: named("从%s读到的"),
-	Waits:    map[string]string{"busy": "这台 Mac 正忙", "records": "先翻一遍这台 Mac 上的会话记录，可能要半小时", "unread": "现在读不到{App}", "account": "{App}换了账号，换回来才接着读", "today": "今天的读取次数用完了", "spare": "AI 额度快用完了，剩下的留给你用"},
+	GoOn: "现在继续", Else: "换个 AI 或模型接着读", NoTell: "这个 AI 不报还剩多少额度，会一直读到用完",
+	All: func(percent int, until string) string {
+		return fmt.Sprintf("额度还剩 %d%%，%s 恢复。会一直读到用完，之后写回复也要等恢复", percent, until)
+	},
+	Whom: "换谁接着读？", WhomSub: "聊天内容会交给它，用的是你在那里的额度。以后第一遍梳理、日报、认日程和看邮件都由它来，回复还用原来的。设置里随时能改。", Go: "接着读",
+	Waits:    map[string]string{"busy": "这台 Mac 正忙", "records": "先翻一遍这台 Mac 上的会话记录，可能要半小时", "unread": "现在读不到{App}", "account": "{App}换了账号，换回来才接着读", "today": "今天的读取次数用完了", "spare": "AI 额度快用完了，剩下的留给你用", "used": "AI 额度用完了"},
 	Everyone: "看所有人",
 }
 
@@ -208,7 +219,12 @@ var learnEn = Learn{
 	InUseSub: "They have a dotted underline on the cards. Change what is wrong at any time", See: "Show",
 	One: "Read about one person only", OneSub: "Not needed with a switch above on: those you talk with most are read anyway", Pick: "Pick", Shut: "Close",
 	Clear: "Clear what was found", ClearSub: "Clear one app, and what you wrote yourself stays. Forgetting everything deletes that too", Choose: "Clear…", ClearOf: named("What was read in %s"),
-	Waits:    map[string]string{"busy": "This Mac is busy", "records": "First it goes through the sessions on this Mac, which can take half an hour", "unread": "{App} cannot be read now", "account": "{App} has another account now. It goes on with the first one", "today": "Today's questions are used up", "spare": "Your AI allowance is nearly used up, and the rest is left to you"},
+	GoOn: "Go on now", Else: "Go on with another AI or model", NoTell: "this AI does not say how much allowance is left. It reads until nothing is left",
+	All: func(percent int, until string) string {
+		return fmt.Sprintf("%d%% of the allowance is left, full again %s. It reads until nothing is left, and replies then wait for it too", percent, until)
+	},
+	Whom: "Which one goes on?", WhomSub: "It gets the text of the chats, and your allowance there is used. From now on it does the first pass, the daily report, dates and mail. Replies stay with the one you have. You can change it in the settings at any time.", Go: "Go on",
+	Waits:    map[string]string{"busy": "This Mac is busy", "records": "First it goes through the sessions on this Mac, which can take half an hour", "unread": "{App} cannot be read now", "account": "{App} has another account now. It goes on with the first one", "today": "Today's questions are used up", "spare": "Your AI allowance is nearly used up, and the rest is left to you", "used": "Your AI allowance is used up"},
 	Everyone: "Show everyone",
 }
 
@@ -274,7 +290,12 @@ var learnJa = Learn{
 	InUseSub: "カードでは点線が付いています。違っていればいつでも直せます", See: "見る",
 	One: "1 人だけ読む", OneSub: "上のスイッチがオンなら不要です。よく話す人は自動で読みます", Pick: "選ぶ", Shut: "閉じる",
 	Clear: "読み取った内容を消す", ClearSub: "アプリごとに消せば、自分で書いた内容は残ります。すべて忘れると、それも消えます", Choose: "消す…", ClearOf: named("%s から読み取った内容"),
-	Waits:    map[string]string{"busy": "この Mac が混み合っています", "records": "先にこの Mac のセッション記録を調べます。30 分ほどかかることがあります", "unread": "今は {App} を読めません", "account": "{App} が別のアカウントです。元に戻すと続けます", "today": "今日の回数を使い切りました", "spare": "AI の利用枠が残りわずかなので、残りはあなたのために空けています"},
+	GoOn: "今すぐ続ける", Else: "別の AI やモデルで続ける", NoTell: "この AI は残りの枠を教えないので、なくなるまで読みます",
+	All: func(percent int, until string) string {
+		return fmt.Sprintf("利用枠は残り %d%%、%s に回復。なくなるまで読み、その後は返信も回復を待ちます", percent, until)
+	},
+	Whom: "どれで続けますか？", WhomSub: "チャットの内容はその AI に渡り、そこでの利用枠を使います。今後は最初の読み込み、日報、予定、メールの確認をその AI が行います。返信は今のままです。設定でいつでも変えられます。", Go: "続ける",
+	Waits:    map[string]string{"busy": "この Mac が混み合っています", "records": "先にこの Mac のセッション記録を調べます。30 分ほどかかることがあります", "unread": "今は {App} を読めません", "account": "{App} が別のアカウントです。元に戻すと続けます", "today": "今日の回数を使い切りました", "spare": "AI の利用枠が残りわずかなので、残りはあなたのために空けています", "used": "AI の利用枠を使い切りました"},
 	Everyone: "全員を表示",
 }
 
@@ -336,6 +357,11 @@ var learnEs = Learn{
 	InUseSub: "Llevan un subrayado de puntos en las tarjetas. Corrígelas cuando quieras", See: "Ver",
 	One: "Leer sobre una sola persona", OneSub: "No hace falta con un interruptor de arriba activado: se lee a quienes más tratas", Pick: "Elegir", Shut: "Cerrar",
 	Clear: "Borrar lo encontrado", ClearSub: "Si borras solo una app, lo que escribiste tú se queda. Olvidarlo todo lo borra también", Choose: "Borrar…", ClearOf: named("Lo leído en %s"),
-	Waits:    map[string]string{"busy": "Este Mac está ocupado", "records": "Primero revisa las sesiones de este Mac; puede tardar media hora", "unread": "Ahora no se puede leer {App}", "account": "{App} tiene otra cuenta. Sigue cuando vuelva la primera", "today": "Se acabaron las preguntas de hoy", "spare": "Queda poca cuota de IA y se reserva para ti"},
+	GoOn: "Seguir ahora", Else: "Seguir con otra IA u otro modelo", NoTell: "esta IA no dice cuánta cuota queda; lee hasta agotarla",
+	All: func(percent int, until string) string {
+		return fmt.Sprintf("queda un %d%% de la cuota, se renueva: %s. Lee hasta agotarla, y entonces las respuestas también esperan", percent, until)
+	},
+	Whom: "¿Con cuál seguimos?", WhomSub: "Recibe el texto de los chats y gasta tu cuota allí. Desde ahora hace la primera lectura, el informe diario, las fechas y el correo. Las respuestas siguen con la de siempre. Puedes cambiarlo en los ajustes cuando quieras.", Go: "Seguir",
+	Waits:    map[string]string{"busy": "Este Mac está ocupado", "records": "Primero revisa las sesiones de este Mac; puede tardar media hora", "unread": "Ahora no se puede leer {App}", "account": "{App} tiene otra cuenta. Sigue cuando vuelva la primera", "today": "Se acabaron las preguntas de hoy", "spare": "Queda poca cuota de IA y se reserva para ti", "used": "Se agotó tu cuota de IA"},
 	Everyone: "Ver a todos",
 }

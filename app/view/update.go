@@ -293,7 +293,7 @@ func (m *Model) comingNews() {
 
 // Unsaved: a restart would lose what the user is in the middle of.
 func (m *Model) Unsaved() bool {
-	if m.question.Peek() != nil || m.wanting.Peek() != nil || m.sending.Peek() || m.linking.Peek() || m.opening.Peek() {
+	if m.question.Peek() != nil || m.wanting.Peek() != nil || m.swapping.Peek() != nil || m.sending.Peek() || m.linking.Peek() || m.opening.Peek() {
 		return true
 	}
 	for _, x := range m.answers {

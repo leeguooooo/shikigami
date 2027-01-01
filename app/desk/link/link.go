@@ -762,9 +762,26 @@ func (c *Client) Do(ctx context.Context, a desk.Action) (*desk.Question, error) 
 		return nil, &desk.ChatPage{Page: at.Page}
 	}
 	if got.Ask == nil {
-		var at struct{ App, TTY *string }
-		if json.Unmarshal(got.OK, &at) == nil && at.App != nil && at.TTY != nil {
+		var at struct {
+			App, TTY *string
+			Tab      *desk.FarTab
+			Rex      string
+			Can      bool
+		}
+		if json.Unmarshal(got.OK, &at) != nil {
+			return nil, nil
+		}
+		switch {
+		case at.App != nil && at.TTY != nil:
 			return nil, &desk.Elsewhere{App: *at.App, TTY: *at.TTY}
+		case at.Tab != nil && c.Dial != nil:
+			return nil, at.Tab
+		case at.Rex == "gone":
+			return nil, desk.ErrGone
+		case at.Rex != "" && at.Rex != "ok":
+			return nil, &desk.NoBridge{Why: at.Rex, Can: at.Can}
+		case c.Dial != nil && (a.Do == desk.Open || a.Do == desk.OpenSession):
+			return nil, desk.ErrReadOnly // an older shikigami opened it over there
 		}
 		return nil, nil
 	}

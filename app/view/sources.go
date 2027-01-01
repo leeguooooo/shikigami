@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -122,8 +123,16 @@ func (w *webbing) readingRow(a desk.App) {
 			})
 			// One offer at a time: first today's have to go on. What it takes stands
 			// beside it, so pressing it is the answer and nothing more is asked.
-			ui.DynamicOn(func() [2]string { r := at(); return [2]string{w.stillToRead(r), w.takes(r)} }, func(x [2]string) {
-				if x[0] != "" {
+			ui.DynamicOn(func() [3]string {
+				r := at()
+				if r.Left > 0 && !onPhone {
+					return [3]string{"", "", fmt.Sprint(r.Left, r.Goes, r.Spare, r.Until.Unix())}
+				}
+				return [3]string{w.stillToRead(r), w.takes(r)}
+			}, func(x [3]string) {
+				if x[2] != "" {
+					w.keepReading(ui.Untrack(at))
+				} else if x[0] != "" {
 					w.spend(x[0], x[1], desk.Action{Do: desk.LearnMore, App: a})
 				}
 			})

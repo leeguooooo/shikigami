@@ -305,52 +305,23 @@ func (m *Model) aiSetting() {
 		m.item("which ai", func() {
 			setting(t.Setting, t.SettingSub, func() {
 				// Made anew with what is there.
-				ui.DynamicOn(func() string {
-					x, key := m.snap.Get().AI, ""
-					if x == nil {
-						return key
-					}
-					for _, y := range x.Found {
-						if y.Ready {
-							key += y.ID + " "
-						}
-					}
-					return key + x.On + " " + x.Model
-				}, func(string) {
+				ui.DynamicOn(func() string { return modelsKey(m.snap.Get().AI) }, func(string) {
 					x := ui.Untrack(m.snap.Get).AI
 					if x == nil {
 						return
 					}
-					var ids []string
-					for _, y := range x.Found {
-						if y.Ready || y.ID == x.On {
-							ids = append(ids, y.ID)
-						}
-					}
+					ids := readyOr(x, x.On)
 					if len(ids) == 0 {
 						button(t.Again, nil, plain, func() { m.Do(desk.Action{Do: desk.LookAI}) }).Disabled(m.locked)
 						return
 					}
-					set := func(id, model string) { m.Do(desk.Action{Do: desk.UseAI, ID: id, Text: model}) }
-					ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
-						now, _ := x.Of(x.On)
-						if len(now.Models) > 0 {
-							m.pick(t.Model, now.Models, 200, func() string { return x.Model }, func(v string) string { return v }, func(v string) { set(x.On, v) })
-						}
-						if !slices.Contains(ids, x.On) {
-							ids = append([]string{x.On}, ids...)
-						}
-						m.pick(t.Setting, ids, 140, func() string { return x.On }, func(id string) string {
-							y, ok := x.Of(id)
-							if !ok {
-								return x.Name
-							}
-							return y.Name
-						}, func(id string) { y, _ := x.Of(id); set(id, first(y.Models)) })
+					m.whichModel(t.Setting, x, ids, x.On, x.Model, false, func(id, model string) {
+						m.Do(desk.Action{Do: desk.UseAI, ID: id, Text: model})
 					})
 				})
 			})
 		})
+		m.refusedModels()
 		m.lacking()
 		ui.Show(func() bool { x := m.snap.Get().AI; return x != nil && len(x.Found) == 0 }, func() {
 			ui.Column().Style(s.Gap(10), s.Padding(0, 16, 14, 16)).Children(func() {
@@ -360,7 +331,9 @@ func (m *Model) aiSetting() {
 		})
 		line()
 	})
-	ui.Show(func() bool { x := m.snap.Get().AI; return x != nil && x.Small != "" }, func() {
+	m.sorterSetting()
+	// An older Shikigami has only the one switch for it.
+	ui.Show(func() bool { x := m.snap.Get().AI; return x != nil && x.Sorter == nil && x.Small != "" }, func() {
 		m.item("small", func() {
 			setting(t.Small, func() string {
 				if x := m.snap.Get().AI; x != nil {
@@ -423,14 +396,7 @@ func (m *Model) spareSetting() {
 				}
 				return t.SpareSub
 			}, func() {
-				ui.DynamicOn(func() string {
-					x := m.snap.Get().AI
-					key := strings.Join(spares(x), " ")
-					if x != nil && x.Spare != nil {
-						key += "/" + x.Spare.ID + "/" + x.Spare.Model
-					}
-					return key
-				}, func(string) {
+				ui.DynamicOn(func() string { return modelsKey(m.snap.Get().AI) }, func(string) {
 					x := ui.Untrack(m.snap.Get).AI
 					if x == nil {
 						return
@@ -439,20 +405,8 @@ func (m *Model) spareSetting() {
 					if x.Spare != nil {
 						on, model = x.Spare.ID, x.Spare.Model
 					}
-					set := func(id, model string) { m.Do(desk.Action{Do: desk.UseSpare, ID: id, Text: model}) }
-					ui.Row().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
-						if now, _ := x.Of(on); len(now.Models) > 0 {
-							m.pick(t.Spare+" "+t.Model, now.Models, 200, func() string { return model }, func(v string) string { return v }, func(v string) { set(on, v) })
-						}
-						m.pick(t.Spare, append([]string{""}, spares(x)...), 140, func() string { return on }, func(id string) string {
-							if y, ok := x.Of(id); ok {
-								return y.Name
-							}
-							if id != "" && x.Spare != nil {
-								return x.Spare.Name
-							}
-							return t.SpareOff
-						}, func(id string) { y, _ := x.Of(id); set(id, first(y.Models)) })
+					m.whichModel(t.Spare, x, append([]string{""}, spares(x)...), on, model, false, func(id, model string) {
+						m.Do(desk.Action{Do: desk.UseSpare, ID: id, Text: model})
 					})
 				})
 			})

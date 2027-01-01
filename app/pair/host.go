@@ -131,6 +131,8 @@ type Host struct {
 	Asked     func(id string) (desk.Ask, bool)
 	Give      func(a desk.Ask, choice string, by Phone) error
 	Took      func(key string)
+	// Renew takes a step of a sign-in to a chat app that a phone signed for.
+	Renew func(app desk.App, step string) (desk.Joined, error)
 
 	// listen is replaced in tests.
 	listen func(ctx context.Context, h *Host, k *kept) (tunnel, error)
@@ -157,6 +159,8 @@ type Host struct {
 	// strict is as kept, also when it could not be written down.
 	strict bool
 	slips  map[string]slip
+	// back is the sign-in to a chat app that a phone signed for last.
+	back *goingBack
 }
 
 // asked outlives the connection of its phone: to answer in Lark, the user may

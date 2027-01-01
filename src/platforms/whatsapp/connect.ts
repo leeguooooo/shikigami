@@ -106,7 +106,9 @@ export async function whatsappSetup(args: string[], lang: Locale, env: NodeJS.Pr
     // Given up or failed: nothing is left behind. Without a clear answer it stays, somebody may have scanned.
     if (yes === false) rmSync(storeDir(env), { recursive: true, force: true });
     if (!yes) throw Error(w.failed + (code === 0 ? "" : " (" + code + ")"));
-    (await import("../oncall-whatsapp.ts")).whatsappDesk(env).ready();
+    const d = (await import("../oncall-whatsapp.ts")).whatsappDesk(env);
+    d.sameOnly(false);
+    d.ready();
     return console.log(w.done);
   }
   const bin = linkedOnce(env) ? wacliPath(env) : null;

@@ -141,9 +141,12 @@ func TestChooseAIForWeChat(t *testing.T) {
 	}
 }
 
-// The small model sorts and finds until the user wants their own for it.
+// With an older Shikigami the small model sorts and finds until the user wants
+// their own for it.
 func TestSmallAI(t *testing.T) {
 	b := within(t, demo.Normal, setAI)
+	old := func() { b.alter(func(x *desk.Snapshot) { y := *x.AI; y.Sorter = nil; x.AI = &y }); b.settle() }
+	old()
 	b.tt = ui.NewTester(b.m.Main, 1080, 4000)
 	b.settle()
 	b.has(b.m.T.AI.Small, b.m.T.AI.SmallSub("Haiku"))
@@ -151,10 +154,12 @@ func TestSmallAI(t *testing.T) {
 	if b.m.snap.Peek().AI.Saves {
 		t.Error("still on")
 	}
+	old()
 	b.click(b.m.T.AI.Small)
 	if !b.m.snap.Peek().AI.Saves {
 		t.Error("does not come back")
 	}
+	old()
 	b.alter(func(x *desk.Snapshot) { x.AI.Small = "" })
 	b.settle()
 	if b.tt.HasText(b.m.T.AI.Small) {

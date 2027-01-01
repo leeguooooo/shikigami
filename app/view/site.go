@@ -29,7 +29,7 @@ var siteChoices = [4]string{desk.SiteOnce, desk.SiteToday, desk.SiteAlways, desk
 // while another Mac is looked at, it says where.
 func (m *Model) signIn(a desk.Ask) {
 	if m.weighty(a) {
-		m.agreeHere(a.ID)
+		m.agreeHere(a.ID, false)
 		return
 	}
 	if !a.Site.Here || m.afar() {
@@ -55,6 +55,9 @@ func (m *Model) signInDialog() {
 		if work {
 			title, yes = m.T.Seal.Work, m.T.Seal.Yes
 		}
+		if app := x.ask.Back; app != "" {
+			title, yes = m.T.Back.Title(m.appPlain(app)), m.T.Back.Yes
+		}
 		if onPhone {
 			width = 358
 		}
@@ -70,6 +73,11 @@ func (m *Model) signInDialog() {
 		}
 		ui.Column().Style(s.Gap(12)).Children(func() {
 			ui.Text(title).Style(heading)
+			if x.ask.Back != "" {
+				ui.Text(m.T.Back.Sub).Style(normal, s.TextColor(s.Palette.TextMuted))
+				m.enterRow(x, yes)
+				return
+			}
 			if work {
 				ui.Text(x.ask.From).Style(strong)
 				ui.ScrollView().Style(s.MaxHeight(320), s.Padding(10, 12), s.Radius(10), s.Background(quiet)).Children(func() {
@@ -137,7 +145,10 @@ func (m *Model) letIn(x *entering) {
 	if x.slip != nil {
 		notYou, why = m.T.Seal.NotYou, m.T.Seal.Agree(x.ask.From)
 		if at := x.ask.Site; at.Host != "" {
-			why = m.T.SignIn.Prove(at.Host, at.Project, choice)
+			why = upper(m.T.SignIn.Prove(at.Host, at.Project, choice))
+		}
+		if app := x.ask.Back; app != "" {
+			why = m.T.Back.Prove(m.appPlain(app))
 		}
 	}
 	go func() {
@@ -155,11 +166,15 @@ func (m *Model) letIn(x *entering) {
 			}
 			m.entering.Set(nil)
 			if errors.Is(err, desk.ErrSealGone) { // another face or finger since: register anew
-				m.agreeHere(x.ask.ID)
+				m.agreeHere(x.ask.ID, false)
 				return
 			}
 			if err != nil {
 				m.fail(err)
+				return
+			}
+			if app := x.ask.Back; app != "" {
+				m.goBack(app)
 				return
 			}
 			done := m.T.SignIn.Done

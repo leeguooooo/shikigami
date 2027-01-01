@@ -9,6 +9,7 @@ import { sameUser } from "./lark/moved.ts";
 import type { Desk } from "./lark/oncall.ts";
 import { SlackDesk } from "./oncall-slack.ts";
 import { WhatsappDesk } from "./oncall-whatsapp.ts";
+import type { Step } from "./step.ts";
 import { disconnectSlack, hasAppToken, slackAccount } from "./slack/connect.ts";
 import { signInDeps, SlackSignIn } from "./slack/signin.ts";
 import { signInWords } from "./slack/signin-words.ts";
@@ -18,7 +19,9 @@ import { MailSignIn, mailSignInDeps } from "./mail/signin.ts";
 import { unlink, whatsappTexts } from "./whatsapp/connect.ts";
 import { pairing } from "./oncall-whatsapp-pair.ts";
 import { DingtalkDesk, dingtalkDesk } from "./oncall-dingtalk.ts";
-import { DingtalkSignIn, signInDeps as dingtalkDeps } from "./dingtalk/signin.ts";
+import { DingtalkSignIn, known, signInDeps as dingtalkDeps, signOut } from "./dingtalk/signin.ts";
+import { onMac, type BackField } from "./back.ts";
+import type { TalkDesk } from "./oncall-side.ts";
 import { TelegramDesk } from "./oncall-telegram.ts";
 import { TelegramSignIn, telegramAbout } from "./telegram/connect.ts";
 import { telegramAccount, telegramLogout } from "./telegram/gramjs.ts";
@@ -53,18 +56,37 @@ export function joining(main: Desk, env: NodeJS.ProcessEnv = process.env, fetchI
   const pair = pairing(env), whatsapp = () => main.others.find((d): d is WhatsappDesk => d instanceof WhatsappDesk);
   const desk = () => main.others.find((d): d is SlackDesk => d instanceof SlackDesk);
   const front = new FrontDesk(env), botIn = new BotSignIn(front, fetchImpl);
+  // From the Mac itself any account can be connected, also after a phone signed in to the one from before.
+  const free = (d: TalkDesk | undefined, field: string | undefined) => { if (field !== "wait" && field !== "scan" && field !== "stop") d?.sameOnly(false); };
+  const again = async (d: TalkDesk | undefined, field: BackField, l: Locale, step: (from: { owner(): string | undefined; same(): boolean }) => Promise<Step>): Promise<Step> => {
+    const owner = (d?.plan() as { owner?: string } | undefined)?.owner;
+    if (!d || owner === undefined) return onMac(l);
+    if (field === "begin") d.sameOnly(true);
+    const s = await step({ owner: () => owner, same: () => d.api.identity() === owner });
+    if (s.done) d.ready();
+    // Whoever else is signed in after all stays out.
+    if (s.next !== "wait") { let who: string | undefined; try { who = d.api.identity(); } catch { /* nobody */ } if (who === undefined || who === owner) d.sameOnly(false); }
+    return s;
+  };
+  const dingtalkOf = () => main.others.find((d): d is DingtalkDesk => d instanceof DingtalkDesk);
+  let were: string[] = [];
   const mail = new MailSignIn(mailSignInDeps(env), () => lookAtBoxes(env));
   const slack = slackIn ?? new SlackSignIn(env, () => desk()?.ready(), signInDeps(env, fetchImpl));
   return {
     lark: {
       where: () => ({ live: true, about: "" }),
       connect: (_key: string, field: string | undefined, l: Locale) => lark.step(field, l),
+      back: (field, l) => lark.back(field, l),
       // The sign-in is that of the user's own lark-cli: it is not ended from here.
       disconnect: async () => ({ done: false, text: "" }),
     },
     dingtalk: {
       where: () => ({ live: true, about: "" }),
-      connect: (_key: string, field: string | undefined, l: Locale) => dingtalk.step(field, l),
+      connect: (_key: string, field: string | undefined, l: Locale) => { free(dingtalkOf(), field); return dingtalk.step(field, l); },
+      back: (field, l) => {
+        if (field === "begin") were = known(env);
+        return again(dingtalkOf(), field, l, (from) => dingtalk.back(field, l, { ...from, async leave() { const who = dingtalkOf()!.api.identity(); if (!were.includes(who)) signOut(who, env); } }));
+      },
       // The sign-in is that of the user's own dws, which other programs may use: it is not ended from here.
       disconnect: async () => ({ done: false, text: "" }),
     },
@@ -111,10 +133,12 @@ export function joining(main: Desk, env: NodeJS.ProcessEnv = process.env, fetchI
     whatsapp: {
       where: (l) => ({ live: true, about: whatsappTexts[l].about }),
       async connect(_key: string, field: string | undefined, l: Locale) {
+        free(whatsapp(), field);
         const step = await pair.step(field, l);
         if (step.done) whatsapp()?.ready();
         return step;
       },
+      back: (field, l) => again(whatsapp(), field, l, (from) => pair.back(field, l, from)),
       async disconnect(l: Locale) {
         pair.stop();
         try { whatsapp()?.disconnected(); } catch { /* the service stops without an account */ }

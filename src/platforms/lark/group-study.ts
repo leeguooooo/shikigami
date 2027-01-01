@@ -110,12 +110,12 @@ export function stopGroupStudy(main: Desk): void {
 export function groupStudied(main: Desk, now = Date.now()): { chat: string; ok: boolean; /** Why nothing came: the AI is out of order. */ why?: RunTrouble; /** Only the small model may not be used: it is asked again without it. */ again?: true } | undefined {
   const run = running(main);
   if (!run) return;
-  let state: ReturnType<typeof draftState> = "wait", reply = "", why: RunTrouble | undefined;
-  try { const r = main.agent("result", run.id); state = draftState(r, run.id); reply = String(r.reply ?? ""); if (r.state === "failed") why = troubleIn(r); if (why === "model" && run.light) noSmall(now); } catch { /* judged by the time limit */ }
+  let state: ReturnType<typeof draftState> = "wait", reply = "", why: RunTrouble | undefined, again = false;
+  try { const r = main.agent("result", run.id); state = draftState(r, run.id); reply = String(r.reply ?? ""); if (r.state === "failed") why = troubleIn(r); again = r.refused === true || (why === "model" && run.light === true); if (again && r.refused !== true) noSmall(now); } catch { /* judged by the time limit */ }
   if (state === "wait" && now < run.until) return;
   if (state === "wait") try { main.agent("cancel", run.id); } catch { /* over already */ }
   let ok = false;
   if (state === "ready" || state === "drained") try { apply(main, run, reply, now); ok = true; } catch { /* nothing usable */ }
   main.set(STUDY, null);
-  return { chat: run.chat, ok, ...(why ? { why } : {}), ...(why === "model" && run.light ? { again: true as const } : {}) };
+  return { chat: run.chat, ok, ...(why ? { why } : {}), ...(again ? { again: true as const } : {}) };
 }

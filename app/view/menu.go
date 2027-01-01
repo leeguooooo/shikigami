@@ -150,6 +150,8 @@ type trouble struct {
 	do  desk.Action
 	// lead is the app whose own window leads through signing in, instead of do.
 	lead desk.App
+	// back is the app that a phone signs in to again, instead of do.
+	back desk.App
 	// set is the setting where the step is taken, instead of do.
 	set string
 }
@@ -177,6 +179,8 @@ func (m *Model) trouble() *trouble {
 			out.sub, out.fix = how, t.Apps.Again
 		} else if !m.afar() {
 			out.lead = desk.Lark
+		} else if m.seals() != nil {
+			out.fix, out.back = t.Back.Yes, desk.Lark
 		}
 		return out
 	default:
@@ -209,7 +213,12 @@ func (m *Model) trouble() *trouble {
 			continue
 		}
 		if m.afar() {
-			out.fix = "" // that is done at the Mac
+			out.fix, out.lead = "", "" // that is done at the Mac
+			if c.State == "signin" && m.seals() != nil && slices.Contains(desk.Backs, c.App) {
+				out.fix, out.back = t.Back.Yes, c.App
+			} else if c.State == "signin" && onPhone {
+				out.sub += "\n" + t.Back.OnMac(name(c.App))
+			}
 		}
 		return out
 	}
@@ -261,6 +270,10 @@ func (m *Model) Mend(open func()) {
 	if x.lead != "" {
 		open()
 		m.connect(x.lead)
+		return
+	}
+	if x.back != "" {
+		m.agreeHere(desk.BackAsk(x.back), false)
 		return
 	}
 	if x.set != "" {

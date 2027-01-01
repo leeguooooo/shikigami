@@ -202,9 +202,23 @@ func (m *Model) spotted() string {
 // give has another session answer in a chat, or see to a matter in one.
 func (m *Model) give(w carried, to string) {
 	if to == w.from {
+		m.stays(w, to)
 		return
 	}
 	m.giving(desk.Action{Do: w.do, ID: w.id, App: w.app, Name: w.name, Text: to}, w, to)
+}
+
+// stays says that it is with them already, so that a press is never without an
+// answer, and what keeps on-call from writing there.
+func (m *Model) stays(w carried, to string) {
+	ui.Untrack(func() struct{} {
+		say := ui.Toast{Title: m.T.Talks.Same(w.name, m.calls(to, desk.Chat{}))}
+		if to == desk.OnCall && m.snap.Get().Paused {
+			say.Description, say.Action, say.OnAction = m.T.Talks.Paused, m.T.ResumeAll, m.goOn
+		}
+		m.say(say)
+		return struct{}{}
+	})
 }
 
 func (m *Model) giving(a desk.Action, w carried, to string) {
@@ -226,7 +240,9 @@ func (m *Model) giving(a desk.Action, w carried, to string) {
 				m.say(ui.Toast{Title: t.Opening})
 			case got.Later:
 				m.say(ui.Toast{Title: t.Then})
-			case got.From != to:
+			case got.From == to:
+				m.stays(w, to)
+			default:
 				back := w
 				back.from = to
 				m.say(ui.Toast{Title: t.Gave(w.name, ui.Untrack(func() string { return m.calls(to, desk.Chat{}) })), Description: t.Told, Timeout: 8 * time.Second,
@@ -639,7 +655,7 @@ func (m *Model) handMenu(menu *ui.Menu, h desk.Hand) {
 	}
 	id := cmp.Or(x.ID, h.ID)
 	do := func(v desk.Verb) func() { return func() { m.Do(desk.Action{Do: v, ID: id, Name: h.Name}) } }
-	if !m.afar() {
+	if m.sessionOpens() {
 		menu.Item(t.OpenSession).OnClick(do(desk.Open))
 	}
 	if x.ID == "" {
@@ -732,10 +748,10 @@ func (m *Model) aboutHand(id string) {
 					return dotted(parts...)
 				}).Style(small, oneLine)
 			})
-			if !m.afar() {
+			if m.sessionOpens() {
 				ui.Show(func() bool { return now().State != desk.Waiting }, func() { button(m.T.OpenSession, icons.ExternalLink, plain, open) })
 			}
-			ui.Show(func() bool { return !m.afar() || !m.narrow() && m.threadOf(id).ID != "" }, func() {
+			ui.Show(func() bool { return m.sessionOpens() }, func() {
 				iconButton(icons.Ellipsis, m.T.More+" "+m.handTitle(ui.Untrack(now)), nil).Menu(func(menu *ui.Menu) { m.handMenu(menu, ui.Untrack(now)) })
 			})
 		})
@@ -748,7 +764,7 @@ func (m *Model) aboutHand(id string) {
 					}
 					return t.Waits
 				}).Style(strong, s.Grow(1), s.MinWidth(0), s.MaxLines(4))
-				if !m.afar() {
+				if m.sessionOpens() {
 					button(m.T.OpenSession, icons.ExternalLink, plain, open)
 				}
 			})

@@ -58,6 +58,7 @@ type Text struct {
 	Same      Same
 	SignIn    SignIn
 	Seal      Seal
+	Back      Back
 	InForce   InForce
 	NoMore    NoMore
 	Receive   Receive
@@ -95,6 +96,7 @@ type Text struct {
 	Memory    Memory
 	Notes     Notes
 	Bring     Bring
+	Rec       Recordings
 	Net       Net
 	Tune      Tune
 	AI        AI

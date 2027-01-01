@@ -19,7 +19,7 @@ export interface Other {
 }
 
 /** Without what tells a program that it runs inside another session. */
-const bare = (env: Env, more: Env = {}): Env => ({ ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^(?:CLAUDECODE$|CLAUDE_CODE_(?:ENTRYPOINT|SSE_PORT|SESSION|CHILD|REMOTE)|AGENT_|OCS_|REX_)/.test(k))), ...more });
+export const bare = (env: Env, more: Env = {}): Env => ({ ...Object.fromEntries(Object.entries(env).filter(([k]) => !/^(?:CLAUDECODE$|CLAUDE_CODE_(?:ENTRYPOINT|SSE_PORT|SESSION|CHILD|REMOTE)|AGENT_|OCS_|REX_)/.test(k))), ...more });
 const helps = new Map<string, string>();
 /** Its own help, asked once for each version of it. */
 function help(bin: string, env: Env, ...args: string[]): string {
@@ -30,6 +30,8 @@ function help(bin: string, env: Env, ...args: string[]): string {
   return got;
 }
 const knows = (text: string, flags: readonly string[]) => flags.every((f) => new RegExp("(?:^|[\\s,])" + f + "(?![\\w-])", "m").test(text));
+/** The small one for this run, else the one the user picked, else none: then it takes the one in its own settings. */
+const model = (ai: Ai): string[] => { const m = ai.light ?? ai.model; return m ? ["--model", m] : []; };
 const nothing = (): Told => ({ reply: "", done: false, acted: false, errors: "" });
 const lines = (out: string): any[] => out.split("\n").flatMap((l) => { try { const x = JSON.parse(l); return x !== null && typeof x === "object" ? [x] : []; } catch { return []; } });
 /** Other models like to think aloud and to put JSON in a block. */
@@ -39,7 +41,7 @@ export function plainReply(text: string): string {
 }
 const words = (x: unknown): string => (typeof x === "string" ? x : JSON.stringify(x ?? "")).replaceAll("\\", "");
 
-const CLAUDE = ["--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--no-chrome"];
+export const CLAUDE = ["--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--no-chrome"];
 /** What Claude calls a picture file, by what shikigami named it. */
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 /** The fullest of the windows it tells of. */
@@ -54,7 +56,7 @@ const claude: Other = {
     // With pictures, they go in as messages in a stream; a version without that way in gets none, and says so.
     const stream = (pictures?.length ?? 0) > 0;
     if (stream && !knows(text, ["--input-format"])) return null;
-    return { args: ["-p", ...(ai.light ? ["--model", ai.light] : []), ...CLAUDE, "--tools", "", ...(stream ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose"], env: own };
+    return { args: ["-p", ...model(ai), ...CLAUDE, "--tools", "", ...(stream ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose"], env: own };
   },
   // The prompt as one user message: its text, then the pictures in order.
   body(prompt, _ai, pictures) {
@@ -104,7 +106,7 @@ Answer in text only. Follow the requested output format.
 `, { mode: 0o600 });
     renameSync(part, file);
     return { env: own, args: ["--no-server", "--sandbox", "--agent", "shikigami-reply", "--disable-slash-commands",
-      ...(ai.light ? ["--model", ai.light] : []),
+      ...model(ai),
       "--settings", JSON.stringify({ toolPermission: "strict", agentMode: "" }),
       "--input-format", "stream-json", "--output-format", "stream-json"] };
   },
@@ -141,11 +143,11 @@ Answer in text only. Follow the requested output format.
 
 const PI = ["--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-session"];
 const pi: Other = {
-  ready(bin, env) {
+  ready(bin, env, ai) {
     const own = bare(env), text = help(bin, own, "--help");
     if (!knows(text, [...PI, "--mode"])) return null;
     // Versions without MCP and without trusted projects have nothing to switch off there.
-    return { args: ["-p", "--mode", "json", ...PI, ...["--no-mcp", "--no-approve"].filter((f) => knows(text, [f]))], env: own };
+    return { args: ["-p", "--mode", "json", ...model(ai), ...PI, ...["--no-mcp", "--no-approve"].filter((f) => knows(text, [f]))], env: own };
   },
   read(out) {
     const t = nothing();
@@ -176,7 +178,7 @@ export function opencodeOwn(texts: readonly string[]): Record<string, unknown> {
   return { ...out, permission: NOTHING, share: "disabled", autoupdate: false };
 }
 const opencode: Other = {
-  ready(bin, env) {
+  ready(bin, env, ai) {
     // An older one shares a server with the user's own settings.
     if (!knows(help(bin, bare(env), "run", "--help"), ["--standalone", "--format", "--archived"])) return null;
     const home = join(placeOf(env), "opencode"), dir = join(home, "opencode"), at = join(dir, "opencode.json"), part = at + "." + process.pid + ".part";
@@ -184,7 +186,7 @@ const opencode: Other = {
     writeFileSync(part, JSON.stringify(opencodeOwn(opencodeSettings(env).flatMap((f) => { try { return [readFileSync(f, "utf8")]; } catch { return []; } }))), { mode: 0o600 });
     renameSync(part, at);
     const own = Object.fromEntries(Object.entries(bare(env)).filter(([k]) => !k.startsWith("OPENCODE_") || k === "OPENCODE_API_KEY"));
-    return { args: ["run", "--standalone", "--archived", "--format", "json"], env: { ...own, XDG_CONFIG_HOME: home, OPENCODE_DISABLE_CLAUDE_CODE: "1" } };
+    return { args: ["run", "--standalone", "--archived", ...model(ai), "--format", "json"], env: { ...own, XDG_CONFIG_HOME: home, OPENCODE_DISABLE_CLAUDE_CODE: "1" } };
   },
   read(out) {
     const t = nothing();

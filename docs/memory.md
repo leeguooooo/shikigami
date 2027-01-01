@@ -47,6 +47,18 @@ What looks like a password or key stays out, and so does what has the number of 
 
 Every note says where it came from. A whole import can be taken back. Notes that you edited stay, and those that were replaced hold again. If your notes are synced, the history of the repository still has them.
 
+### Choose recordings
+
+The AI recorder of WeType writes a summary of every recording. Press Choose on the same page to list them all, with when they were made, how long they are and whether they were read. Tick one, several or all. Under each recording you then see what was decided, who does what and what is still open, each with the words of the summary.
+
+- **You are asked first.** Before anything is read you see which AI gets it. It reads the written summary, not the sound.
+- **The words are checked.** Nothing is kept unless its words stand in the summary, and the numbers as well. What the summary itself calls uncertain is listed as open.
+- **Put it right.** Delete what is wrong, and it does not come back when the recording is read again. With "Do not read" a recording is left out, and what was kept from it goes.
+- **Updated.** A summary that changed later is marked. Read it again to replace what was kept.
+- **By themselves.** Once you turn that on, new recordings are read as soon as they have a summary. It looks back 7 days and reads up to 20 a day.
+
+What was kept can be searched, also with `shikigami recall`, and says which recording it is from. Recordings have no place, so it says that the place is not known. All of it stays on this computer. It takes memory-use, which is updated first if it is too old.
+
 ## Where it comes from
 
 | What | From |
@@ -55,6 +67,7 @@ Every note says where it came from. A whole import can be taken back. Notes that
 | People | The People page. Work and private life stay apart, as they do there. |
 | Dates | The Dates page. One belongs to a matter when it is about the same thing, whichever chat it was agreed in. From another chat, more of the words have to fit. |
 | Sessions | The Claude Code and Codex sessions that worked on it |
+| Recordings | Those you [chose](#choose-recordings), and new ones if they are read by themselves |
 | Notes | Your memory-use notes, which you can [start](#notes) on the same page. A note belongs to a matter when a session of it named the file and the note is about the same thing. |
 
 Words tie matters together as well: what the daily report files a matter under, up to three particular things that it names in it, and the project. Where such a word stands in the title or the outcome of another matter, that one gets it too. Spellings that differ only in case, spaces or hyphens are one word. Names of people, numbers, sums and whatever is private are never words, one that is in more than 12 matters and a tenth of them all is left out, and work and private life share none. The words come with the daily report and take no question of their own.
@@ -82,6 +95,6 @@ shikigami recall forget <id>
 
 ## What stays private
 
-Everything is in `~/.shikigami/oncall/memory.sqlite` on this computer, readable by you alone. None of it is in the anonymous counts. Text that looks like a password, a key or a code is left out, so it cannot be found here either.
+Everything is in `~/.shikigami/oncall/memory.sqlite` on this computer, and what was kept from recordings in `meetings.sqlite` beside it, readable by you alone. None of it is in the anonymous counts. Text that looks like a password, a key or a code is left out, so it cannot be found here either.
 
 Searching uses no AI. Only the button for a short answer gives the entries that were found to the AI you chose for sorting.

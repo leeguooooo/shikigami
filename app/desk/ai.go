@@ -9,7 +9,8 @@ import (
 // the Mac.
 type AI struct {
 	// On is the ID of the one that gets the next text, Name what it is called;
-	// empty when there is none. Model is only for those that need one named.
+	// empty when there is none. Model is the one the user picked; without it the
+	// program takes the one in its own settings.
 	On, Name, Model string
 	// Chosen: by the user, not taken because it was there.
 	Chosen bool
@@ -21,6 +22,11 @@ type AI struct {
 	// and mail; empty when there is none to choose. Saves: it does.
 	Small string
 	Saves bool
+	// Sorter does the daily report, dates, mail and the first pass over the
+	// chats; nil from an older Shikigami, where Small and Saves tell.
+	Sorter *SorterAI
+	// Refused are models the user picked that the account may not use now.
+	Refused []struct{ Name, Model string }
 	// Sort is what becomes of a message for which no rule names a session and
 	// a model does: "auto", "hint" or "off". Empty: an older Shikigami.
 	Sort string
@@ -37,6 +43,16 @@ type SpareAI struct {
 	ID, Name, Model string
 	Since           time.Time
 }
+
+// SorterAI is who sorts and finds. Without a Model it is the small one of that
+// AI, or with Own the one that it has anyway.
+type SorterAI struct {
+	ID, Name, Model string
+	Own             bool
+}
+
+// Offer is a model to choose, with its Kind: top, strong, even or quick.
+type Offer struct{ ID, Name, Kind string }
 
 // AISpent is what the AI was asked for the user, today and in the last seven
 // days, the feature that took most first.
@@ -70,6 +86,10 @@ type FoundAI struct {
 	Why, Lacks string
 	// Models are those of a server on this Mac.
 	Models []string
+	// Offers are those that a program lists for this account. Own is the one in
+	// its settings, Light its small one; empty where that is not known.
+	Offers     []Offer
+	Own, Light string
 }
 
 const (
@@ -78,6 +98,9 @@ const (
 	UseAI Verb = "ai-set"
 	// SmallAI has the small model sort and find, or not: Text is "on" or "off".
 	SmallAI Verb = "ai-small"
+	// SortWith has the AI with the ID sort and find, with the model in Text:
+	// empty for its small one, OwnModel for the one that it has anyway.
+	SortWith Verb = "ai-tidy"
 	// UseSpare names the second one, with the model in Text; no ID for none.
 	// SpareIn lets it write in the chat with the ID, or not: Text is "on" or "off".
 	UseSpare Verb = "ai-spare"
@@ -87,6 +110,9 @@ const (
 	// LookAI looks again for what is there.
 	LookAI Verb = "ai-look"
 )
+
+// OwnModel stands for the model that an AI has without the user's choice here.
+const OwnModel = "="
 
 // Signs tells whether SignInAI can help this one.
 func (x FoundAI) Signs() bool {

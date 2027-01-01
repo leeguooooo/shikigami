@@ -128,7 +128,10 @@ func (m *Model) appRows(r *risk, wecom bool) {
 	})
 }
 
-// appName is what the user calls it, with a word for one that is new.
+// appPlain is what the user calls it.
+func (m *Model) appPlain(app desk.App) string { return m.T.Net.Apps[string(app)] }
+
+// appName is the same, with a word for one that is new.
 func (m *Model) appName(app desk.App) string {
 	if app == desk.FrontBot {
 		return m.T.Front.Bot + m.T.Apps.Beta

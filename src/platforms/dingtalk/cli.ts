@@ -180,7 +180,7 @@ async function connect(lang: Locale, intl: boolean, env: NodeJS.ProcessEnv): Pro
   const { DingtalkSignIn, signInDeps, walk } = await import("./signin.ts"), { dingtalkDesk } = await import("../oncall-dingtalk.ts");
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
-    if (!(await walk(new DingtalkSignIn(() => { const d = dingtalkDesk(env); if (!d) throw Error("no dws"); d.ready(); }, signInDeps(env)), lang, intl, (q) => rl.question(q), (t) => console.error(t)))) process.exitCode = 1;
+    if (!(await walk(new DingtalkSignIn(() => { const d = dingtalkDesk(env); if (!d) throw Error("no dws"); d.sameOnly(false); d.ready(); }, signInDeps(env)), lang, intl, (q) => rl.question(q), (t) => console.error(t)))) process.exitCode = 1;
   } finally { rl.close(); }
 }
 

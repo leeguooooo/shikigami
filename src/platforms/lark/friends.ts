@@ -19,7 +19,7 @@ import { heardPronouns } from "./pronoun.ts";
 import { family, fromRemark, hintsOf, kindOf, near, PARTED, RELATION, relationIn, vaguer, type Relation } from "./relation.ts";
 import { readsAsAi } from "./style.ts";
 import { troubleIn, type RunTrouble } from "../../run-trouble.ts";
-import { aiFor, type Ai } from "../../ai.ts";
+import { aiFor, choiceOf, sorterOf, type Ai } from "../../ai.ts";
 import { allowance, type Allowance } from "../../ai-use.ts";
 import { later } from "../later.ts";
 
@@ -74,13 +74,17 @@ const today = (desk: Desk, now: number): Asks | undefined => { const a = desk.ge
 /** When there are questions again, once those of the day are used up. */
 export const asksAgain = (desk: Desk): number | undefined => { const a = desk.get<{ day: number } | null>("asks"); return a ? a.day + DAY : undefined; };
 /** What can wait leaves the last tenth of the allowance to the user. Where they pressed the button for it, it goes on until hardly anything is left. */
-export const NEAR = 0.9, LAST = 0.97;
+export const NEAR = 0.9, LAST = 0.97, ALL = 1;
+/** So much of the allowance the first pass may use. all: until then the user gave it everything that is left. */
+export const mayUse = (s: { full?: true; all?: number }, now: number): number => (now < (s.all ?? 0) ? ALL : s.full ? LAST : NEAR);
 /** first: for the first pass, where the user agreed to have it done at once, up to so much of the allowance. */
-export const mayAsk = (desk: Desk, now: number, first?: number): boolean => { const a = today(desk, now); return first !== undefined ? (a?.first ?? 0) < FIRST_A_DAY && spare(now, first) === undefined : (a?.n ?? 0) < ASKS_A_DAY + (a?.more ?? 0); };
+export const mayAsk = (desk: Desk, now: number, first?: number): boolean => { const a = today(desk, now); return first !== undefined ? (first >= ALL || (a?.first ?? 0) < FIRST_A_DAY) && spare(now, first) === undefined : (a?.n ?? 0) < ASKS_A_DAY + (a?.more ?? 0); };
 /** So much of the user's allowance is used: until when the first pass waits. */
 export const spare = (now: number, most = NEAR): number | undefined => { const a = allowed(now); return a && a.used >= most ? a.until : undefined; };
-/** What the chosen AI says of the allowance. */
+/** What the AI that reads says of the allowance. */
 export const allowed = (now: number): Allowance | undefined => {
+  const known = sorterOf(process.env)?.id ?? choiceOf(process.env)?.id;
+  if (known) return allowance(process.env, known, now);
   if (now < mine.at || now - mine.at > 60_000) mine = { id: aiFor(process.env)?.id, at: now };
   return allowance(process.env, mine.id, now);
 };
@@ -244,11 +248,13 @@ export async function befriended(desk: Desk, reader: FriendReader, now = Date.no
   const s = of(desk);
   if (s.run) {
     const run = s.run, f = s.list.find((x) => x.key === run.key);
-    let state: ReturnType<typeof draftState> = "wait", reply = "", why: RunTrouble | undefined;
-    try { const r = desk.agent("result", run.id); state = draftState(r, run.id); reply = String(r.reply ?? ""); if (r.state === "failed") why = troubleIn(r); } catch { /* judged by the time limit */ }
+    let state: ReturnType<typeof draftState> = "wait", reply = "", why: RunTrouble | undefined, refused = false;
+    try { const r = desk.agent("result", run.id); state = draftState(r, run.id); reply = String(r.reply ?? ""); refused = r.refused === true; if (r.state === "failed") why = troubleIn(r); } catch { /* judged by the time limit */ }
     if (state === "wait" && now < run.until) return;
     if (state === "wait") try { desk.agent("cancel", run.id); } catch { /* over already */ }
     // This account may not use the small model: the user's own does it for a day.
+    // Or not the one they picked: the next question goes to the usual one.
+    if (refused) return desk.set("friends", { list: s.list } satisfies Friends);
     if (why === "model" && run.light) { noSmall(now); return desk.set("friends", { list: s.list } satisfies Friends); }
     // It would fail for the next one too: all of them wait, and nobody counts as looked at.
     if (why !== undefined && why !== "failed") return desk.set("friends", { list: s.list, trouble: { why, at: now } } satisfies Friends);
@@ -266,10 +272,10 @@ export async function befriended(desk: Desk, reader: FriendReader, now = Date.no
   }
   if (aiRests(desk, now) || unreadable(desk, app, now) !== undefined || reader.owner === "") return;
   mergeNotes(desk, now);
-  const all = desk.get<{ on?: boolean; wide?: true; fast?: true; full?: true } | null>(sweepKey(app)), sweeping = all?.on === true, passes = (x: Friend) => sweeping && unpassed(x);
+  const all = desk.get<{ on?: boolean; wide?: true; fast?: true; full?: true; all?: number } | null>(sweepKey(app)), sweeping = all?.on === true, passes = (x: Friend) => sweeping && unpassed(x);
   // Whoever the user named comes first, then the first pass, those talked with most before all others. A chat that failed keeps its place, unless it failed again and again.
   const turn = (x: Friend) => (!x.auto && x.at === undefined ? 0 : passes(x) ? (stuck(x) ? 2 : 1) : !x.auto ? 0 : 3), days = (x: Friend) => (passes(x) ? x.days?.length ?? 0 : 0);
-  const here = s.list.filter((x) => appOf(x.key) === app && reader.holds?.(x.chat) !== false && (!x.auto || sweeping)), usual = mayAsk(desk, now), quick = all?.fast ? mayAsk(desk, now, all.full ? LAST : NEAR) : usual;
+  const here = s.list.filter((x) => appOf(x.key) === app && reader.holds?.(x.chat) !== false && (!x.auto || sweeping)), usual = mayAsk(desk, now), quick = all?.fast ? mayAsk(desk, now, mayUse(all, now)) : usual;
   // One question at a time: a group may be read about now.
   const group = desk.get<{ run?: unknown } | null>("groupstudy")?.run !== undefined;
   const due = here.filter((x) => !x.kin && now >= Math.max(x.fail?.until ?? 0, passes(x) ? 0 : x.wait ?? 0) && (passes(x) ? quick && !group : usual)).sort((a, b) => turn(a) - turn(b) || days(b) - days(a))[0];

@@ -1,9 +1,10 @@
 // Signing in to DingTalk step by step, from the window of the app or a terminal. dws does it: it opens DingTalk's page in the
 // browser and waits there. What it prints on standard output says who signed in; it is not read.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import type { Locale } from "../../i18n.ts";
 import { saidBy } from "../../said.ts";
 import type { Step } from "../step.ts";
+import { backWords, onMac, type BackField } from "../back.ts";
 import { childEnv, dwsPath } from "./dws.ts";
 import { program, type Lacks } from "./install.ts";
 
@@ -71,7 +72,26 @@ export const signInDeps = (env: NodeJS.ProcessEnv = process.env): SignInDeps => 
   start: (bin, args, l) => spawn(bin, args, { env: { ...childEnv(bin, env), DWS_LANG: l === "zh" ? "zh" : "en" }, stdio: ["ignore", "ignore", "pipe"] }),
 });
 
-type Now = { at: "fetching" | "opening" | "page" | "apply" | "approval" } | { at: "done" } | { at: "over"; why: Why; said?: string } | { at: "lacks"; lacks: Lacks };
+/** The account that is signed in to again: its organization and user, and whether that is who is signed in now. */
+export interface Former { owner(): string | undefined; same(): boolean; /** Signs out who came instead. */ leave(): Promise<unknown> }
+/** Everybody who is known to dws here, as organization:user. */
+export function known(env: NodeJS.ProcessEnv = process.env): string[] {
+  const bin = dwsPath(env);
+  if (bin === null) return [];
+  const r = spawnSync(bin, ["profile", "list", "--format", "json"], { env: childEnv(bin, env), encoding: "utf8", timeout: 5_000 });
+  try { return (JSON.parse(r.stdout) as { profiles?: { corpId?: string; userId?: string }[] }).profiles?.map((p) => p.corpId + ":" + p.userId) ?? []; } catch { return []; }
+}
+/** Signs one of them out. */
+export function signOut(who: string, env: NodeJS.ProcessEnv = process.env): void {
+  const bin = dwsPath(env);
+  if (bin !== null) spawnSync(bin, ["auth", "logout", "--profile", who], { env: childEnv(bin, env), stdio: "ignore", timeout: 20_000 });
+}
+/** The page to sign in on, with the code filled in. The last one counts: dws makes a new one when it ran out. */
+export function pageOf(text: string): { url: string; code: string } | undefined {
+  const url = [...text.matchAll(/https:\/\/(?:[\w-]+\.)+dingtalk\.(?:com|io)\/[^\s"'<>]*[?&]user_code=([\w-]+)[^\s"'<>]*(?=\s)/g)].at(-1);
+  return url && { url: url[0], code: url[1]! };
+}
+type Now = { at: "device"; url: string; code: string } | { at: "other" } | { at: "fetching" | "opening" | "page" | "apply" | "approval" } | { at: "done" } | { at: "over"; why: Why; said?: string } | { at: "lacks"; lacks: Lacks };
 export class DingtalkSignIn {
   private now?: Now;
   private child?: ChildProcess;
@@ -93,7 +113,20 @@ export class DingtalkSignIn {
     if (now?.at === "done") return { done: true, live: true, text: w.done };
     if (now === undefined || now.at === "over") return { done: false, next: "again", text: w.why[now?.why ?? "time"] + (now?.said ? "\n" + now.said : "") };
     if (now.at === "lacks") return { done: false, next: "again", text: w.lacks[now.lacks] };
+    if (now.at === "other") return { done: false, next: "again", text: backWords[l].other };
+    if (now.at === "device") return { done: false, next: "wait", text: backWords[l].dingtalk, code: now.code, link: { url: now.url, label: backWords[l].open } };
     return { done: false, next: "wait", text: w[now.at] };
+  }
+  /** From a phone: the page opens there, and dws itself takes no other organization. */
+  async back(field: BackField, l: Locale, from: Former): Promise<Step> {
+    if (field === "begin") {
+      this.stop();
+      const owner = from.owner();
+      if (owner === undefined || !this.deps.here()) return onMac(l);
+      void this.begin(l, { ...from, to: owner });
+    }
+    const s = await this.step(field === "stop" ? "stop" : "wait", l);
+    return s.next === "wait" && !s.link ? { ...s, text: backWords[l].opening } : s;
   }
   /** The window is closed, or it starts over. dws keeps nothing of a sign-in that was not finished. */
   stop(): void {
@@ -101,7 +134,7 @@ export class DingtalkSignIn {
     this.child?.kill("SIGTERM");
     this.child = this.now = undefined;
   }
-  private async begin(l: Locale): Promise<void> {
+  private async begin(l: Locale, from?: Former & { to: string }): Promise<void> {
     const round = this.round, mine = () => round === this.round;
     this.now = { at: this.deps.here() ? "opening" : "fetching" };
     const p = await this.deps.program().catch((): { lacks: Lacks } => ({ lacks: "broken" }));
@@ -112,17 +145,27 @@ export class DingtalkSignIn {
     const over = (code: number | null) => {
       if (!mine() || this.now?.at === "done") return;
       this.child = undefined;
+      if (from) {
+        let same = false;
+        if (code === 0) try { same = from.same(); } catch { code = null; /* nobody is signed in after all */ }
+        // dws forgot that user, but may still know the organization.
+        if (code !== 0 && /not found/.test(tail) && from.to.includes(":")) { void this.begin(l, { ...from, to: from.to.split(":")[0]! }); return; }
+        if (code === 0 && !same) { this.now = { at: "opening" }; void from.leave().catch(() => {}).then(() => { if (mine()) this.now = { at: "other" }; }); return; }
+        if (code !== 0 && /不一致|无法确认授权组织|does not match the target|could not be confirmed/.test(tail)) { this.now = { at: "other" }; return; }
+      }
       if (code === 0) try { this.connected(); this.now = { at: "done" }; return; } catch { /* nobody is signed in after all */ }
       // Without a request to send, somebody was told no.
       const why: Why = state === "time" || state === "offline" ? state : state === "apply" || state === "approval" ? "approval" : /尚未开启CLI数据访问权限|not enabled for this organization|未获得该组织授权|未通过企业安全认证|渠道/.test(tail) ? "denied" : "failed";
       this.now = { at: "over", why, ...(why === "failed" && code !== 0 ? { said: saidBy(tail) } : {}) };
     };
-    try { child = this.child = this.deps.start(p.bin, ["auth", "login", ...(this.intl ? ["--intl"] : []), "--format", "json"], l); } catch { this.now = { at: "over", why: "failed" }; return; }
+    try { child = this.child = this.deps.start(p.bin, ["auth", "login", ...(from ? ["--device", "--no-browser", "--profile", from.to] : this.intl ? ["--intl"] : []), "--format", "json"], l); } catch { this.now = { at: "over", why: "failed" }; return; }
     child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (d: string) => {
       tail = (tail + d).slice(-4_000);
       state = heard(tail, state);
-      if (mine() && (state === "page" || state === "apply" || state === "approval")) this.now = { at: state };
+      const page = from && pageOf(tail);
+      if (page && mine()) this.now = { at: "device", ...page };
+      else if (mine() && !from && (state === "page" || state === "apply" || state === "approval")) this.now = { at: state };
     });
     child.on("error", () => over(null));
     child.on("close", over);

@@ -48,7 +48,7 @@ func snapshot(scene Scene, now time.Time, lang string) desk.Snapshot {
 	s.Voice = &desk.Voice{State: "off", Found: []desk.FoundVoice{{ID: "a1", Name: "my-voice", Path: "/Users/demo/.claude/skills/my-voice/SKILL.md"}, {ID: "b2", Name: "team-voice", Path: "/Users/demo/.agents/skills/team-voice/SKILL.md"}}}
 	s.Pulse = &desk.Pulse{Replied: []desk.Went{{Peer: desk.Peer{App: desk.Lark, Name: n["c1"]}, At: ago(2)}, {Peer: desk.Peer{App: desk.Lark, Name: n["c4"]}, At: ago(41)}}, Today: 12, Busy: 3}
 	s.Backup = backup(now)
-	s.AI = &desk.AI{On: "claude", Name: "Claude Code", Small: small["claude"], Saves: true, Sort: "auto", Found: []desk.FoundAI{{ID: "claude", Name: "Claude Code", Ready: true}, {ID: "opencode", Name: "OpenCode"}, {ID: "ollama", Name: "Ollama", Ready: true, Models: []string{"qwen3:14b", "gemma3:12b"}}}}
+	s.AI = &desk.AI{On: "claude", Name: "Claude Code", Small: small["claude"], Saves: true, Sorter: &desk.SorterAI{ID: "claude", Name: "Claude Code"}, Sort: "auto", Found: []desk.FoundAI{{ID: "claude", Name: "Claude Code", Ready: true, Offers: offers, Own: "Opus 5.6", Light: small["claude"]}, {ID: "opencode", Name: "OpenCode"}, {ID: "ollama", Name: "Ollama", Ready: true, Models: []string{"qwen3:14b", "gemma3:12b"}}}}
 	s.AI.Spent = spent()
 	s.Marks, s.Waiting, s.Talk = &desk.Marks{}, []desk.Wait{}, &desk.Assist{Aloud: true}
 	if scene == Empty {
@@ -238,4 +238,6 @@ func threads(scene Scene, now time.Time, n names) []desk.Thread {
 }
 
 // small is the smaller model of an AI.
+var offers = []desk.Offer{{ID: "opus", Name: "Opus 5.6", Kind: "strong"}, {ID: "fable", Name: "Fable 5.2", Kind: "top"}, {ID: "sonnet", Name: "Sonnet 5.6", Kind: "even"}, {ID: "haiku", Name: "Haiku 5.5", Kind: "quick"}}
+
 var small = map[string]string{"codex": "GPT-6.1 Terra", "claude": "Haiku"}

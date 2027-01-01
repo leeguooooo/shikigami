@@ -3,6 +3,7 @@
 // decided by perform(), as on the on-call tab. The app only gets a question and hands its ID back.
 import { dm } from "../../deliver.ts";
 import type { Step } from "../step.ts";
+import type { BackField } from "../back.ts";
 import { chooseVoice, chosenPath, dropVoice, fileStamp, voiceCandidates, voiceOf, type Candidate, skillsStamp } from "../../voice.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -50,7 +51,7 @@ import { dropWaiting, waitingView, waitOf, wantWaiting } from "../waiting.ts";
 import { LastSaid, type Wanted } from "../last-said.ts";
 import { endedAfter, endings, missedOne, stepsOf, type Ending } from "../trace.ts";
 import { carry, claim, forget as endGiving, givingOf, givings, note as noteGiving, openFor, type Giving, type Opening } from "../give.ts";
-import { moveHost, moveMatter } from "../move.ts";
+import { moveDeps, moveHost, moveMatter } from "../move.ts";
 import { bothIn, isSides, listed, pickOf, question, settle, type Both } from "../sides.ts";
 import { chatView } from "../../things.ts";
 import { taskSession } from "../../sessions/task.ts";
@@ -86,11 +87,12 @@ import { deskDir } from "./desk.ts";
 import { addressOf, reopenable } from "./reopen.ts";
 import { keptAddress, type ChatSession } from "../../sessions/address.ts";
 import { binding } from "./routing.ts";
+import { readTab, showTab, tabOf, type FarTab } from "./rex-far.ts";
 import { readTabs, rexBlockOf, type Tabs } from "./tabs.ts";
 import { EVERYBODY } from "./trust.ts";
 import { learning, paused as held, RULES, type Rule } from "./know.ts";
 import { askMore, befriend, friendsAgain, friendTrouble } from "./friends.ts";
-import { hurry, recount, sweep, unsweep, type SideApp } from "./sweep.ts";
+import { goOn, hurry, recount, sweep, unsweep, type SideApp } from "./sweep.ts";
 import { signInScript } from "../../confined.ts";
 import { leftIn } from "./left.ts";
 import { People, peopleView, type Contact, type Shown } from "./people-view.ts";
@@ -120,7 +122,8 @@ import { choose } from "./notify.ts";
 import { ASK_COMMAND, Recommended, type Programs } from "../../recommended.ts";
 import { dropPlugin, knownPlugins, outcomes, type Known, type Outcome } from "../../plugins.ts";
 import { setSpare, spareOf, spareSince } from "../../ai-spare.ts";
-import { AI_NAME, choiceOf, choose as chooseAi, firstOf, programOf, SERVED, sessionAi, type FoundAi } from "../../ai.ts";
+import { AI_NAME, AIS, choiceOf, choose as chooseAi, envFor, firstOf, permit, programOf, refused, SERVED, sessionAi, setSorter, type Ai, type AiId, type FoundAi } from "../../ai.ts";
+import { MODELS_COMMAND, type Models } from "../../ai-models.ts";
 import { spent } from "../../ai-use.ts";
 import { smallOf } from "../../confined.ts";
 import { LEVELS, levelOf, setLevel } from "../../triage.ts";
@@ -194,14 +197,14 @@ const WECHAT_NEWS = "wechat-news";
 /** Connections whose page the user does not want in the sidebar, though they stay connected. Chat apps are left out of the people instead (pp-hide). */
 const ASIDE = "aside", CAN_ASIDE = ["mail", "douyin", "wecom", "front"];
 /** Opens something on this Mac and changes nothing about on-call. */
-const LOOKING = ["chat", "session", "open", "pin", "unpin"] as const;
+const LOOKING = ["chat", "session", "open", "pin", "unpin", "rx-show"] as const;
 const ACTING = ["mv-host", "mv-thing", "mv-now", "mv-no", "pause", "resume", "all", "unall", "trial", "live", "cover", "hold", "unhold", "off", "admit", "leave", "review", "direct", "limit", "level", "ch-voice", "ch-wish", "ch-back", "ch-keep", "ch-plain", "pm-end", "sm-give", "st-give", "sealed", "pl-drop", "unexcept", "ch-usual", "ch-learn", "reopen", "agree", "agree-once", "refuse", "later", "reply",
   "trust", "distrust", "trustall", "distrustall", "free", "unfree", "delegate", "nodelegate", "undelegate", "grave", "ungrave", "leave-set", "leave-end", "leave-mind", "leave-seen", "lv-note", "lv-off", "lv-mark", "lv-now", "ho-make", "ho-to", "ho-edit", "ho-send", "de-pick", "de-say", "de-drop", "tag", "rule", "right", "wrong", "learn", "readnow", "stoplearn", "forget", "retry", "connect", "begin", "first", "close", "unwatch", "mailstart", "ml-round", "ml-stop", "ml-calm", "ml-cut", "ml-dismiss", "ml-work", "ml-open", "ml-shut", "ml-gmail", "ml-note", "dt-on", "dt-off", "dt-yes", "dt-no", "dt-undo", "dt-wrote", "dt-place", "dt-noted", "fu-move", "fu-skip", "fu-cancel", "td-level", "td-keep", "td-done", "td-undone", "td-drop", "td-open", "td-shut", "td-allow", "dt-new",
   "wk-on", "wk-off",
   "dy-list", "dy-connect", "dy-signin", "dy-check", "dy-cancel", "dy-look", "dy-on", "dy-off", "dy-remove", "dy-send", "dy-dismiss", "dy-visit", "dy-open", "dy-install", "wc-on", "wc-off", "wc-look", "wc-cover", "wc-uncover", "wc-take", "wc-again", "wc-done",
   "aw-say",
   "fd-cover", "fd-uncover", "fd-level", "fd-file", "fd-unfile", "fd-repo", "fd-issue", "fd-noissue", "fd-direct", "fd-fixer", "fd-again", "fd-done", "fd-send", "fd-back",
-  "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "cn-aside", "pp-heard", "pp-skip", "pp-again", "in-auto", "in-hook", "in-x", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "mm-word", "mm-drop", "mm-keep", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-spare", "ch-spare", "ai-small", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-fix", "tl-guard", "tl-try", "tl-end", "tl-calm", "bd-done", "aw-seen", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "gr-write", "gr-send", "gr-stop", "tk-say", "tk-hear", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again", "mw-look", "me-look", "me-start", "me-update", "me-open", "me-sync", "me-hub", "me-new", "me-connect", "me-stop", "me-calm", "me-in-look", "me-in-shut", "me-in-back", "me-in-from", "me-in-folder", "me-in-web", "me-in-paste", "me-in-read", "me-in-open", "me-in-all", "me-in-group", "me-in-one", "me-in-pick", "me-in-take", "me-in-undo"] as const;
+  "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "cn-aside", "pp-heard", "pp-skip", "pp-again", "in-auto", "in-hook", "in-x", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "all-go", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "mm-word", "mm-drop", "mm-keep", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-spare", "ch-spare", "ai-small", "ai-tidy", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-fix", "tl-guard", "tl-try", "tl-end", "tl-calm", "bd-done", "aw-seen", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "gr-write", "gr-send", "gr-stop", "tk-say", "tk-hear", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again", "mw-look", "me-look", "me-start", "me-update", "me-open", "me-sync", "me-hub", "me-new", "me-connect", "me-stop", "me-calm", "me-in-look", "me-in-shut", "me-in-back", "me-in-from", "me-in-folder", "me-in-web", "me-in-paste", "me-in-read", "me-in-open", "me-in-all", "me-in-group", "me-in-one", "me-in-pick", "me-in-take", "me-in-undo", "me-rec-look", "me-rec-show", "me-rec-shut", "me-rec-one", "me-rec-all", "me-rec-open", "me-rec-read", "me-rec-stop", "me-rec-calm", "me-rec-drop", "me-rec-skip", "me-rec-unskip", "me-rec-auto", "me-rec-local"] as const;
 type Standing = { app: string; state: string; how?: string };
 type Standings = Standing[];
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
@@ -237,6 +240,8 @@ export interface NotesPage {
   changed: () => void;
   /** Says once that they are only on this computer. */
   remind(): Promise<void>;
+  /** New recordings, once the user wants them read by themselves. */
+  round?(): Promise<void>;
 }
 /** The copies on this Mac: oncall-backup.ts. Handed in like the accounts. */
 export interface Backups { view(l: Locale): { list: { id: string; at: string }[] }; back(id: string): void; forget(): void;
@@ -249,7 +254,7 @@ export interface Backups { view(l: Locale): { list: { id: string; at: string }[]
 export interface MailRound {
   view(): object | undefined;
   /** `room`: where sessions are opened. */
-  act(verb: string, id: string, locale: Locale, room?: { run: Exec; cwd: () => string; /** Without Rex: in the terminal of the system. */ open?: (title: string, prompt: string, cwd: string) => Promise<boolean> }): ReturnType<Accounts["act"]>;
+  act(verb: string, id: string, locale: Locale, room?: { run: Exec; cwd: () => string; /** Without Rex: in the terminal of the system. */ open?: (title: string, prompt: string, cwd: string) => Promise<boolean>; /** Instead of bringing its tab to the front here; false when it is gone. */ show?: (block: string) => Promise<boolean> }): ReturnType<Accounts["act"]>;
 }
 /** Dates found in messages, for the first page. Handed in like the accounts. */
 export interface DatesPage {
@@ -316,6 +321,8 @@ export interface Joining {
   where(l: Locale): { live: boolean; about: string; more?: { label: string; next: string } };
   connect(key: string, field: string | undefined, l: Locale): Promise<Step>;
   disconnect(l: Locale): Promise<{ done: boolean; text: string }>;
+  /** Signs in to the account from before, for a phone that the app on this Mac asked for a face or finger. */
+  back?(field: BackField, l: Locale): Promise<Step>;
 }
 /** The chat apps that the app shows. One from before it said which cannot name the newer ones. */
 const KNOWN: readonly string[] = ["lark", "wechat", "dingtalk"];
@@ -346,6 +353,8 @@ export interface Deps {
   prepare?: () => Promise<void>;
   tabs: () => Tabs;
   hasRex: () => boolean;
+  /** Shows a tab of another Mac here; the real one when absent. */
+  showTab?: (tab: FarTab, join?: string) => ReturnType<typeof showTab>;
   /** Every session on this Mac; made when first asked for. */
   sessions: () => Sessions;
   /** What a session is about and does now, from its transcript; and a look at the names of the tabs. */
@@ -375,6 +384,8 @@ export interface Deps {
   tools?: Toolbox;
   /** What the programs on this computer say. May take long. */
   ask?: () => Promise<Programs>;
+  /** Which models the user can choose in each of them. May take longer still. */
+  models?: () => Promise<Models>;
   /** What is recommended with Shikigami: src/recommended.ts. */
   extras?: Pick<Recommended, "look" | "view" | "install" | "no">;
   /** Which programs it works with are here: oncall-works.ts. */
@@ -668,6 +679,7 @@ export class AppSession {
     if (!this.withPeople || to === undefined) throw new Refused("unknown");
     await this.allowed();
     if (m.step === "where") return to.where(l);
+    if (m.step === "back") return this.back(text(m.app), to, text(m.field), l);
     if (m.step !== "connect" && m.step !== "disconnect") throw new Refused("unknown");
     // Most steps change nothing yet, and somebody scanning a code must not wait for whatever else is under way.
     if (m.step === "connect") {
@@ -683,6 +695,18 @@ export class AppSession {
       this.changed();
       return got;
     });
+  }
+  /** Asked for by the app on this Mac alone, once a phone signed for it: app/pair/seal.go. A phone itself never gets here. */
+  private async back(app: string, to: Joining, field: string, l: Locale): Promise<Step> {
+    if (!this.inFront || !to.back || (field !== "begin" && field !== "wait" && field !== "stop")) throw new Refused("unknown");
+    if (field === "begin") {
+      const c = this.apps().find((x) => x.app === app);
+      if (!c?.connected || c.state !== "signin") throw new Refused("gone");
+    }
+    let got: Step;
+    try { got = await to.back(field, l); } catch (e) { throw because(e); }
+    if (got.done) await this.inTurn(async () => { await this.lookAtApps(); this.changed(); });
+    return got;
   }
   private people: People;
   /** Only for an app with a page of them, never for a phone: its greeting is written anew without this. */
@@ -842,7 +866,7 @@ export class AppSession {
       const release = async () => {
         if (!member) return;
         if (member.party) { if (!d.leaveChat(chat, member.owner ?? "")) throw new Refused("gone"); return; }
-        try { await host(d.app, chat, null); } catch (e) { throw failed(e); }
+        try { await host(d.app, chat, null, moveDeps(d.app, this.lang())); } catch (e) { throw failed(e); }
       };
       if (to === "" || covers) { await release(); endGiving(this.desk, { kind, app: d.app, id: chat }); this.done(); return { from }; }
       const start: Act = { do: "start", target: target ?? { chat, name, scope: person ? "person" : "group", since: 0, ...(member && "peer" in member && typeof member.peer === "string" ? { peer: member.peer } : {}) } };
@@ -864,7 +888,7 @@ export class AppSession {
     if (had === "" && to !== "new" && w.person === "" && who !== undefined && circleOf(this.desk, who) === "life") return this.wonder(name, "life", async () => { await this.allowed(); await this.give(verb, { ...w, person: "ok" }, to); });
     // It is at work, maybe on an answer there: that one goes out first.
     if (had !== "" && w.person !== "now" && this.live.find((l) => l.id === had)?.busy) { noteGiving(this.desk, { ...g, state: "after" }); this.done(); return { from, later: true }; }
-    const move = async (x: Giving) => (x.kind === "thing" ? matter(x.app, x.id, x.to) : host(x.app, x.chat, x.to, undefined, x.group));
+    const move = async (x: Giving) => (x.kind === "thing" ? matter(x.app, x.id, x.to, moveDeps(x.app, this.lang())) : host(x.app, x.chat, x.to, moveDeps(x.app, this.lang()), x.group));
     if (to !== "new") { try { await move(g); } catch (e) { throw failed(e); } endGiving(this.desk, g); this.done(); return { from }; }
     if (givingOf(this.desk, g)?.state === "opening" && this.deps.now() - givingOf(this.desk, g)!.at < 2 * 60_000) throw new Refused("failed", "It is opening already");
     noteGiving(this.desk, g);
@@ -1094,6 +1118,7 @@ export class AppSession {
     // Opening something takes long and does not wait for the switches.
     if (verb === "chat" || verb === "session") return this.open(wish);
     if (verb === "open") return this.resume(wish.id);
+    if (verb === "rx-show") return this.showFar(text(a.text, 1_000));
     if (verb === "pin" || verb === "unpin") { this.deps.sessions().history.pin(this.deps.sessions().one(wish.id).id, verb === "pin"); return Promise.resolve(undefined); }
     if (verb.startsWith("nt-")) return this.allowed().then(() => this.notified(verb, wish.id, text(a.text)));
     // The same for a mail: it is looked for in the mailbox first.
@@ -1146,6 +1171,7 @@ export class AppSession {
       if (verb === "ai-spare") return this.useSpare(wish.id, text(a.text));
       if (verb === "ch-spare") return this.spareIn(wish.app, wish.id, text(a.text));
       if (verb === "ai-small") return this.saveUp(text(a.text));
+      if (verb === "ai-tidy") return this.tidyWith(wish.id, text(a.text));
       if (verb === "ai-sort") { const to = LEVELS.find((l) => l === text(a.text)); if (!to) throw new Refused("unknown"); setLevel(process.env, to); this.changed(); return undefined; }
       if (verb === "ai-login") return this.signInToAi(wish.id);
       if (verb === "cn-aside") {
@@ -1200,6 +1226,8 @@ export class AppSession {
       // Counting again takes no AI. More questions today are the user's to spend.
       if (verb === "all-again") { if (!recount(this.desk, this.deps.now(), whole)) throw new Refused("gone"); this.done(); return undefined; }
       if (verb === "all-more") { if (!hurry(this.desk, whole) && !askMore(this.desk, this.deps.now())) throw new Refused("gone"); this.done(); return undefined; }
+      // With an AI or a model named, that one sorts from now on, here and wherever else the small one does.
+      if (verb === "all-go") { if (wish.id !== "") await this.tidyWith(wish.id, text(a.text)); if (!goOn(this.desk, whole, this.deps.now())) throw new Refused("gone"); this.done(); return undefined; }
       if (verb === "all-learn" || verb === "all-forget") {
         if (verb === "all-learn" && !this.desk.others.some((d) => d.app === whole)) throw new Refused("gone");
         return this.wonder("", "", async () => { await this.allowed(); if (verb === "all-forget") { unsweep(this.desk, whole); this.deps.backup?.forget(); } else sweep(this.desk, true, this.deps.now(), whole); this.changed(); });
@@ -1278,7 +1306,7 @@ export class AppSession {
     const x = (this.deps.extras?.view(this.lang()).items as { id: string; state: string; declined?: boolean }[] | undefined)?.find((i) => i.id === "rex");
     return x !== undefined && x.state !== "here" && x.declined !== true;
   }
-  private async chatInTerminal(d: Desk, chat: string): Promise<Asked | { app: string; tty: string } | undefined> {
+  private async chatInTerminal(d: Desk, chat: string): Promise<Asked | { app: string; tty: string } | { tab: FarTab } | undefined> {
     const kept = d.get<ChatSession | null>("session:" + chat), address = keptAddress(kept);
     if (kept && address && (this.live.some((l) => l.id === address) || (goesOn(kept) && this.file(kept)))) return this.resume(address);
     if (!(await sessionInTerminal(d, chat, this.nameOf(d, chat), (...a) => this.deps.sessions().start(...a)))) throw new Refused("failed");
@@ -1305,7 +1333,25 @@ export class AppSession {
   private ais?: FoundAi[];
   private programs?: Programs;
   private finds?: Promise<void>;
-  lookAtAis(): Promise<void> { return (this.finds ??= (async () => { try { this.programs = await this.deps.ask?.(); this.ais = this.programs?.ais; } catch { /* as before */ } finally { this.finds = undefined; } })()); }
+  lookAtAis(): Promise<void> { return (this.finds ??= (async () => { try { this.programs = await this.deps.ask?.(); this.ais = this.programs?.ais; this.lookAtModels(); } catch { /* as before */ } finally { this.finds = undefined; } })()); }
+  private models: Models = {};
+  /** The small one of each, by its name. */
+  private lights: Partial<Record<AiId, string>> = {};
+  private asksModels = false;
+  /** Comes after the AIs, as the programs take their time. */
+  private lookAtModels(): void {
+    this.lights = Object.fromEntries((this.ais ?? []).flatMap((x) => { const l = smallOf(x.id, envFor(x.id, process.env)); return l ? [[x.id, l.name]] : []; }));
+    if (this.asksModels || !this.deps.models) return;
+    this.asksModels = true;
+    void this.deps.models().then((m) => { this.models = m; this.changed(); }, () => { /* as before */ }).finally(() => { this.asksModels = false; });
+  }
+  /** The user can only pick what there is. Without a model it is the one set in the program, which a server does not have. */
+  private has(id: string, model: string): Ai | undefined {
+    const x = this.ais?.find((y) => y.id === id && y.ready);
+    if (!x || (x.models ? !x.models.includes(model) : model !== "" && !this.models[x.id]?.list.some((o) => o.id === model))) return undefined;
+    return { id: x.id, ...(model !== "" ? { model } : {}) };
+  }
+  private modelName(x: Ai): string { return this.models[x.id]?.list.find((o) => o.id === x.model)?.name ?? x.model ?? ""; }
   /** The AIs, and what is recommended here. */
   async lookAround(): Promise<void> { await this.lookAtAis(); if (this.programs || !this.deps.ask) this.deps.extras?.look(this.lang(), this.programs); }
   /** Something was installed. The first AI is looked at, so that the user can sign in to it. */
@@ -1353,8 +1399,9 @@ export class AppSession {
   /** Which AI there is, and which one gets the next text. */
   private ai() {
     if (!this.ais) return undefined;
-    const had = choiceOf(process.env), on = had ?? firstOf(this.ais), small = on ? smallOf(on.id, process.env)?.name ?? "" : "", saves = had?.full !== true, old = oldAi(), spare = spareOf(process.env), since = spareSince(process.env);
-    return { on: on?.id ?? "", name: on ? AI_NAME[on.id] : "", model: on?.model ?? "", chosen: had?.by === "user", ...(old && old.id === on?.id ? { old: { version: old.version, least: old.least ?? "" } } : {}), found: this.ais, small, saves, ...(spare ? { spare: { id: spare.id, name: AI_NAME[spare.id], model: spare.model ?? "", ...(since ? { since: iso(since) } : {}) } } : {}),
+    const had = choiceOf(process.env), on = had ?? firstOf(this.ais), small = on ? smallOf(on.id, process.env)?.name ?? "" : "", saves = had?.full !== true, old = oldAi(), spare = spareOf(process.env), since = spareSince(process.env), sort = had?.sort, no = [had, sort, spare].filter((x, i, all): x is Ai => x !== undefined && refused(process.env, x) && all.findIndex((y) => y?.id === x.id && y.model === x.model) === i);
+    return { on: on?.id ?? "", name: on ? AI_NAME[on.id] : "", model: on?.model ?? "", chosen: had?.by === "user", ...(old && old.id === on?.id ? { old: { version: old.version, least: old.least ?? "" } } : {}), found: this.ais.map((x) => { const m = this.models[x.id], l = this.lights[x.id]; return { ...x, ...(m ? { offers: m.list, ...(m.own ? { own: m.own } : {}) } : {}), ...(l ? { light: l } : {}) }; }), small, saves,
+      ...(on ? { sorter: { id: sort?.id ?? on.id, name: AI_NAME[sort?.id ?? on.id], model: sort?.model ?? "", own: sort ? sort.own === true : !saves } } : {}), refused: no.map((x) => ({ name: AI_NAME[x.id], model: this.modelName(x) })), ...(spare ? { spare: { id: spare.id, name: AI_NAME[spare.id], model: spare.model ?? "", ...(since ? { since: iso(since) } : {}) } } : {}),
       sort: levelOf(process.env), spent: spent(process.env) };
   }
   /** Whether the small model sorts and finds, or the user's own does that too. */
@@ -1362,16 +1409,30 @@ export class AppSession {
     const had = choiceOf(process.env), on = had ?? firstOf(this.ais ?? []);
     if (to !== "on" && to !== "off") throw new Refused("unknown");
     if (!on) throw new Refused("gone");
-    chooseAi(process.env, on, had?.by ?? "first", to === "off");
+    chooseAi(process.env, on, had?.by ?? "first", to === "off", null);
     this.changed();
     return undefined;
   }
   /** The user names the AI. What rested because of the other one goes on. */
   private async useAi(id: string, model: string): Promise<undefined> {
     await this.lookAtAis();
-    const to = this.ais?.find((x) => x.id === id && x.ready);
-    if (!to || (to.models && !to.models.includes(model))) throw new Refused("gone");
-    chooseAi(process.env, { id: to.id, ...(to.models ? { model } : {}) });
+    const to = this.has(id, model);
+    if (!to) throw new Refused("gone");
+    permit(process.env, to);
+    chooseAi(process.env, to);
+    await this.aiWorks();
+    this.changed();
+    return undefined;
+  }
+  /** Who sorts and finds, apart from who writes. No model: the small one of that AI. "=": the one that it writes with, or has in its own settings. */
+  private async tidyWith(id: string, model: string): Promise<undefined> {
+    await this.lookAtAis();
+    const first = choiceOf(process.env) ?? firstOf(this.ais ?? []), own = model === "=", served = AIS.some((x) => x === id && SERVED[x]);
+    const to = id === first?.id && served && own ? { id: first.id } : this.has(id, own ? "" : model);
+    if (!first || !to) throw new Refused("gone");
+    if (!choiceOf(process.env)) chooseAi(process.env, first, "first");
+    if (to.id === first.id && to.model === undefined) setSorter(process.env, undefined, own);
+    else setSorter(process.env, { ...to, ...(own ? { own: true as const } : {}) }, choiceOf(process.env)?.full === true);
     await this.aiWorks();
     this.changed();
     return undefined;
@@ -1380,9 +1441,10 @@ export class AppSession {
   private async useSpare(id: string, model: string): Promise<undefined> {
     if (id !== "") {
       await this.lookAtAis();
-      const to = this.ais?.find((x) => x.id === id && x.ready);
-      if (!to || id === this.aiInUse().on || (to.models && !to.models.includes(model))) throw new Refused("gone");
-      setSpare(process.env, { id: to.id, ...(to.models ? { model } : {}) });
+      const to = this.has(id, model);
+      if (!to || id === this.aiInUse().on) throw new Refused("gone");
+      permit(process.env, to);
+      setSpare(process.env, to);
     } else setSpare(process.env, undefined);
     this.changed();
     return undefined;
@@ -1607,15 +1669,36 @@ export class AppSession {
     this.question = { id: randomUUID(), plans: "", parts: [], work: { at: this.deps.now(), do: work } };
     return { question: this.question.id, name, why, ...(detail ? { detail } : {}) };
   }
-  private async resume(id: string): Promise<Asked | { app: string; tty: string } | undefined> {
+  private async resume(id: string): Promise<Asked | { app: string; tty: string } | { tab: FarTab } | undefined> {
     const s = this.deps.sessions();
     try {
+      if (this.far) {
+        const got = await s.openThere(id);
+        return got.how === "there" ? await this.tabFor(got.block) : { app: got.app, tty: got.tty };
+      }
       const got = await s.open(id);
       return got.how === "elsewhere" ? { app: got.app, tty: got.tty } : undefined;
     } catch (error) {
       if (!(error instanceof Trouble) || error.code !== "args") throw error;
-      return this.wonder(s.one(id).title, "args", async () => { await s.open(id, true); });
+      // Asked from another Mac it stays behind here: that one asks for its tab once it is open.
+      return this.wonder(s.one(id).title, "args", async () => { await s.open(id, true, this.far); });
     }
+  }
+  /** What another Mac gets instead of a tab that comes to the front here. */
+  private async tabFor(block: string | null): Promise<{ tab: FarTab }> {
+    const tab = block === null ? undefined : await tabOf(block, this.deps.run);
+    if (!tab) throw new Refused("gone");
+    return { tab };
+  }
+  /** A tab that another Mac told of, in the Rex of this one. */
+  private async showFar(told: string): Promise<{ rex: string; can?: true }> {
+    let said: Record<string, unknown> = {};
+    try { said = (JSON.parse(told) ?? {}) as Record<string, unknown>; } catch { /* no tab */ }
+    const { join, ...x } = said, tab = readTab(x);
+    if (!this.inFront || !tab) throw new Refused("unknown");
+    if (typeof join === "string") await this.allowed(); // it changes the list of hosts
+    const { is, ...more } = await (this.deps.showTab ?? showTab)(tab, typeof join === "string" ? join : undefined);
+    return { rex: is, ...more };
   }
   /** Ends a session. One that works, or that a chat depends on, only after a yes. */
   private async close(id: string): Promise<Asked | undefined> {
@@ -1650,11 +1733,13 @@ export class AppSession {
     if (!this.deps.tools || !this.withPeople) throw new Refused("unknown");
     return this.settle(await this.deps.tools.act(verb, id, words, this.locale ?? localeOf(this.desk.get("locale"))));
   }
-  private async goThrough(verb: Verb, id: string): Promise<Asked | undefined> {
+  private async goThrough(verb: Verb, id: string): Promise<Asked | { tab: FarTab } | undefined> {
     if (!this.deps.round || !this.withPeople) throw new Refused("unknown");
     const alone = verb === "ml-work" && !this.deps.hasRex();
     if (alone && this.offersRex()) throw new Refused("rex", "Rex is not installed");
-    return this.settle(await this.deps.round.act(verb, id, this.locale ?? localeOf(this.desk.get("locale")), { run: this.deps.run, cwd: () => project(this.desk), ...(alone ? { open: async (title, prompt, dir) => { const { command, cwd } = workCommand(prompt, dir, this.lang()); return (await this.deps.sessions().start(randomUUID(), title, command, cwd)) !== null; } } : {}) }));
+    let there: string | undefined;
+    const got = this.settle(await this.deps.round.act(verb, id, this.locale ?? localeOf(this.desk.get("locale")), { run: this.deps.run, cwd: () => project(this.desk), ...(this.far ? { show: async (block) => (await this.deps.run("rex", "block", "inspect", block, "-s", block, "--json")) !== null && (there = block) !== "" } : {}), ...(alone ? { open: async (title, prompt, dir) => { const { command, cwd } = workCommand(prompt, dir, this.lang()); return (await this.deps.sessions().start(randomUUID(), title, command, cwd)) !== null; } } : {}) }));
+    return there === undefined ? got : this.tabFor(there);
   }
   private async date(verb: Verb, id: string, words: string): Promise<Asked | undefined> {
     // A phone takes back what it can see.
@@ -1849,10 +1934,11 @@ export class AppSession {
     return got;
   }
   /** Shows a chat or a session. A new or closed session is only opened for a program that may act. */
-  private async open(w: Wish): Promise<Asked | { app: string; tty: string } | { page: string } | undefined> {
+  private async open(w: Wish): Promise<Asked | { app: string; tty: string } | { page: string } | { tab: FarTab } | undefined> {
     const owner = (o: string) => this.live.find((s) => s.keys.includes(o.toLowerCase()) || s.id === o);
     const tabs = this.deps.tabs(), again = (o: string, n: string) => this.desk.reopen.open(o, n);
     const show = async (to: Parameters<typeof jump>[0], make: Parameters<typeof jump>[1] = async () => null) => {
+      if (this.far && to.kind !== "chat") return this.tabFor(to.kind === "pane" ? to.block : to.kind === "reopen" ? await again(to.owner, to.name) : await make(to.chat, to.name));
       const got = await this.toRex(to, make, again);
       if (got === "blocked") { const block = to.kind === "pane" ? to.block : kept?.block; throw new Refused("blocked", undefined, block ? await spotOf(block, this.deps.run) : undefined); }
       if (got !== "ok") throw new Refused("gone");
@@ -1875,6 +1961,7 @@ export class AppSession {
     // Only what a new tab would answer is worth installing it for. What runs is shown where it is.
     if (!this.deps.hasRex()) {
       if (runs && this.withPeople) { await this.allowed(); return this.resume(runs.id); }
+      if (this.far) return { app: "", tty: "" }; // a terminal would open where nobody sees it
       if (!this.withPeople || !own && !(tab?.gone && reopenable(tab))) throw new Refused("gone", "Rex is not installed");
       if (this.offersRex()) throw new Refused("rex", "Rex is not installed");
       await this.allowed();
@@ -2397,7 +2484,7 @@ export class AppSession {
       trial: busy.length > 0 ? busy.every((d) => d.trial()) : (lark.plan() ? lark : this.desks[0] ?? lark).trial(),
       apps: this.apps(), ...(this.withPeople ? { aside: this.desk.get<string[]>(ASIDE) ?? [] } : {}), ...(this.inFront && this.first() ? { first: this.first(), ...(this.first() === "done" ? { try: tryView(this.desk, this.deps.now()) } : {}) } : {}),
       loosened: this.loosened(),
-      asks: sessionAsks(lark).sort((a, b) => Number(!!a.calm) - Number(!!b.calm) || (a.later ?? 0) - (b.later ?? 0)).map((a) => ({ id: a.id, ...(a.calm ? { calm: true } : {}), ...(a.left ? { left: true } : {}), ...(a.later ? { later: iso(a.later) } : a.follow || a.reply || a.left || a.to || a.calm ? {} : { canLater: true }), ...(a.to ? { waitsFor: waitsFor(a.to) } : {}), ...(a.wait ? { question: a.text, next: a.wait.next, ...(a.choice ? { picks: a.choice.options.join("\n"), best: a.choice.best + 1 } : {}), ...(a.wait.took ? { took: a.wait.took.best + 1 } : {}), ...codeView(a, this.deps.now()) } : {}), from: this.sessionName(a.owner), at: iso(a.at), ...(this.withPeople && yesAtOnce(a) ? { once: true } : {}), ...((this.seals || this.sealsSoon) && heavy(a) ? (this.seals ? { heavy: true } : { sealable: true }) : {}), ...(this.withPeople && a.final ? { final: a.final } : {}), ...(this.shares && canShare(a) ? { same: a.same } : {}), ...(a.site ? { site: { ...a.site.at, project: a.site.project, why: a.site.why, guarded: guarded(a.site.at), here: this.sites !== undefined } } : {}), canOpen: this.canOpen(a.owner, tabs),
+      asks: sessionAsks(lark).sort((a, b) => Number(!!a.calm) - Number(!!b.calm) || (a.later ?? 0) - (b.later ?? 0)).map((a) => ({ id: a.id, ...(a.calm ? { calm: true } : {}), ...(a.left ? { left: true } : {}), ...(a.later ? { later: iso(a.later) } : a.follow || a.reply || a.left || a.to || a.calm ? {} : { canLater: true }), ...(a.to ? { waitsFor: waitsFor(a.to) } : {}), ...(a.wait ? { question: a.text, next: a.wait.next, ...(a.choice ? { picks: a.choice.options.join("\n"), best: a.choice.best + 1 } : {}), ...(a.wait.took ? { took: a.wait.took.best + 1 } : {}), ...codeView(a, this.deps.now()) } : {}), from: this.sessionName(a.owner), at: iso(a.at), ...(this.withPeople && yesAtOnce(a) ? { once: true } : {}), ...((this.seals || this.sealsSoon) && heavy(a) ? (this.seals ? { heavy: true } : { sealable: true }) : {}), ...(this.withPeople && a.final ? { final: a.final } : {}), ...((this.shares || this.seals || this.sealsSoon) && canShare(a) ? { same: a.same } : {}), ...(a.site ? { site: { ...a.site.at, project: a.site.project, why: a.site.why, guarded: guarded(a.site.at), here: this.sites !== undefined } } : {}), canOpen: this.canOpen(a.owner, tabs),
         ...(a.message_for ? { to: this.shown({ name: a.message_for.title ?? this.nameOf(lark, a.message_for.chat) }).name, ...(this.withPeople && this.peerOf(a.message_for.chat) ? { who: this.peerOf(a.message_for.chat) } : {}), ...(this.withPeople ? { chat: a.message_for.chat } : {}), text: this.stands(a) } : { text: this.stands(a) }) })),
       ...(this.withPeople && this.deps.outcomes ? { runs: this.deps.outcomes(agreedRuns(lark, this.deps.now())) } : {}),
       chats: this.desks.filter(this.shows).flatMap((d) => this.chats(d, tabs)), crew: this.crew(), contacts: this.contacts(), ...(this.withPeople ? { people: { ...peopleView(this.desk, this.known(), this.deps.now(), this.locale), web: this.web(), readings: readings(this.desk, this.deps.now()).map((r) => ({ ...r, ...(r.next ? { next: iso(r.next) } : {}), ...(r.until ? { until: iso(r.until) } : {}), ...(r.last ? { last: iso(r.last) } : {}) })), doubts: doubts(this.desk, this.deps.now()), faces: facesOf(this.desk), pictures: facesDir(this.desk) } } : this.withFolks ? { folks: true } : {}), rules, rex: this.deps.hasRex(), mail: this.mail(), ...(this.deps.daily ? { daily: this.deps.daily.latest() } : {}), ...(this.withPeople && this.deps.dates ? { dates: this.deps.dates.view() } : {}), ...(this.withPeople && this.deps.todos ? { todos: this.deps.todos.view() } : {}), ...(this.withPeople && this.deps.memory ? { memory: {} } : {}), douyin: this.deps.accounts?.view(), ...(this.withPeople && this.deps.wecom ? { wecom: this.deps.wecom.view() } : {}), ...(this.withPeople && this.deps.front ? { front: this.fronted() } : {}),
@@ -2484,6 +2571,12 @@ export async function askApart(ms = 45_000): Promise<Programs> {
   return JSON.parse(r.stdout) as Programs;
 }
 
+async function modelsApart(): Promise<Models> {
+  const [bin, ...self] = selfCommand(), r = await cliRunner(bin!, process.env, 60_000)([...self, MODELS_COMMAND]);
+  if (r.code !== 0) throw Error("The models could not be listed");
+  return JSON.parse(r.stdout) as Models;
+}
+
 /** `shikigami oncall app` */
 export async function app(make: (at: (step: string) => void) => Desk, accounts?: Accounts, round?: MailRound, dates?: DatesPage, daily?: (desk: Desk) => DailyPage, apps?: (desk: Desk, told: (s: Standing) => void) => Promise<Standings>, tools?: (desk: Desk) => Toolbox, join?: (desk: Desk) => Record<string, Joining>, wecom?: Accounts, help?: (desk: Desk) => Helping, front?: Accounts, todos?: TodosPage, memory?: (desk: Desk) => MemoryPage, backup?: (desk: Desk) => Backups, skip: readonly string[] = [], notes?: (desk: Desk) => NotesPage, receiving?: Receiving): Promise<void> {
   // Said before each thing that is opened, and written at once: whoever waits for an answer knows then where this stands still.
@@ -2505,7 +2598,7 @@ export async function app(make: (at: (step: string) => void) => Desk, accounts?:
     ...(box ? { tools: box } : {}), ...(kept ? { notes: kept } : {}), ...(extras ? { extras } : {}), ...(trying ? {} : { works: new Works() }), outcomes, plugins: { list: () => knownPlugins(), drop: (name) => dropPlugin(name) }, inbound: { on: () => letsIn(), off: () => shutInbound() }, ...(receiving && !trying ? { receiving } : {}), ...(join && !trying ? { join: join(desk) } : {}), ...(help && !trying ? { help: help(desk) } : {}),
     now: Date.now, mayAct, run: sys.run, running: () => receiverRunning(), touched: () => { if (!trying) touchBar(); }, ...(trying ? { prepare: async () => desk.prepare() } : {}), tabs: () => readTabs(process.env),
     hasRex: () => sys.has("rex"), sessions: () => (past ??= new Sessions(sys)), accounts, wecom, front, round, dates, todos, daily: daily?.(desk), memory: memory?.(desk), backup: backup?.(desk), ...(apps ? { apps: (told: (s: Standing) => void) => apps(desk, told) } : {}),
-    doing: (owner) => mine().history.doing(owner), names: () => mine().tabs(), blocked: () => mine().blocked(), awaits: () => mine().awaits(), ask: () => askApart(), skipped: skip,
+    doing: (owner) => mine().history.doing(owner), names: () => mine().tabs(), blocked: () => mine().blocked(), awaits: () => mine().awaits(), ask: () => askApart(), models: () => modelsApart(), skipped: skip,
   });
   let before = "", greeted = false, looking: Promise<void> | undefined;
   /** What it finds goes out with the next push. */
@@ -2568,6 +2661,7 @@ export async function app(make: (at: (step: string) => void) => Desk, accounts?:
   // The page of tools is read ahead once things are quiet: asking after every tool takes seconds, and minutes on a busy computer.
   if (box?.warm) void (async () => { do await Bun.sleep(20_000); while (loadavg()[0]! > cpus().length); await box.warm!(); })().catch(() => {});
   if (kept) every(60 * 60_000, () => kept.remind());
+  if (kept?.round) every(10 * 60_000, () => kept.round!());
   every(500, () => { if (greeted && (s.front || Date.now() - saidAt >= PUSH_MS)) tell(); });
   every(1_000, () => (greeted ? s.phones?.look() : undefined));
   every(500, () => (greeted ? s.shares?.look() : undefined));

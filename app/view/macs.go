@@ -69,6 +69,10 @@ func (m *Model) chatOpens(app desk.App) bool {
 	return !m.afar() || !m.narrow() && slices.Contains([]desk.App{desk.Lark, desk.Slack, desk.WhatsApp}, app)
 }
 
+// sessionOpens: a session can be shown on the Mac in front of the user. One of
+// another Mac shows in the Rex of this one.
+func (m *Model) sessionOpens() bool { return !m.afar() || !m.narrow() }
+
 // here: what is looked at is on this Mac. If not it says where to press, for what
 // takes a file or the clipboard.
 func (m *Model) here() bool {

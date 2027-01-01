@@ -3,6 +3,7 @@
 // Lark. Only the signed app gets that answer, and it is about one phone and the six digits that the phone shows.
 import { randomUUID } from "node:crypto";
 import { ask, decide, openAsks, phoneAsks, type Ask } from "./oncall-ask.ts";
+import { endSamesFromPhones } from "./oncall-same.ts";
 import { endFromPhones } from "./site-grants.ts";
 import type { Locale } from "../../i18n.ts";
 import type { Desk } from "./oncall.ts";
@@ -32,7 +33,7 @@ export const lostWords: Record<Locale, string> = {
   es: "Retirado: los inicios de sesión aceptados en un móvil ya no valen, y ningún móvil puede aceptar por ti inicios de sesión ni tareas de alto riesgo. Si la app Shikigami no está abierta, lo termina al abrirse. El móvil sigue conectado al Mac: desconéctalo allí en Ajustes > Dispositivos y copias.",
 };
 /** What is in force ends here and now; the app does the rest. */
-export function lostPhone(desk: Desk, at = Date.now()): void { desk.set(LOST, at); endFromPhones(desk, at); }
+export function lostPhone(desk: Desk, at = Date.now()): void { desk.set(LOST, at); endFromPhones(desk, at); endSamesFromPhones(desk, at); }
 
 export interface Around { now: () => number; sleep: (ms: number) => Promise<unknown>; /** Starts the Mac app if it does not run. */ start: () => Promise<unknown>; /** The service reads answers in Lark. */ running: () => boolean }
 /** `oncall phone`: a link that pairs one phone, once the user agrees. */

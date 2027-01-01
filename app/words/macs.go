@@ -1,5 +1,7 @@
 package words
 
+import "fmt"
+
 // Macs is what is said about the user's other Macs.
 type Macs struct {
 	Section, This                       string
@@ -41,7 +43,22 @@ type Macs struct {
 	// Elsewhere2 is what is left with a Mac that allows everything.
 	Elsewhere2, Elsewhere2Sub string
 	OnThat                    func(name string) string
-	MoreSub, MoreSent         func(name string) string
+	// A session of another Mac: InThat when it is not in Rex, and what keeps the
+	// Rex of this Mac from showing its tab. app may be empty.
+	InThat                                       func(name, app string) string
+	NoRexHere, RexApart, RexApartSub, RexJoinSub func(name string) string
+	RexUnsure, RexShut, RexShutSub               string
+	RexJoin, RexSettings                         string
+	MoreSub, MoreSent                            func(name string) string
+}
+
+func inThat(without, with string) func(name, app string) string {
+	return func(name, app string) string {
+		if app == "" {
+			return fmt.Sprintf(without, name)
+		}
+		return fmt.Sprintf(with, name, app)
+	}
 }
 
 var macsZh = Macs{
@@ -78,7 +95,13 @@ var macsZh = Macs{
 	AllAsk: named("让「%s」看全部、做全部？"), AllSub: "在那台上能看到这台的全部内容，也能做你在这台上能做的一切，包括信任谁。随时可以在「设置 > 设备和备份」里改回来。",
 	AllLet: "允许全部…", AllBack: "改回一部分", AllOff: "在这台上只能看总览、对话和日报", AllOn: named("在这台上能看全部、做全部，%s同意的"),
 	More: "去问一下", MoreSub: named("想在这里看全部、做全部，要在「%s」上点一下允许。"), MoreSent: named("到「%s」上点「允许」就行，30 分钟内有效"),
-	Elsewhere2: "要在那台上做的", Elsewhere2Sub: "连接软件和登录、允许别的设备、系统权限，还有打开会话、Gmail、抖音网页和文件，要到那台上做。聊天在你面前这台打开，微信、钉钉和 Telegram 的除外。", OnThat: named("这个要到「%s」上点"),
+	Elsewhere2: "要在那台上做的", Elsewhere2Sub: "连接软件和登录、允许别的设备、系统权限，还有打开 Gmail、抖音网页、文件和不在 Rex 里的会话，要到那台上做。Rex 里的会话在这台的 Rex 里打开，聊天也在这台打开，微信、钉钉和 Telegram 的除外。", OnThat: named("这个要到「%s」上点"),
+	InThat:    inThat("这个会话没开在 Rex 里，要到「%s」上看", "这个会话开在「%s」的 %s 里，要到那台上看"),
+	NoRexHere: named("会话在「%s」的 Rex 里，这台没装 Rex。装上再点，或者到那台上看"),
+	RexApart:  named("这台的 Rex 还没连「%s」"), RexApartSub: named("在这台 Rex 的命令面板里选「Add Remote Host…」，填「%s」的地址。平时用 ssh 连它的，填 ssh://用户名@主机。这个窗口开着，连上就会自动打开会话。"),
+	RexJoinSub: named("点一下，Rex 就把「%s」加进它的主机列表，然后打开这个会话。以后不用再连。"), RexJoin: "连上并打开",
+	RexUnsure: "几台电脑在 Rex 里用了同一个名字，分不清哪台是这台。在 Rex 设置 > General > Client Info 里改个名字再点",
+	RexShut:   "Rex 不让别的程序切换标签", RexShutSub: "在这台 Rex 的设置 > General > Client Info 里打开 Remote Control。这个窗口开着，打开后会自动跳到会话。", RexSettings: "打开 Rex 设置",
 }
 
 var macsEn = Macs{
@@ -115,7 +138,13 @@ var macsEn = Macs{
 	AllAsk: named("Let “%s” see and do everything?"), AllSub: "From that Mac you can then see everything on this one and do all that you can do here, including whom to trust. You can take this back at any time under Settings > Devices and backup.",
 	AllLet: "Allow everything…", AllBack: "Allow less", AllOff: "Here it has only the Overview, Chats and Daily report", AllOn: named("Sees and does everything here, allowed %s"),
 	More: "Ask", MoreSub: named("To see and do everything from here, click Allow on “%s”."), MoreSent: named("Now click Allow on “%s”, within 30 minutes"),
-	Elsewhere2: "Done on that Mac", Elsewhere2Sub: "Connecting and signing in to apps, letting other devices in, system permissions, and opening sessions, Gmail, Douyin pages and files. Chats open on the Mac in front of you, except in WeChat, DingTalk and Telegram.", OnThat: named("Click this on “%s” itself"),
+	Elsewhere2: "Done on that Mac", Elsewhere2Sub: "Connecting and signing in to apps, letting other devices in, system permissions, and opening Gmail, Douyin pages, files and sessions that are not in Rex. Sessions in Rex open in the Rex of the Mac in front of you. So do chats in their apps, except in WeChat, DingTalk and Telegram.", OnThat: named("Click this on “%s” itself"),
+	InThat:    inThat("This session is not in Rex. Look at it on “%s”", "This session is on “%s” in %s. Look at it there"),
+	NoRexHere: named("The session is in Rex on “%s”, and this Mac has no Rex. Install it and click again, or look at it there"),
+	RexApart:  named("Rex on this Mac is not connected to “%s” yet"), RexApartSub: named("In the command palette of Rex on this Mac, choose “Add Remote Host…” and enter the address of “%s”. If you reach it with ssh, enter ssh://user@host. Keep this window open: the session opens by itself once they are connected."),
+	RexJoinSub: named("With one click Rex adds “%s” to its list of hosts and opens this session. You do this only once."), RexJoin: "Connect and open",
+	RexUnsure: "Several computers have the same name in Rex, so it is not clear which one is this Mac. Change the name in Rex Settings > General > Client Info and click again",
+	RexShut:   "Rex does not let other apps switch its tabs", RexShutSub: "Turn on Remote Control in Rex on this Mac, under Settings > General > Client Info. Keep this window open: the session then shows by itself.", RexSettings: "Open Rex settings",
 }
 
 var macsJa = Macs{
@@ -152,7 +181,13 @@ var macsJa = Macs{
 	AllAsk: named("「%s」にすべて許可しますか？"), AllSub: "その Mac からこの Mac の内容をすべて見られ、信頼する人の設定を含め、ここでできることは何でもできるようになります。いつでも「設定 > デバイスとバックアップ」で元に戻せます。",
 	AllLet: "すべて許可…", AllBack: "一部に戻す", AllOff: "この Mac では概要、チャット、日報だけ見られます", AllOn: named("この Mac のすべてを見て操作できます。%sに許可"),
 	More: "許可を求める", MoreSub: named("ここからすべてを見て操作するには、「%s」で許可してください。"), MoreSent: named("30 分以内に「%s」で「許可」を押してください"),
-	Elsewhere2: "その Mac で行うこと", Elsewhere2Sub: "アプリの接続とログイン、ほかのデバイスの許可、システムの権限、セッション、Gmail、Douyin のページ、ファイルを開くことは、その Mac で行います。チャットは目の前の Mac で開きます（WeChat、DingTalk、Telegram を除く）。", OnThat: named("これは「%s」で操作してください"),
+	Elsewhere2: "その Mac で行うこと", Elsewhere2Sub: "アプリの接続とログイン、ほかのデバイスの許可、システムの権限、Gmail、Douyin のページ、ファイル、Rex 以外のセッションを開くことは、その Mac で行います。Rex のセッションは目の前の Mac の Rex で開きます。チャットも目の前の Mac で開きます（WeChat、DingTalk、Telegram を除く）。", OnThat: named("これは「%s」で操作してください"),
+	InThat:    inThat("このセッションは Rex で開いていません。「%s」で見てください", "このセッションは「%s」の %s で開いています。その Mac で見てください"),
+	NoRexHere: named("セッションは「%s」の Rex にありますが、この Mac には Rex がありません。インストールしてからもう一度押すか、その Mac で見てください"),
+	RexApart:  named("この Mac の Rex はまだ「%s」につながっていません"), RexApartSub: named("この Mac の Rex のコマンドパレットで「Add Remote Host…」を選び、「%s」のアドレスを入力してください。ssh で接続している場合は ssh://ユーザー名@ホスト です。このウィンドウを開いたままにすると、つながり次第セッションが開きます。"),
+	RexJoinSub: named("押すと、Rex がホストの一覧に「%s」を追加して、このセッションを開きます。次からは不要です。"), RexJoin: "つないで開く",
+	RexUnsure: "Rex で同じ名前のコンピューターが複数あり、どれがこの Mac か判断できません。Rex の設定 > General > Client Info で名前を変えてから、もう一度押してください",
+	RexShut:   "Rex がほかのアプリからのタブ切り替えを許可していません", RexShutSub: "この Mac の Rex の設定 > General > Client Info で Remote Control をオンにしてください。このウィンドウを開いたままにすると、自動でセッションが表示されます。", RexSettings: "Rex の設定を開く",
 }
 
 var macsEs = Macs{
@@ -189,5 +224,11 @@ var macsEs = Macs{
 	AllAsk: named("¿Permitir que «%s» lo vea y haga todo?"), AllSub: "Desde ese Mac podrás ver todo lo de este y hacer todo lo que puedes hacer aquí, también decidir en quién confiar. Puedes retirarlo cuando quieras en Ajustes > Dispositivos y copias.",
 	AllLet: "Permitir todo…", AllBack: "Permitir menos", AllOff: "Aquí solo tiene el resumen, los chats y el informe diario", AllOn: named("Aquí lo ve y hace todo, permitido %s"),
 	More: "Pedir permiso", MoreSub: named("Para verlo y hacerlo todo desde aquí, pulsa Permitir en «%s»."), MoreSent: named("Pulsa Permitir en «%s» antes de 30 minutos"),
-	Elsewhere2: "Se hace en ese Mac", Elsewhere2Sub: "Conectar apps e iniciar sesión, dejar entrar otros dispositivos, los permisos del sistema, y abrir sesiones, Gmail, páginas de Douyin y archivos. Los chats se abren en el Mac que tienes delante, salvo los de WeChat, DingTalk y Telegram.", OnThat: named("Esto se pulsa en «%s»"),
+	Elsewhere2: "Se hace en ese Mac", Elsewhere2Sub: "Conectar apps e iniciar sesión, dejar entrar otros dispositivos, los permisos del sistema, y abrir Gmail, páginas de Douyin, archivos y sesiones que no están en Rex. Las sesiones de Rex se abren en el Rex del Mac que tienes delante. Los chats también se abren en ese Mac, salvo los de WeChat, DingTalk y Telegram.", OnThat: named("Esto se pulsa en «%s»"),
+	InThat:    inThat("Esta sesión no está en Rex. Mírala en «%s»", "Esta sesión está en «%s», en %s. Mírala allí"),
+	NoRexHere: named("La sesión está en el Rex de «%s» y este Mac no tiene Rex. Instálalo y pulsa otra vez, o mírala allí"),
+	RexApart:  named("El Rex de este Mac aún no está conectado a «%s»"), RexApartSub: named("En la paleta de comandos del Rex de este Mac, elige «Add Remote Host…» y escribe la dirección de «%s». Si llegas a él por ssh, escribe ssh://usuario@equipo. Deja esta ventana abierta: la sesión se abre sola en cuanto se conecten."),
+	RexJoinSub: named("Con un clic, Rex añade «%s» a su lista de equipos y abre esta sesión. Solo hace falta una vez."), RexJoin: "Conectar y abrir",
+	RexUnsure: "Varios equipos tienen el mismo nombre en Rex y no se sabe cuál es este Mac. Cambia el nombre en Rex, Settings > General > Client Info, y pulsa otra vez",
+	RexShut:   "Rex no deja que otras apps cambien de pestaña", RexShutSub: "Activa Remote Control en el Rex de este Mac, en Settings > General > Client Info. Deja esta ventana abierta: la sesión aparece sola después.", RexSettings: "Abrir los ajustes de Rex",
 }

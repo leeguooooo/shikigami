@@ -245,6 +245,27 @@ test("an open session is shown where it is and never opened again", async () => 
   expect(started()).toEqual([]);
 });
 
+test("for another Mac a session is found or opened, and nothing here comes to the front", async () => {
+  for (const n of [1, 2, 3, 4]) talk(U(n), said("user", "第" + n));
+  runs(1, U(1)); runs(2, U(2), { env: "TERM_PROGRAM=Apple_Terminal" }); runs(3, U(3), { env: "TMUX=/tmp/t,1,0 TMUX_PANE=%3" });
+  ps[123] = "1 ttys002 tmux attach REX_BLOCK=" + B(5);
+  const run = deps.run, s = new Sessions({ ...deps, run: async (...c) => { const out = await run(...c); return c.includes("list-clients") ? "123\n" : out; } });
+  expect(await s.openThere(U(1))).toEqual({ how: "there", block: B(1) });
+  expect(await s.openThere(U(2))).toEqual({ how: "elsewhere", app: "Terminal", tty: "ttys001" });
+  expect(await s.openThere(U(3))).toEqual({ how: "there", block: B(5) });
+  expect(started()).toEqual([]);
+  // A closed one is opened once, and its tab is told each time.
+  expect(await s.openThere(U(4))).toEqual({ how: "there", block: B(8) });
+  expect(await s.openThere(U(4))).toEqual({ how: "there", block: B(8) });
+  expect(started()).toHaveLength(1);
+  expect(calls.some((c) => c.includes("session.select") || c.includes("focus") || c[0] === "open")).toBeFalse();
+  // Without Rex it would open in a terminal that nobody sees.
+  calls = []; ps = {};
+  talk(U(5), said("user", "第5"));
+  expect(await new Sessions({ ...deps, has: () => false }).openThere(U(5))).toEqual({ how: "elsewhere", app: "", tty: "" });
+  expect(started()).toEqual([]);
+});
+
 test("a closed one opens in its directory, beside a tab of the same project, once", async () => {
   talk(U(1), JSON.stringify({ type: "custom-title", customTitle: "登录改造" }) + "\n" + said("user", "一"));
   talk(U(2), said("user", "二")); runs(2, U(2));

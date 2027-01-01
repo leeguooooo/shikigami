@@ -270,7 +270,7 @@ type Reading struct {
 	Named int
 	// State is read, wait, done or off.
 	State string
-	// Why it waits: busy, records, unread, today or spare. Why it is off: never, closed
+	// Why it waits: busy, records, unread, today, spare or used. Why it is off: never, closed
 	// by the user, paused, account, hidden, or a key of Net.Troubles.
 	Why  string
 	Next time.Time // when it goes on, if that is known
@@ -292,7 +292,11 @@ type Reading struct {
 	// no Until: the AI does not say.
 	First, Spare int
 	Until        time.Time
-	Last         time.Time
+	// Left questions are still to go while it stands still for want of the AI:
+	// another one can go on. Goes: the one there is can too, if the user wants.
+	Left int
+	Goes bool
+	Last time.Time
 }
 
 // Doubt asks whether the one with the Key reports to the Boss. Split: it was

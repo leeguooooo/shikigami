@@ -297,6 +297,8 @@ export abstract class TalkDesk<A extends TalkApi = TalkApi> extends Desk {
   /** Start on standby and on trial; another account starts over, so nobody is answered from the wrong one. */
   override ready(): void {
     const owner = this.api.identity(), p = this.plan();
+    // Signing in again from a phone is for the account from before: another one must not start over here.
+    if (p && p.owner !== owner && this.get<boolean | null>("same-only")) throw new AppTrouble((l) => this.words.login(l), true);
     this.api.begin(owner);
     if (p?.owner === owner) return;
     this.account = undefined;
@@ -308,6 +310,8 @@ export abstract class TalkDesk<A extends TalkApi = TalkApi> extends Desk {
     this.set("untried", true);
     this.set("plan", { owner, epoch: randomUUID(), allSince: 0, targets: {}, excluded: shut.map((t) => t.chat), exceptions: Object.fromEntries(shut.map((t) => [t.chat, t])) });
   }
+  /** While it is signed in to again from a phone, and until the Mac's own window or a terminal connects it. */
+  sameOnly(on: boolean): void { this.set("same-only", on ? true : null); }
   /** The status, also while the app is signed out: error then says why. */
   checked() {
     try { this.ready(); } catch (e) { return { ...this.status(), error: this.reason(e, localeOf(this.get("locale"))) }; }

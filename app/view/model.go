@@ -191,9 +191,13 @@ type Model struct {
 	packing *ui.Signal[*packing]
 	// wanting is what waits for the user to choose an AI.
 	wanting *ui.Signal[*desk.Action]
+	// swapping is the reading that is to go on with another AI or model.
+	swapping *ui.Signal[*desk.Action]
 	// rexFor is what waits for Rex to be installed, rexKnown that the user read
 	// what comes after it.
-	rexFor   *ui.Signal[*desk.Action]
+	rexFor *ui.Signal[*desk.Action]
+	// bridge is the tab of another Mac that the Rex of this one cannot show yet.
+	bridge   *ui.Signal[*bridge]
 	rexKnown *ui.Signal[bool]
 	// steps is the window that leads through connecting a chat app.
 	steps   *ui.Signal[*stepped]
@@ -290,7 +294,9 @@ type Model struct {
 	entering *ui.Signal[*entering]
 	// sealing is the registering of this phone, sealOn whether it is, as on or
 	// off, and sealAsk the phone that asks this Mac.
-	sealing  *ui.Signal[*sealing]
+	sealing *ui.Signal[*sealing]
+	// renewing is a sign-in to a chat app that goes on from this phone.
+	renewing *ui.Signal[*goingBack]
 	sealOn   *ui.Signal[string]
 	sealAsk  *ui.Signal[sealAsk]
 	changing *ui.Signal[string]
@@ -361,12 +367,12 @@ func NewModel(svc desk.Service, t *words.Text, post func(func())) *Model {
 		agenda: ui.NewSignalFunc(calendar{}, nil), moved: map[string]string{},
 		aloud: newAloud(), saying: ui.NewSignal(""), outbox: ui.NewSignalFunc([]outgoing(nil), nil),
 		day: ui.NewSignalFunc(dayView{}, sameDay), dayOpen: ui.NewSignalFunc(map[string]bool{}, nil), yearOn: ui.NewSignal(0), dayGo: ui.NewSignal(""),
-		question: ui.NewSignal[*desk.Question](nil), wanting: ui.NewSignal[*desk.Action](nil), rexFor: ui.NewSignal[*desk.Action](nil), rexKnown: ui.NewSignal(false), steps: ui.NewSignal[*stepped](nil), sending: ui.NewSignal(false), starting: ui.NewSignal(starting{}), finding: command.NewState(),
+		question: ui.NewSignal[*desk.Question](nil), wanting: ui.NewSignal[*desk.Action](nil), swapping: ui.NewSignal[*desk.Action](nil), rexFor: ui.NewSignal[*desk.Action](nil), bridge: ui.NewSignal[*bridge](nil), rexKnown: ui.NewSignal(false), steps: ui.NewSignal[*stepped](nil), sending: ui.NewSignal(false), starting: ui.NewSignal(starting{}), finding: command.NewState(),
 		chosen: ui.NewSignalFunc(map[string]bool{}, nil), Calendar: ui.NewSignal(""), AskCalendar: func() {},
 		MacShown: ui.NewSignal(false), MacAccess: ui.NewSignal(""), KeepMac: func(bool) {}, AskMac: func() {}, AllowNotices: func() {},
 		Permits: ui.NewSignalFunc(map[string]string(nil), nil), LookPermits: func() {}, Allow: func(string) {},
 		Appearance: ui.NewSignal(0), MemoryList: ui.NewSignal(0), KeepMemoryList: func(bool) {}, KeepBonds: func(map[string]bool) {}, say: func(ui.Toast) {},
-		fars: map[string]*far{}, others: ui.NewSignalFunc([]pair.Other(nil), nil), showing: ui.NewSignal(""), meeting: ui.NewSignal(meeting{}), renaming: ui.NewSignal(renamed{}), letting: ui.NewSignal(pair.Phone{}), relief: ui.NewSignal[*change](nil), sharing: ui.NewSignal[*sharing](nil), entering: ui.NewSignal[*entering](nil), sealing: ui.NewSignal[*sealing](nil), sealOn: ui.NewSignal(""), sealAsk: ui.NewSignal(sealAsk{}), changing: ui.NewSignal(""),
+		fars: map[string]*far{}, others: ui.NewSignalFunc([]pair.Other(nil), nil), showing: ui.NewSignal(""), meeting: ui.NewSignal(meeting{}), renaming: ui.NewSignal(renamed{}), letting: ui.NewSignal(pair.Phone{}), relief: ui.NewSignal[*change](nil), sharing: ui.NewSignal[*sharing](nil), entering: ui.NewSignal[*entering](nil), sealing: ui.NewSignal[*sealing](nil), renewing: ui.NewSignal[*goingBack](nil), sealOn: ui.NewSignal(""), sealAsk: ui.NewSignal(sealAsk{}), changing: ui.NewSignal(""),
 		phones: ui.NewSignalFunc(pair.Status{}, nil), linking: ui.NewSignal(false), opening: ui.NewSignal(false), invited: ui.NewSignal(""),
 		Updates: ui.NewSignal(Updates{}), whatsNew: ui.NewSignal(false), asked: ui.NewSignal(false), leaving: ui.NewSignal[*planned](nil), memo: ui.NewSignalFunc(memoed{}, func(a, b memoed) bool { return reflect.DeepEqual(a, b) }), memoAsk: ui.NewSignal(""), only: ui.NewSignal(0), datesOpen: ui.NewSignal(false), absent: ui.NewSignal[*absent](nil), tuning: ui.NewSignal[*desk.Chat](nil), Stats: ui.NewSignal(desk.Stats{}), Problems: ui.NewSignalFunc(desk.Problems{}, nil), reporting: ui.NewSignal(false), lastCheck: ui.NewSignalFunc(desk.Checkup{}, nil), Browse: browse, letter: ui.NewSignal(false),
 	}
@@ -527,7 +533,10 @@ func (m *Model) Do(a desk.Action) {
 		q, err := m.svc.Do(context.Background(), a)
 		m.post(func() {
 			var chat *desk.ChatPage
+			var tab *desk.FarTab
 			switch {
+			case errors.As(err, &tab):
+				m.showHere(*tab)
 			case errors.As(err, &chat):
 				openLink(chat.Page)
 			case m.wantsRex(a, err):
@@ -556,6 +565,10 @@ func (m *Model) confirm(q *desk.Question) {
 					err = desk.ErrExpired // most likely, and the same to do
 				}
 				m.fail(err)
+				return
+			}
+			if m.host != nil && (q.Action.Do == desk.Open || q.Action.Do == desk.OpenSession) { // it is open there now, and still to be shown here
+				m.Do(q.Action)
 				return
 			}
 			m.done(q.Action)
@@ -650,7 +663,11 @@ func (m *Model) fail(err error) {
 	m.undone.Update(func(n int) int { return n + 1 })
 	var at *desk.Elsewhere
 	if errors.As(err, &at) {
-		m.say(ui.Toast{Title: m.T.Elsewhere(at.App, at.TTY)})
+		title := m.T.Elsewhere(at.App, at.TTY)
+		if m.host != nil {
+			title = m.T.Macs.InThat(ui.Untrack(m.name), at.App)
+		}
+		m.say(ui.Toast{Title: title})
 		return
 	}
 	var shut *desk.Shut
@@ -664,7 +681,7 @@ func (m *Model) fail(err error) {
 	}
 	m.wrong(err)
 	x := ui.Toast{Title: m.words(err), Description: m.why(err), Type: "error"}
-	if x.Description != "" { // there is more to read
+	if x.Description != "" || len(x.Title) > 90 { // there is more to read
 		x.Timeout = 10 * time.Second
 	}
 	m.say(x)
@@ -704,7 +721,7 @@ func (m *Model) done(a desk.Action) {
 	if m.Demo && (a.Do == desk.MailWork || a.Do == desk.OpenSession || a.Do == desk.OpenChat || a.Do == desk.Open) {
 		fn = func(string) string { return m.T.DemoOpen }
 	}
-	if a.Do == desk.UseAI {
+	if a.Do == desk.UseAI || a.Do == desk.SortWith {
 		fn = func(string) string { return m.T.AI.Changed }
 	}
 	if a.Do == desk.UseVoice || a.Do == desk.DropVoice {
@@ -759,7 +776,7 @@ func (m *Model) copy(command string) {
 // Ask shows a whole request, to be agreed to or left.
 func (m *Model) Ask(id string) {
 	if a, ok := m.askOf(id); ok && m.weighty(a) {
-		m.agreeHere(id)
+		m.agreeHere(id, false)
 		return
 	}
 	if a, ok := m.signsIn(id); ok {

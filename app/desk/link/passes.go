@@ -40,10 +40,11 @@ func (c *Client) tellPasses() {
 		Text    string `json:"text"`
 		At      int64  `json:"at"`
 		Until   int64  `json:"until"`
+		Phone   string `json:"phone,omitempty"`
 	}
 	out := []pass{}
 	for _, x := range list {
-		out = append(out, pass{x.ID, x.Project, x.Text, x.At.UnixMilli(), x.Until.UnixMilli()})
+		out = append(out, pass{x.ID, x.Project, x.Text, x.At.UnixMilli(), x.Until.UnixMilli(), x.Phone})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), greetWithin)
 	defer cancel()
@@ -62,6 +63,14 @@ func (c *Client) Share(ctx context.Context, seen desk.Ask, text string, until ti
 	if err := c.Prove(seen.Same.Project, text); err != nil {
 		return err
 	}
+	return c.share(ctx, seen, text, until, "", "")
+}
+
+// share is Share after the proof, here or on a phone.
+func (c *Client) share(ctx context.Context, seen desk.Ask, text string, until time.Time, phone, key string) error {
+	if c.Passes == nil {
+		return desk.ErrReadOnly
+	}
 	got, err := c.call(ctx, map[string]any{"do": "act", "act": map[string]any{"do": desk.AgreeSame, "id": seen.ID, "project": seen.Same.Project, "request": seen.Text, "text": text, "until": until.UTC().Format(time.RFC3339Nano)}})
 	if err != nil {
 		return err
@@ -73,6 +82,7 @@ func (c *Client) Share(ctx context.Context, seen desk.Ask, text string, until ti
 	if x.ID == "" {
 		return errors.New("no answer to a yes")
 	}
+	x.Phone, x.Pair = phone, key
 	if err := c.Passes.Keep(x); err != nil {
 		return err
 	}

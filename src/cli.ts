@@ -25,6 +25,7 @@ import { REPORT_COMMAND, reportLater, settle } from "./report-out.ts";
 import { selfCommand } from "./idle.ts";
 import { bringApp, cmdApp, offerApp } from "./mac-app.ts";
 import { ASK_COMMAND, askPrograms, cmdRecommend } from "./recommended.ts";
+import { askModels, MODELS_COMMAND } from "./ai-models.ts";
 import { spawnDetached } from "./detach.ts";
 import { cmdSessions } from "./sessions/index.ts";
 import { cmdPutAway, keep, PUT_AWAY_COMMAND } from "./sessions/put-away.ts";
@@ -58,6 +59,7 @@ async function main() {
   if (cmd === UPDATE_CHECK_COMMAND) { await updateCheck(version); await keepTools(); return; }
   if (cmd === REPORT_COMMAND) { process.umask(0o077); return settle(); }
   if (cmd === STATS_COMMAND) { await sendDaily(); return; }
+  if (cmd === MODELS_COMMAND) { process.umask(0o077); return console.log(JSON.stringify(await askModels())); }
   if (cmd === ASK_COMMAND) return console.log(JSON.stringify(askPrograms()));
   if (cmd === "_checkup") { process.umask(0o077); return onCallCheckup(); }
   if (cmd === PUT_AWAY_COMMAND) { process.umask(0o077); return keep(); }

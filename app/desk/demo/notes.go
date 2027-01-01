@@ -11,7 +11,7 @@ func kept(scene Scene, now time.Time) *desk.Notes {
 	if scene == Empty || scene == Fresh {
 		return &desk.Notes{State: "none"}
 	}
-	return &desk.Notes{State: "synced", Dir: "~/my-notes", Repo: "demo/my-notes", Count: 38, Last: now.Add(-6 * time.Minute)}
+	return &desk.Notes{State: "synced", Dir: "~/my-notes", Repo: "demo/my-notes", Count: 38, Last: now.Add(-6 * time.Minute), Recordings: recorded(now)}
 }
 
 func (d *Service) notes(a desk.Action) error {
@@ -20,7 +20,7 @@ func (d *Service) notes(a desk.Action) error {
 	}
 	x := *d.s.Notes
 	x.Trouble, x.Ended = nil, nil
-	if d.bring(&x, a) {
+	if d.bring(&x, a) || d.recording(&x, a) {
 		d.s.Notes = &x
 		return nil
 	}
@@ -56,6 +56,11 @@ func cloneNotes(x *desk.Notes) *desk.Notes {
 		i := *x.Import
 		i.Sources, i.Groups, i.Entries, i.Conflicts = slices.Clone(i.Sources), slices.Clone(i.Groups), slices.Clone(i.Entries), slices.Clone(i.Conflicts)
 		c.Import = &i
+	}
+	if x.Recordings != nil {
+		r := *x.Recordings
+		r.List = slices.Clone(r.List)
+		c.Recordings = &r
 	}
 	return &c
 }

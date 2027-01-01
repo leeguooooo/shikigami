@@ -24,6 +24,7 @@ type fenced struct {
 	mu      sync.Mutex
 	refused []string
 	passed  []string
+	open    error // what comes of opening a session; else its tab
 }
 
 func (f *fenced) may(a desk.Action) error {
@@ -43,6 +44,12 @@ func (f *fenced) Do(ctx context.Context, a desk.Action) (*desk.Question, error) 
 	}
 	if a.Do == desk.OpenChat {
 		return nil, &desk.ChatPage{Page: "lark://" + a.ID}
+	}
+	if a.Do == desk.Open || a.Do == desk.OpenSession {
+		if f.open != nil {
+			return nil, f.open
+		}
+		return nil, &desk.FarTab{Server: "run", Session: a.ID, Window: "w"}
 	}
 	return f.Service.Do(ctx, a)
 }

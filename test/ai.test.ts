@@ -266,24 +266,22 @@ async function cleanLog(expected: string) {
   throw Error("missing cleanup: " + expected);
 }
 
-test.skipIf(process.platform !== "darwin")("agy resumes by ID without replay, leaves model selection to the CLI and cleans only its own profile", async () => {
+test.skipIf(process.platform !== "darwin")("agy resumes by ID without replay, with the model that the user picked, and cleans only its own profile", async () => {
   const model = "gemini-4-neon-medium", session = JSON.parse(agyInit).conversation_id;
   choose(env, { id: "agy", model });
-  expect(choiceOf(env)?.model).toBeUndefined();
-  writeFileSync(join(root, "shiki/oncall/ai.json"), JSON.stringify({ id: "agy", model, by: "user" }));
-  expect(choiceOf(env)?.model).toBeUndefined();
+  expect(choiceOf(env)?.model).toBe(model);
   program("agy", agyHelp, [agyInit, agyStep, agyResult].join("\n"));
   const run = confinedRuns(() => env), a = id(), b = id();
   run("spawn", "/", "--keep", "--run-id", a, "--", "first prompt");
   expect(await over(run, a)).toMatchObject({ state: "ended", session });
   expect(saw("agy","args")).toContain("--sandbox");
-  expect(saw("agy","args")).not.toContain("--model");
+  expect(saw("agy","args")).toContain("--model\n" + model);
   choose(env, { id: "codex" });
   run("resume", a, "--run-id", b, "--", "second prompt");
   expect(await over(run, b)).toMatchObject({ state: "ended", session });
   expect(saw("agy","args")).toContain("--conversation\n" + session);
   expect(saw("agy","in")).not.toContain("first prompt");
-  expect(saw("agy","args")).not.toContain("--model");
+  expect(saw("agy","args")).toContain("--model\n" + model);
   expect(await cleanLog("--older-than 2d")).not.toContain(session);
   run("drop", a);
   expect(await cleanLog("--older-than 2d")).not.toContain(session);

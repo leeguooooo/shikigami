@@ -4,6 +4,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import type { Locale } from "../../i18n.ts";
 import { saidBy } from "../../said.ts";
 import type { Step } from "../step.ts";
+import { backWords, onMac, type BackField } from "../back.ts";
 import { larkCliDirect, larkCliPath } from "./chat.ts";
 import { larkLogin } from "./scopes.ts";
 
@@ -78,6 +79,8 @@ export interface LarkSignInDeps {
   /** An app was created for it before. */
   hasApp(): boolean;
   start(args: string[]): ChildProcess;
+  /** Ends the sign-in that lark-cli has now. */
+  leave?(): void;
 }
 export const larkSignInDeps = (env: NodeJS.ProcessEnv = process.env): LarkSignInDeps => ({
   here: () => larkCliPath(env) !== null,
@@ -85,6 +88,7 @@ export const larkSignInDeps = (env: NodeJS.ProcessEnv = process.env): LarkSignIn
   hasApp: () => { const bin = larkCliPath(env), args = ["config", "show"]; if (bin === null) return false; return spawnSync(larkCliDirect(bin, args, env), args, { env, stdio: "ignore", timeout: 20_000 }).status === 0; },
   // The program itself, not the script around it: ending the script would leave the program waiting.
   start: (args) => spawn(larkCliDirect(larkCliPath(env)!, args, env), args, { env, stdio: ["ignore", "ignore", "pipe"] }),
+  leave: () => { const args = ["auth", "logout"]; spawnSync(larkCliDirect(larkCliPath(env)!, args, env), args, { env, stdio: "ignore", timeout: 20_000 }); },
 });
 
 export interface Account {
@@ -135,13 +139,25 @@ export class LarkSignIn {
       default: return { done: false, next: "wait", text: w[now.at] };
     }
   }
+  /** From a phone: only where an app and an account are there from before. Another account is signed out again. */
+  async back(field: BackField, l: Locale): Promise<Step> {
+    if (field === "begin") {
+      this.stop();
+      this.calendar = undefined;
+      if (!this.account.had() || !this.deps.here() || !this.deps.hasApp()) return onMac(l);
+      void this.begin(l, true);
+    }
+    const w = backWords[l], s = await this.step(field === "stop" ? "stop" : "wait", l), now = this.now;
+    if (now?.at === "over" && now.why === "other") return { ...s, text: w.other };
+    return s.next === "scan" ? { done: false, next: "wait", text: w.lark, link: { url: s.link!.url, label: w.open } } : s.next === "wait" ? { ...s, text: w.opening } : s;
+  }
   /** The window is closed, or it starts over. An app that was created stays, and the next time goes on from there. */
   stop(): void {
     this.round++;
     this.child?.kill("SIGTERM");
     this.child = this.now = undefined;
   }
-  private async begin(l: Locale): Promise<void> {
+  private async begin(l: Locale, back = false): Promise<void> {
     const round = this.round, mine = () => round === this.round, had = this.account.had();
     try {
       if (!this.deps.here()) {
@@ -162,6 +178,7 @@ export class LarkSignIn {
       }
       this.now = { at: "finishing" };
       const why = await this.account.take();
+      if (back && why === "other") this.deps.leave?.();
       if (calendar && why === undefined) this.account.granted();
       if (mine()) this.now = why === undefined ? { at: "done", again: had } : { at: "over", why };
     } catch (e) { if (mine()) this.now = { at: "over", why: "failed", said: saidBy(e instanceof Error ? e.message : "") }; }
