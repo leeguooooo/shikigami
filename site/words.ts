@@ -56,9 +56,9 @@ export const zh = {
   daily: ["式神日报", "手上的事", "年终总结"],
   dailyAlt: ["式神日报：等你的排最前面，下面按项目一条条写做成了什么、到哪一步了", "手上的事：三件没做完的事，写着在等谁、下一步做什么", "年终总结的一页：今年一起办的事 87 件，和 23 个人"],
 
-  peopleH: "谁是谁<br>它自己学", peopleP: "谁是谁、跟你什么关系、平时怎么称呼，回消息时照着来。它从你打开学习的聊天里认，学错了点一下就改。同事说了哪天休假，那几天会话就不去打扰。",
+  peopleH: "认识的人<br>它帮着记", peopleP: "式神从你打开学习的聊天里认人，谁是谁、什么关系、一起做过什么，都理在一张图上。认错了点一下就改。再也不用担心忘事，哪天老年痴呆了，回来翻翻应该会觉得很有意思。",
   peopleTabs: ["人脉", "换个人问"],
-  peopleAlt: "人脉页：左边是关系图，右边是林知夏的资料，写着职位、团队、向谁汇报、负责什么",
+  peopleAlt: "人脉页：左边是关系图，生活和工作各一半，几十个人按聊得多少排成圈，程野用线连着同在钓鱼群和练腿群的朋友；右边是程野的资料，写着健身搭子，还有几条印象，比如 6 天前卧推破了一百公斤",
   sameAsk: "都来问「导出现在什么情况」", note: "示意",
   people: [["领导", "接口做好了，分页还有个问题在修，修好之前先不上线"], ["同事", "接口好了 分页还没修完，你先别接"], ["下属", "分页还没修完，先别往下做，免得返工"]],
 
@@ -224,9 +224,9 @@ export const en: typeof zh = {
   daily: ["Daily report", "In hand", "Year in review"],
   dailyAlt: ["Daily report: what waits for you, then what was done in each project and how far it got", "In hand: three open matters, whom they wait for and what comes next", "A page of the year in review: 87 matters with 23 people"],
 
-  peopleH: "It learns<br>who is who", peopleP: "Who is who, what they are to you and what you call them: replies go by it. It learns from the chats you let it read, and one click corrects it. When colleagues say they are on leave, sessions leave them alone.",
+  peopleH: "It remembers<br>the people you know", peopleP: "From the chats you let it read, Shikigami works out who is who, what they are to you and what you did together, and puts it all on one map. One click corrects it. No more worrying about what you forgot, and if your memory goes one day, leafing through it should be fun.",
   peopleTabs: ["People", "Same question"],
-  peopleAlt: "The People page: a graph on the left, and on the right the card of Nora Ellis with her title, her team, whom she reports to and what she takes care of",
+  peopleAlt: "The People page: on the left a map with private life and work side by side, dozens of people in rings by how often you talk, and lines from Rory to friends in the same fishing and gym groups. On the right Rory’s card: gym buddy, and impressions such as a 100 kg bench press 6 days ago",
   sameAsk: "All of them ask about the export", note: "Illustration",
   people: [["Boss", "The API is done. One paging bug is still being fixed, and we hold the release until then."], ["Colleague", "api's done, paging isn't. don't hook it up yet"], ["Report", "Paging isn't fixed yet. Hold off for now so you don't do it twice"]],
 

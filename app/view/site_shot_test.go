@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"image"
 	"image/draw"
 	"os"
@@ -14,6 +15,44 @@ import (
 	"github.com/leeguooooo/shikigami/app/desk/demo"
 	"github.com/leeguooooo/shikigami/app/words"
 )
+
+// gathered is the demo with many people, and with the map around one of them.
+type gathered struct {
+	*demo.Service
+	around desk.Around
+}
+
+func (c gathered) Around(ctx context.Context, kind, ref string) (desk.Around, error) {
+	if ref == c.around.Centre.Ref {
+		return c.around, nil
+	}
+	return c.Service.Around(ctx, kind, ref)
+}
+
+func (c gathered) Things(ctx context.Context, id string) (desk.Things, error) {
+	if id != c.around.Centre.Ref {
+		return c.Service.Things(ctx, id)
+	}
+	var out desk.Things
+	for _, x := range c.around.Near {
+		if x.Kind == "matter" {
+			out.Matters = append(out.Matters, desk.Thing{ID: x.ID, Title: x.Name, State: x.State, Waits: x.Waits, From: x.Tie.At.Time, To: x.Tie.At.Time})
+		}
+	}
+	out.Total = len(out.Matters)
+	return out, nil
+}
+
+// gather shows many people, with one card open.
+func (b *bench) gather(lang string) {
+	net, who := demo.Crowded(lang, time.Now())
+	b.m.svc = gathered{b.d, demo.Together(net, lang, time.Now())}
+	b.alter(func(s *desk.Snapshot) { s.Net = net })
+	b.settle()
+	b.click(who)
+	b.settleFor(80 * time.Millisecond)
+	b.settle()
+}
 
 // SITE_SHOTS=dir draws what the website shows, with made-up data: site/shots.sh.
 func TestSiteShots(t *testing.T) {
@@ -30,7 +69,7 @@ func TestSiteShots(t *testing.T) {
 		draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
 		shoot(t, filepath.Join(dir, name+".png"), out)
 	}
-	type said struct{ tag, rows, rowsSaid, names, old, days, who, did, undo, by, nora string }
+	type said struct{ tag, rows, rowsSaid, names, old, days, who, did, undo, by string }
 	// What is asked in a group, by its language: the group, who asks, what, the draft, and a second one about money.
 	asked := map[string][6]string{
 		"zh": {"水獭笔记用户群", "阿木", "打开大文件就退出", "你用的是哪个版本？", "晚风", "能退款吗？"},
@@ -48,10 +87,10 @@ func TestSiteShots(t *testing.T) {
 		"zh": {{"林晚", "发票在哪开？", "在订单页点「申请发票」，填好抬头就能开"}, {"周小满", "这单能便宜 200 么？", ""}, {"陈木", "说明书在哪下载？", "在商品页最下面，点「说明书」就能下"}},
 	}
 	for _, x := range []said{
-		{"zh-Hans", "导出接口每页给 50 条还是 100 条", "50 条", "埋点名要不要沿用旧的", "登录页先用旧文案吗", "12月29日 – 1月5日", "顾北辰", "修好测试环境的登录报错", "撤回那次提交", "星图登录", "林知夏"},
-		{"en", "50 or 100 rows a page in the export", "50", "Keep the old event names?", "Old text on the sign-in page for now?", "Dec 29 – Jan 5", "Marcus Hale", "Fixed the sign-in error in the test environment", "revert that commit", "Starmap sign-in", "Nora Ellis"},
-		{"ja", "エクスポートは 1 ページ 50 件か 100 件か", "50 件", "計測の名前は今のままでよいか", "ログイン画面の文言はいったん前のままか", "12月29日 – 1月5日", "久我 誠", "テスト環境のログインエラーを直した", "そのコミットを取り消す", "スターマップのログイン", "七瀬 あかり"},
-		{"es", "50 o 100 filas por página en la exportación", "50", "¿Mantenemos los nombres de los eventos?", "¿El texto anterior en la página de acceso por ahora?", "29 dic – 5 ene", "Andrés Lozano", "Arreglado el error de acceso en pruebas", "revertir ese commit", "Acceso a Starmap", "Elena Vidal"},
+		{"zh-Hans", "导出接口每页给 50 条还是 100 条", "50 条", "埋点名要不要沿用旧的", "登录页先用旧文案吗", "12月29日 – 1月5日", "顾北辰", "修好测试环境的登录报错", "撤回那次提交", "星图登录"},
+		{"en", "50 or 100 rows a page in the export", "50", "Keep the old event names?", "Old text on the sign-in page for now?", "Dec 29 – Jan 5", "Marcus Hale", "Fixed the sign-in error in the test environment", "revert that commit", "Starmap sign-in"},
+		{"ja", "エクスポートは 1 ページ 50 件か 100 件か", "50 件", "計測の名前は今のままでよいか", "ログイン画面の文言はいったん前のままか", "12月29日 – 1月5日", "久我 誠", "テスト環境のログインエラーを直した", "そのコミットを取り消す", "スターマップのログイン"},
+		{"es", "50 o 100 filas por página en la exportación", "50", "¿Mantenemos los nombres de los eventos?", "¿El texto anterior en la página de acceso por ahora?", "29 dic – 5 ene", "Andrés Lozano", "Arreglado el error de acceso en pruebas", "revertir ese commit", "Acceso a Starmap"},
 	} {
 		lang := x.tag[:2]
 		page := func(name string, w, h int, set func(*desk.Snapshot)) *bench {
@@ -151,9 +190,9 @@ func TestSiteShots(t *testing.T) {
 			b.settle()
 			save(b, "year."+lang+v.end, left, 40, wide, 500)
 		}
-		b := page(pagePeople, 1040, 720, nil)
-		b.click(x.nora)
-		save(b, "people."+lang, 213, 92, 827, 480)
-		save(b, "people."+lang+".phone", 700, 92, 340, 440)
+		b := page(pagePeople, 1300, 821, nil)
+		b.gather(x.tag)
+		save(b, "people."+lang, 213, 92, 1087, 635)
+		save(b, "people."+lang+".phone", 960, 92, 340, 440)
 	}
 }

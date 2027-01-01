@@ -50,9 +50,18 @@
 - **你一开口它就让开。** 从你最后一句算起，它在这个聊天里安静五分钟。想一直自己聊，点「暂停」。
 - **拿不准就停下等你。** 某个聊天它拿不准，就先停下。发版这类事，会话会先请示，都列在一处等你点。
 - **接着办手上的事。** 同事在群里回了话，原来那个 Claude Code 或 Codex 会话会被叫醒，带着上下文接着做。
+- **同事休假就不打扰。** 同事说了哪天休假，那几天会话就不去找。
 - **邮件里的事也不漏。** 要你办的邮件会变成待办，能同步到提醒事项。
 - **iPhone 上也能管。** 开关代答、答复请示、看日报。手机连的是你的 Mac，Mac 要开着。iPhone 版还在 TestFlight 内测，没有上架。
 - **先试写，再真发。** 新接的聊天软件先只写草稿给你看，你点了「直接替我回」才真的发。
+
+## 人脉
+
+式神会从聊天里把认识的人理出来，生活和工作分开，常聊的离得近。点开一个人，能看到是什么关系、平时怎么说话，还有几条印象，比如 6 天前卧推破了一百公斤，19 天前一起去夜钓。
+
+再也不用担心忘事。哪天老年痴呆了，回来翻翻应该会觉得很有意思。（图里的人都是编的）
+
+<img src="site/assets/people.zh.webp" width="100%" alt="人脉页：左边是几十个人的关系图，右边是一个朋友的资料和印象">
 
 ## 快速开始
 
@@ -94,9 +103,6 @@ curl -fsSL https://shikigami.leeguoo.com/install.sh | sh
 ## 看看界面
 
 <table>
-  <tr>
-    <td colspan="2"><strong>人脉</strong><br>谁是谁、跟你什么关系、平时怎么称呼，回消息时照着来<br><br><img src="site/assets/people.zh.webp" width="100%" alt="人脉页：关系图和一个人的资料"></td>
-  </tr>
   <tr>
     <td width="50%" valign="top"><strong>待办和进度</strong><br>等你定的、在办的、别人回了的，都在一处<br><br><img src="site/assets/board.zh.webp" width="100%" alt="总览：在办的三件事，各自到了哪一步"></td>
     <td width="50%" valign="top"><strong>日报</strong><br>一天或一周做成了哪些事，每件一句话<br><br><img src="site/assets/daily.zh.webp" width="100%" alt="日报页：按项目写当天做成的事"></td>

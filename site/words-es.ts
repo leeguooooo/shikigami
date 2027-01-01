@@ -55,9 +55,9 @@ export const es: typeof zh = {
   daily: ["Informe diario", "Entre manos", "Resumen del año"],
   dailyAlt: ["Informe diario: el nuevo acceso está en marcha; un pago espera al proveedor", "Entre manos: tres asuntos abiertos, a quién esperan y qué viene después", "Una página del resumen del año: 87 asuntos con 23 personas"],
 
-  peopleH: "Aprende<br>quién es quién", peopleP: "Quién es quién, qué relación tenéis y cómo llamas a cada persona: las respuestas lo tienen en cuenta. Lo aprende de los chats que le dejas leer, y se corrige con un clic. Si alguien dice que está de vacaciones, las sesiones no le escriben esos días.",
+  peopleH: "Se acuerda<br>de tu gente", peopleP: "De los chats que le dejas leer saca quién es quién, qué relación tenéis y qué habéis hecho juntos, y lo pone todo en un mapa. Se corrige con un clic. Ya no hay que preocuparse por olvidar cosas, y si un día te falla la memoria, hojearlo será divertido.",
   peopleTabs: ["Personas", "La misma pregunta"],
-  peopleAlt: "La página Personas: a la izquierda un gráfico, a la derecha la ficha de Elena Vidal con su cargo, su equipo, ante quién responde y qué lleva",
+  peopleAlt: "La página Personas: a la izquierda un mapa con la vida privada y el trabajo, decenas de personas en anillos según cuánto habláis, y líneas de Nicolás a los amigos de los mismos grupos de pesca y gimnasio. A la derecha su ficha: compañero de gimnasio, e impresiones como los 100 kg en banca de hace 6 días",
   sameAsk: "Todos preguntan por la exportación", note: "Ilustración",
   people: [["Jefe", "La API está lista. Falta corregir un error de paginación y hasta entonces no la publicamos."], ["Colega", "la api ya está, la paginación no. no la conectes aún"], ["Equipo", "La paginación aún falla. Espera un poco, así no lo haces dos veces"]],
 

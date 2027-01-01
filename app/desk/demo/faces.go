@@ -18,6 +18,7 @@ func (d *Service) Picture(file string) []byte {
 	for _, r := range strings.TrimSuffix(file, ".png") {
 		n = n*31 + int(r)
 	}
+	n &= math.MaxInt // a long name goes round
 	pick := func(of []color.RGBA, salt int) color.RGBA { return of[(n/salt)%len(of)] }
 	back := pick([]color.RGBA{{186, 212, 232, 255}, {240, 214, 178, 255}, {200, 220, 190, 255}, {226, 198, 214, 255}, {204, 200, 232, 255}, {242, 224, 160, 255}}, 1)
 	skin := pick([]color.RGBA{{246, 212, 184, 255}, {226, 178, 142, 255}, {160, 112, 82, 255}, {252, 224, 200, 255}}, 7)

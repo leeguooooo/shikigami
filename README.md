@@ -50,9 +50,18 @@ Shikigami runs on your own computer and writes with the **Claude Code** or **Cod
 - **Steps aside when you speak.** It keeps quiet in that chat until five minutes after your last message. Pause the chat to keep it to yourself.
 - **Stops when it is unsure.** It pauses that chat until you look. Requests from your sessions, such as a release, wait in one list for your yes or no.
 - **Carries on with your work.** When a colleague answers in a group, the Claude Code or Codex session that asked wakes up and continues with its context.
+- **Leaves colleagues on leave alone.** When they say which days they are off, your sessions do not write to them on those days.
 - **Finds to-dos in your mail.** Mails that need something from you become to-dos, in Apple Reminders too.
 - **Comes along on your iPhone.** The app turns answering on and off, takes your decisions and shows the daily report. It works through your Mac, which has to be on. It is in TestFlight and not in the App Store yet.
 - **Drafts first.** A chat app that you connect starts on trial: you see drafts, and nothing is sent until you choose **Answer for real**.
+
+## The people you know
+
+Shikigami works out from your chats whom you know. Private life and work are kept apart, and those you talk with most are closest. Open somebody to see what they are to you, how you talk with them, and a few impressions: a 100 kg bench press 6 days ago, a night of fishing 19 days ago.
+
+No more worrying about what you forgot. And if your memory goes one day, leafing through it should be fun. (The people in the picture are made up.)
+
+<img src="site/assets/people.en.webp" width="100%" alt="People page: a map of dozens of people, and the card of one friend with impressions">
 
 ## Quick start
 
@@ -94,9 +103,6 @@ If that address does not answer, the same script is on GitHub: `curl -fsSL https
 ## A look inside
 
 <table>
-  <tr>
-    <td colspan="2"><strong>People</strong><br>Who is who, what they are to you and what you call them: replies go by it<br><br><img src="site/assets/people.en.webp" width="100%" alt="People page: a graph of relations and the details of one person"></td>
-  </tr>
   <tr>
     <td width="50%" valign="top"><strong>Matters in hand</strong><br>What waits for you and what is in work<br><br><img src="site/assets/board.en.webp" width="100%" alt="Overview with three matters and how far each one is"></td>
     <td width="50%" valign="top"><strong>Daily report</strong><br>What got done, each in a sentence, for a day or a week<br><br><img src="site/assets/daily.en.webp" width="100%" alt="Daily report: what was done on a day, by project"></td>
