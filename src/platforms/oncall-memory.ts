@@ -11,6 +11,7 @@ import { dayOf, look as datesOf, type Time } from "../dates.ts";
 import { localeOf, type Locale } from "../i18n.ts";
 import { Matters, memoryPath, type Agreed, type Folk, type Hit, type Page, type Session, type Sources, type Thing } from "../matters.ts";
 import { NONE, wordOf } from "../memory-words.ts";
+import { originLine, type Origin } from "../memory-origin.ts";
 import { secretive } from "../secretive.ts";
 import { sessionAddress } from "../sessions/address.ts";
 import { History } from "../sessions/history.ts";
@@ -62,7 +63,7 @@ export function noteReader(root: () => string | null): () => Page[] {
 }
 const when = (t: Time): string => { if ("day" in t) return t.day + (t.to ? " – " + t.to : ""); const d = new Date(t.at); return dayOf(t.at) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 /** What was agreed on in any chat app: not what is still asked about, nobody's leave, and no quotes. */
-const agreed = (env: NodeJS.ProcessEnv): Agreed[] => datesOf(env, Date.now()).plans.flatMap((p) => (p.state === "on" && p.time && !p.leave ? [{ id: p.id, title: p.title, line: [when(p.time), p.where].filter(Boolean).join(" · "), app: p.source, chat: p.chat, at: p.from.at, who: p.from.who, until: "day" in p.time ? new Date((p.time.to ?? p.time.day) + "T23:59:59").getTime() : p.time.at }] : []));
+const agreed = (env: NodeJS.ProcessEnv): Agreed[] => datesOf(env, Date.now()).plans.flatMap((p) => (p.state === "on" && p.time && !p.leave ? [{ id: p.id, title: p.title, line: [when(p.time), p.where].filter(Boolean).join(" · "), app: p.source, chat: p.chat, at: p.from.at, who: p.from.who, where: p.where, until: "day" in p.time ? new Date((p.time.to ?? p.time.day) + "T23:59:59").getTime() : p.time.at }] : []));
 export function sourcesOf(desk: () => Pick<Desk, "db" | "get">, env: NodeJS.ProcessEnv, history: () => History = (() => { let h: History | undefined; return () => (h ??= new History()); })(), notes: () => string | null = () => notesDir(env)): Sources {
   const path = dailyPath(env);
   let ledger: Ledger | undefined;
@@ -89,6 +90,8 @@ export function sourcesOf(desk: () => Pick<Desk, "db" | "get">, env: NodeJS.Proc
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+const dated = (list: readonly Origin[]) => list.map((o) => ({ ...o, at: o.at ? iso(o.at) : "" }));
+const found = (h: Hit) => ({ ...h, at: h.at ? iso(h.at) : "", origins: dated(h.origins ?? []) });
 const row = (t: Thing) => ({ ...t, from: iso(t.from), to: iso(t.to) });
 const ANSWER = { type: "object", properties: { answer: { type: ["string", "null"] }, from: { type: "array", items: { type: "integer" } } }, required: ["answer", "from"], additionalProperties: false };
 /** One sentence from what was found, with what it is taken from; undefined where that does not answer the question. doing: what a session says it does now, for those that may be told. */
@@ -119,20 +122,20 @@ export function memoryPage(desk: () => Desk, env: NodeJS.ProcessEnv = process.en
     view(who) {
       const list = at().ranked(who || undefined), quiet = list.filter((t) => t.quiet), doubt = who ? undefined : kept((l) => wondered(l, Date.now()));
       const a = doubt && side(rootOf(doubt.a)), b = doubt && side(rootOf(doubt.b));
-      return { ...(a && b ? { pair: { id: doubt.id, a, b } } : {}), matters: [...list.filter((t) => !t.quiet).slice(0, who ? 50 : 60), ...quiet.slice(0, 20)].map((t) => ({ ...row(t), people: at().links(t.id).filter((l) => l.kind === "person").slice(0, 3).map((l) => ({ id: l.ref, name: l.name })) })), total: list.length };
+      return { ...(a && b ? { pair: { id: doubt.id, a, b } } : {}), matters: [...list.filter((t) => !t.quiet).slice(0, who ? 50 : 60), ...quiet.slice(0, 20)].map((t) => ({ ...row(t), origins: dated(at().origins("matter", t.id)), people: at().links(t.id).filter((l) => l.kind === "person").slice(0, 3).map((l) => ({ id: l.ref, name: l.name })) })), total: list.length };
     },
     one(id) {
       const s = at(), t = s.get(id);
       if (!t) return undefined;
       const all = s.links(id), tied = (l: { kind: string }) => l.kind === "word" || l.kind === "project", links = all.filter((l) => !tied(l)).map((l) => ({ ...l, at: iso(l.at), ...(l.kind === "person" ? { id: s.person(l.ref)?.key ?? l.ref, name: l.name || s.person(l.ref)?.name || "" } : l.kind === "session" ? { id: s.session(l.ref)?.id ?? "", name: s.session(l.ref)?.title || l.name } : { id: l.ref }) }));
-      return { ...row(t), quiet: s.quiet(t), steps: s.steps(id).map((x) => ({ ...x, at: iso(x.at), ...(x.id !== id ? { apart: true } : {}) })), links, words: all.filter(tied).map((l) => ({ kind: l.kind, ref: l.ref, name: l.name, why: l.why })) };
+      return { ...row(t), quiet: s.quiet(t), origins: dated(s.origins("matter", id, 20)), steps: s.steps(id).map((x) => ({ ...x, at: iso(x.at), ...(x.id !== id ? { apart: true } : {}) })), links, words: all.filter(tied).map((l) => ({ kind: l.kind, ref: l.ref, name: l.name, why: l.why })) };
     },
     around(kind, ref) {
       const s = at(), got = around(s, kind, ref), time = <T extends { at?: number }>(x: T) => ({ ...x, at: x.at ? iso(x.at) : "" });
       if (!got) return undefined;
       // A session opens by its ID, and the ties have its address.
-      const own = <T extends { kind: string; ref: string }>(x: T) => (x.kind === "session" ? { ...x, id: s.session(x.ref)?.id ?? "" } : { ...x, id: x.ref }), tied = (x: Near) => ({ ...time(own(x)), tie: time(x.tie) });
-      return { centre: { ...time(own(got.centre)), from: got.centre.from ? iso(got.centre.from) : "" }, near: got.near.map(tied), far: got.far.map((x) => ({ ...time(own(x)), of: x.of.map(time) })), rest: got.rest.map(tied), more: got.more,
+      const own = <T extends { kind: string; ref: string }>(x: T, most = 3) => ({ ...x, id: x.kind === "session" ? s.session(x.ref)?.id ?? "" : x.ref, origins: x.ref === "" ? [] : dated(s.origins(x.kind, x.ref, most)) }), tied = (x: Near) => ({ ...time(own(x)), tie: time(x.tie) });
+      return { centre: { ...time(own(got.centre, 20)), from: got.centre.from ? iso(got.centre.from) : "" }, near: got.near.map(tied), far: got.far.map((x) => ({ ...time(own(x)), of: x.of.map(time) })), rest: got.rest.map(tied), more: got.more,
         dropped: Object.entries(kept((l) => l.choices().no) ?? {}).slice(-50).reverse().map(([k, name]) => ({ ref: k, name })) };
     },
     word(ref, name) {
@@ -142,8 +145,8 @@ export function memoryPage(desk: () => Desk, env: NodeJS.ProcessEnv = process.en
       if (to === "") return false;
       return anew(kept((l) => { l.choose(ref, was ?? "", to); return true; }) ?? false);
     },
-    find(q, tied) { return { hits: at().search(q, 12, tied).map((h) => ({ ...h, at: h.at ? iso(h.at) : "" })) }; },
-    async answer(q, lang, signal) { const s = at(), got = await answer(s, q, s.search(q), lang, ask, signal); return got ? { text: got.text, from: got.from.map((h) => ({ kind: h.kind, ref: h.ref, title: h.title })) } : { text: "", from: [] }; },
+    find(q, tied) { return { hits: at().search(q, 12, tied).map(found) }; },
+    async answer(q, lang, signal) { const s = at(), got = await answer(s, q, s.search(q), lang, ask, signal); return got ? { text: got.text, from: got.from.map((h) => ({ kind: h.kind, ref: h.ref, title: h.title, origins: dated(h.origins ?? []) })) } : { text: "", from: [] }; },
     rename: (id, name) => at().rename(id, name),
     unlink: (id, kind, ref) => at().unlink(id, kind, ref),
     title: (id) => at().get(id)?.title,
@@ -178,9 +181,11 @@ export function recall(args: string[], lang: Locale, open: () => Matters, say: (
     if (["show", "forget"].includes(first ?? "") && m.get(id)) {
       const t = m.get(id)!;
       if (first === "forget") { m.forget(id); say(w.forgot(t.title)); return 0; }
-      if (json) return out({ ...row(t), steps: m.steps(id).map((s) => ({ ...s, at: iso(s.at) })), links: m.links(id).map((l) => ({ ...l, at: iso(l.at) })) });
+      const origins = m.origins("matter", id, 20);
+      if (json) return out({ ...row(t), origins: dated(origins), steps: m.steps(id).map((s) => ({ ...s, at: iso(s.at) })), links: m.links(id).map((l) => ({ ...l, at: iso(l.at) })) });
       say(t.title + (t.waits ? " (" + w.waits(t.waits) + ")" : "") + (m.quiet(t) ? " (" + w.quiet + ")" : "") + "\n" + t.outcome);
       for (const s of m.steps(id)) say("  " + day(s.at) + "  " + s.text + (s.where ? "  (" + s.where + ")" : ""));
+      for (const o of origins) say("  " + originLine(o, lang));
       for (const l of m.links(id)) say("  " + w.kinds[l.kind] + ": " + (l.name || l.ref) + "  [" + l.ref + "]  " + w.why[l.why]);
       return 0;
     }
@@ -194,10 +199,10 @@ export function recall(args: string[], lang: Locale, open: () => Matters, say: (
       return 0;
     }
     const hits = m.search(q);
-    if (json) return out({ hits: hits.map((h) => ({ ...h, at: h.at ? iso(h.at) : "" })) });
+    if (json) return out({ hits: hits.map(found) });
     if (hits.length === 0) { say(w.none); return 0; }
     if (hits[0]!.weak) say(w.weak);
-    for (const h of hits) say(w.kinds[h.kind] + "  " + h.title + (h.line ? ": " + h.line : "") + "  [" + h.ref + "]" + (h.at ? "  " + day(h.at) : ""));
+    for (const h of hits) say(w.kinds[h.kind] + "  " + h.title + (h.line ? ": " + h.line : "") + "  [" + h.ref + "]" + (h.at ? "  " + day(h.at) : "") + (h.origins ?? []).map((o) => "\n    " + originLine(o, lang)).join(""));
     return 0;
   } finally { m.close(); }
 }

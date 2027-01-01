@@ -195,13 +195,13 @@ test("a direct message that does not fit is stopped, and only looked up when it 
   expect(nearOf(env(), NOW)).toEqual(new Map([[QING, true], [WANG, false]]));
   const calls: string[] = [], run = async (args: readonly string[]) => { calls.push(args[1]!); const who = args.includes("oc_w") ? WANG : QING;
     return { code: 0, stderr: "", stdout: JSON.stringify(args[0] === "auth" ? { identities: { user: { openId: ME, status: "ready" } } } : { ok: true, data: { messages: [{ message_id: "om_1", chat_id: "oc_q", content: "在么", sender: { id: who, name: who === WANG ? "小王" : "阿青", sender_type: "user" } }] } }) }; };
-  const check = (text: string, chat = "oc_q") => unfit(["--as", "user", "--chat-id", chat, "--text", text], chat, run, env() as never, "zh");
+  const check = (text: string, chat = "oc_q") => unfit(["--as", "user", "--chat-id", chat, "--text", text], chat, run, env() as never, "zh").then((x) => x.join("\n") || null);
   expect(await check("登录修好了")).toBeNull();
   expect(calls).toEqual([]);
   expect(await check("打个电话说吧")).toContain("阿青和用户在同一间办公室");
   expect(await check("你过来看下")).toBeNull();
   expect(await check("你过来看下", "oc_w")).toContain("小王和用户不在一处");
-  expect(await unfit(["--message-id", "om_1", "--text=打个电话说吧"], undefined, run, env() as never, "zh")).toContain("打个电话");
+  expect(await unfit(["--message-id", "om_1", "--text=打个电话说吧"], undefined, run, env() as never, "zh")).toEqual([expect.stringContaining("打个电话")]);
 });
 
 test("a wake says who wrote once per context, and not to propose a meeting where the place is unknown", async () => {

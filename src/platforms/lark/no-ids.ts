@@ -19,6 +19,9 @@ const words: Record<Locale, { direct: string; group: string; chat: string; sessi
 };
 const real = (name: unknown): string | undefined => { const s = typeof name === "string" ? name.replace(MARK, "").trim() : ""; return s === "" || hasId(s) || UNNAMED.test(s) ? undefined : s; };
 
+/** Has a session this name, or only what programs call it? */
+export const isTitle = (name: string): boolean => real(name) !== undefined;
+
 /** What stands for the name of a chat that has none here. */
 export function unnamed(app: ChatApp, group: boolean, l: Locale): string {
   const a = APPS[app][l];

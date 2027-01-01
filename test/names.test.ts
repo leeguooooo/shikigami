@@ -87,8 +87,8 @@ test("the name for others never reaches the person", async () => {
   expect(desk.proper({ chat: "oc_g", peer: GU }, "小顾，接口好了", [])).toBe("顾老师，接口好了");
   expect(desk.proper({ chat: "oc_l", peer: LU }, "小顾说接口好了", [])).toBe("小顾说接口好了");
   const run = async () => ({ code: 0, stdout: "{}", stderr: "" }), env = { SHIKIGAMI_HOME: home };
-  expect(await unfit(["--user-id", GU, "--text", "小顾，接口好了"], undefined, run as never, env, "zh").catch(String)).toContain("顾老师");
-  expect(await unfit(["--user-id", LU, "--text", "小顾说接口好了"], undefined, run as never, env, "zh")).toBeNull();
+  expect(await unfit(["--user-id", GU, "--text", "小顾，接口好了"], undefined, run as never, env, "zh").catch(String)).toEqual([expect.stringContaining("顾老师")]);
+  expect(await unfit(["--user-id", LU, "--text", "小顾说接口好了"], undefined, run as never, env, "zh")).toEqual([]);
 });
 
 test("a name that is part of what they are called is no slip", () => {

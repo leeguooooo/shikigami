@@ -178,7 +178,7 @@ test("nobody is sent to somebody who left; naming them and writing to them stays
   for (const x of ["Please ask Nora", "Nora will look into it", "pregunta a Nora", "Noraさんに確認してください", "这个找Nora吧"]) expect([x, pointsTo(x, en)]).toEqual([x, true]);
   for (const x of ["Nora wrote this", "Nora left the company, do not ask Nora", "Ask Norah"]) expect([x, pointsTo(x, en)]).toEqual([x, false]);
   const run = async () => ({ code: 0, stdout: "{}", stderr: "" });
-  const send = (to: string, text: string) => unfit(["--user-id", to, "--text", text], undefined, run as never, env(), "zh");
+  const send = (to: string, text: string) => unfit(["--user-id", to, "--text", text], undefined, run as never, env(), "zh").then((x) => x.join("\n") || null);
   expect(await send(GU, "这个你找林知夏")).toContain("已离职");
   expect(await send(GU, "这段是林知夏写的")).toBeNull();
   expect(await send(LIN, "林知夏你好，跟林知夏确认一下交接")).toBeNull(); // to them it may go

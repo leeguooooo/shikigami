@@ -2,9 +2,10 @@
 // touches a real installation: the program, the installer, the release page and every home are made up.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keepCurrent, maybeNotice, newsFor, overdue, readLate, stuck, updateCheck, updateView, working } from "../src/auto-update.ts";
+import { LOCALES } from "../src/i18n.ts";
 import { news } from "../src/news.ts";
 import { cmdAuto, cmdUpgrade, fetchLatest, upgradeHelp } from "../src/upgrade.ts";
 import { alone, autoUpdates, chooseAuto, goesFirst, installing, noteFound, readFound, steadyUpdates, type Env } from "../src/update-state.ts";
@@ -415,37 +416,65 @@ test("the website's page: a title and a line for each version, and the newest on
   } finally { globalThis.fetch = was; }
 });
 
-test("an open session hears of an update once, with what changes for it and where its skill is", () => {
-  mkdirSync(join(home, ".claude", "skills", "shikigami"), { recursive: true });
-  writeFileSync(join(home, ".claude", "skills", "shikigami", "SKILL.md"), "mine");
+test("an open session hears of an update once, with what changes for it", () => {
   const a = { ...env, CLAUDE_CODE_SESSION_ID: "a" }, b = { ...env, CLAUDE_CODE_SESSION_ID: "b" };
   const table = Object.fromEntries(["0.3.0", "0.4.0", "0.5.0"].map((v) => [v, { en: "new in " + v, zh: "", ja: "", es: "" }]));
   expect(newsFor("0.3.0", env, "en", table)).toBe("");
   expect(newsFor("0.3.0", a, "en", table)).toBe("");
-  expect(newsFor("0.5.0", a, "en", table)).toBe("shikigami was updated to 0.5.0: new in 0.5.0; new in 0.4.0. Read the skill again: " + join(home, ".claude", "skills", "shikigami", "SKILL.md"));
+  expect(newsFor("0.5.0", a, "en", table)).toBe("shikigami was updated to 0.5.0: new in 0.5.0; new in 0.4.0.");
   expect(newsFor("0.5.0", a, "en", table)).toBe("");
   expect(newsFor("0.5.0", b, "en", table)).toBe(""); // began with it
-  expect(newsFor("0.5.1", b, "en", table)).toStartWith("shikigami was updated to 0.5.1. Read");
+  expect(newsFor("0.5.1", b, "en", table)).toBe(""); // nothing in it changes for a session
+});
+
+test("a session hears of a change when it uses what changed, not before, and never again", () => {
+  const e = { ...env, CLAUDE_CODE_SESSION_ID: "u" }, line = (v: string) => ({ en: "new in " + v, zh: "", ja: "", es: "" });
+  const table = { "0.4.0": { ...line("0.4.0"), about: /^who\b/ }, "0.5.0": { ...line("0.5.0"), about: /\boncall ask\b/ }, "0.6.0": line("0.6.0") };
+  const run = (v: string, ...args: string[]) => newsFor(v, e, "en", table, true, args);
+  expect(run("0.3.0", "who", "Nora Vale")).toBe("");
+  expect(run("0.3.0", "recall", "leak")).toBe("");
+  expect(run("0.5.0", "lark", "status")).toBe("shikigami was updated to 0.5.0: new in 0.4.0.");
+  expect(run("0.5.0", "lark", "status")).toBe("");
+  expect(run("0.6.0", "lark", "status")).toBe("shikigami was updated to 0.6.0: new in 0.6.0.");
+  expect(run("0.6.0", "lark", "oncall", "ask", "May I?")).toBe("shikigami was updated to 0.6.0: new in 0.5.0.");
+  expect(run("0.6.0", "lark", "oncall", "ask", "May I?")).toBe("");
+  // Only the commands are kept, no names and no words.
+  const dir = join(home, ".cache", "shikigami", "sessions"), kept = existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join() : "";
+  expect(kept).toContain("lark oncall ask");
+  expect(kept).not.toMatch(/Nora|leak|May I/);
+});
+
+test("what an older version noted for a session still holds", () => {
+  const e = { ...env, CLAUDE_CODE_SESSION_ID: "old" }, table = { "0.4.0": { en: "four", zh: "", ja: "", es: "" }, "0.5.0": { en: "five", zh: "", ja: "", es: "" } };
+  newsFor("0.4.0", e, "en", table);
+  const dir = join(home, ".cache", "shikigami", "sessions"), at = join(dir, readdirSync(dir)[0]!);
+  writeFileSync(at, "0.4.0\n");
+  expect(newsFor("0.5.0", e, "en", table)).toBe("shikigami was updated to 0.5.0: five.");
+});
+
+test("every line from now on says what it concerns, or is meant for all", () => {
+  const all = ["0.91.0"]; // how a turn ends
+  for (const [v, one] of Object.entries(news)) if (Number(v.split(".")[1]) >= 85 && !all.includes(v)) expect([v, one.about instanceof RegExp]).toEqual([v, true]);
 });
 
 test("--json keeps both streams clean, and the line comes with the next command", () => {
   const e = { ...env, CODEX_THREAD_ID: "t" }, said: string[] = [], run = (v: string, ...args: string[]) => maybeNotice(v, args, e, NOW, (s) => said.push(s));
-  run("0.3.0", "lark", "status");
-  run("0.4.0", "lark", "status", "--json");
+  run("0.90.0", "lark", "status");
+  run("0.91.0", "lark", "status", "--json");
   expect(said).toEqual([]);
-  run("0.4.0", "lark", "status");
-  run("0.4.0", "lark", "status");
+  run("0.91.0", "lark", "status");
+  run("0.91.0", "lark", "status");
   expect(said).toHaveLength(1);
 });
 
 test("the hook, which no session hears, leaves the news for the session's next command", () => {
   const e = { ...env, CLAUDE_CODE_SESSION_ID: "h" }, said: string[] = [], run = (v: string, ...args: string[]) => maybeNotice(v, args, e, NOW, (s) => said.push(s));
-  run("0.3.0", "lark", "hook"); // it was open before the update, though it had not used shikigami yet
-  run("0.4.0", "lark", "hook");
+  run("0.90.0", "lark", "hook"); // it was open before the update, though it had not used shikigami yet
+  run("0.91.0", "lark", "hook");
   expect(said).toEqual([]);
-  run("0.4.0", "lark", "status");
-  run("0.4.0", "lark", "hook");
-  run("0.4.0", "lark", "status");
+  run("0.91.0", "lark", "status");
+  run("0.91.0", "lark", "hook");
+  run("0.91.0", "lark", "status");
   expect(said).toHaveLength(1);
 });
 
@@ -471,5 +500,5 @@ test("the public page is asked first, and the API only when that fails", async (
 });
 
 test("news is short and in every language", () => {
-  for (const [v, lines] of Object.entries(news)) for (const [lang, line] of Object.entries(lines)) expect([v, lang, line.length > 0 && line.length <= 160]).toEqual([v, lang, true]);
+  for (const [v, lines] of Object.entries(news)) for (const lang of LOCALES) expect([v, lang, lines[lang].length > 0 && lines[lang].length <= 160]).toEqual([v, lang, true]);
 });

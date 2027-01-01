@@ -134,7 +134,7 @@ test("a follow-up noted during the leave says so at once", async () => {
 test("a direct message is held back until the user wants it, or they write themselves", async () => {
   rest();
   const listed: object[] = [], run = async (args: string[]) => ({ code: 0, stdout: JSON.stringify(args[1] === "+chat-messages-list" ? { ok: true, data: { messages: listed } } : { ok: true, data: { user: { open_id: ME } } }), stderr: "" });
-  const send = (to: string[], anyway = false) => unfit([...to, "--text", "登录好了吗"], undefined, run as never, env(), "zh", false, anyway);
+  const send = (to: string[], anyway = false) => unfit([...to, "--text", "登录好了吗"], undefined, run as never, env(), "zh", false, anyway).then((x) => x.join("\n") || null);
   expect(await send(["--user-id", LIN])).toContain("林知夏 (休假到 1月5日)");
   expect(await send(["--user-id", LIN])).toContain("away '林知夏' later");
   expect(await send(["--user-id", GU])).toBeNull();

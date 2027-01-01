@@ -10,7 +10,7 @@ Include the platform, Bun and OCS versions, steps to reproduce, expected result 
 
 ### Fix it yourself
 
-Most issues are worked on within hours. If you want to write the pull request, tick **I want to fix this myself** in the issue, or comment `/take` on any open one. It gets the label `taken` and stays yours for 7 days, and longer while a pull request that mentions it is open, a draft too. `/drop` gives it back.
+Most issues are worked on within hours. If you want to write the pull request, tick **I want to fix this myself** in the issue, or comment `/take` on any open one. It gets the label `taken` and stays yours for 5 hours, and longer while a pull request that mentions it is open, a draft too. Without one we then do it ourselves. `/drop` gives it back.
 
 Maintainers and their agents: look for the label and for a comment that says so, before you start and again before you open a pull request. Leave a `taken` issue alone, unless it is urgent, and then ask there first.
 

@@ -11,9 +11,8 @@ import { CHAT_APPS, detectLang, type Locale } from "./i18n.ts";
 import { selfCommand } from "./idle.ts";
 import { day as built } from "./built.ts" with { type: "macro" };
 import { brewed } from "./brew.ts";
-import { news } from "./news.ts";
+import { news, type News } from "./news.ts";
 import { published, ripe, urgentAfter } from "./published.ts";
-import { skillPlaces } from "./skill.ts";
 import { keepCounted } from "./stats.ts";
 import { autoUpdates, cacheDir, goesFirst, noteFound, readFound, shikigamiHome, steadyUpdates, TELL_AFTER, type Env } from "./update-state.ts";
 import { cmdUpgrade, compareVersions, fetchLatest, installedBinary, NAME, OTHER_RUNS, parseVersion, type UpgradeDeps } from "./upgrade.ts";
@@ -38,7 +37,7 @@ interface Words {
   days(n: number): string; brings(what: string): string;
   /** For the user, in the app. */
   behind(days: number): string; unknown: string; unknownText(since: string, have: string, day: string): string; how: string;
-  now(v: string, news: string): string; read(path: string): string;
+  now(v: string, news: string): string;
 }
 const words: Record<Locale, Words> = {
   en: {
@@ -48,7 +47,7 @@ const words: Record<Locale, Words> = {
     unsure: (since, why, have, day) => "no newer version could be looked up since " + since + " (" + why + "). This is " + have + " of " + day + " and may be out of date: do not call it the newest. Tell the user once. When GitHub can be reached again, through a proxy perhaps, run: shikigami upgrade",
     days: (n) => ", " + n + (n === 1 ? " day" : " days") + " behind", brings: (what) => ". New: " + what,
     behind: (n) => "Shikigami is " + n + " days behind", unknown: "Shikigami cannot look for updates", unknownText: (since, have, day) => "This is " + have + " of " + day + ". GitHub has not answered since " + since + ". Check the network or the proxy.", how: "To update, tell your AI “update Shikigami”.",
-    now: (v, news) => "was updated to " + v + (news && ": " + news) + ".", read: (path) => " Read the skill again: " + path,
+    now: (v, news) => "was updated to " + v + (news && ": " + news) + ".",
   },
   zh: {
     off: (latest, have, more) => "有新版本 " + latest + "（现在是 " + have + more + "。用户关掉了自动更新：把新版多了什么告诉用户一次，先问过再运行 shikigami upgrade",
@@ -57,7 +56,7 @@ const words: Record<Locale, Words> = {
     unsure: (since, why, have, day) => "从 " + since + " 起一直查不到有没有新版（" + why + "）。现在是 " + day + " 的 " + have + "，可能已经旧了，不要说成最新版。告诉用户一次。能连上 GitHub 以后（可能要开代理）运行：shikigami upgrade",
     days: (n) => "，落后 " + n + " 天", brings: (what) => "。新版多了：" + what,
     behind: (n) => "式神落后 " + n + " 天了", unknown: "式神查不到新版", unknownText: (since, have, day) => "现在是 " + day + " 的 " + have + "。从 " + since + " 起一直连不上 GitHub，请检查网络或代理。", how: "想更新，跟 AI 说「更新式神」就行。",
-    now: (v, news) => "已更新到 " + v + (news && "：" + news) + "。", read: (path) => "请重读 skill：" + path,
+    now: (v, news) => "已更新到 " + v + (news && "：" + news) + "。",
   },
   ja: {
     off: (latest, have, more) => latest + " が公開されています（現在 " + have + more + "。自動更新はユーザーがオフにしています。新しい点を一度だけ伝え、shikigami upgrade を実行する前に確認してください",
@@ -66,7 +65,7 @@ const words: Record<Locale, Words> = {
     unsure: (since, why, have, day) => since + " から新しい版を確認できていません（" + why + "）。現在は " + day + " の " + have + " で、古い可能性があります。最新とは言わないでください。ユーザーに一度だけ伝え、GitHub に接続できたら（プロキシが要ることもあります）実行してください: shikigami upgrade",
     days: (n) => "、" + n + " 日遅れ", brings: (what) => "。新しい点：" + what,
     behind: (n) => "式神が " + n + " 日遅れています", unknown: "式神の新しい版を確認できません", unknownText: (since, have, day) => "現在は " + day + " の " + have + " です。" + since + " から GitHub に接続できません。ネットワークかプロキシを確認してください。", how: "更新するには、AI に「式神を更新して」と言ってください。",
-    now: (v, news) => v + " に更新されました" + (news && "：" + news) + "。", read: (path) => "スキルを読み直してください: " + path,
+    now: (v, news) => v + " に更新されました" + (news && "：" + news) + "。",
   },
   es: {
     off: (latest, have, more) => "hay una versión nueva, " + latest + " (tienes " + have + more + ". El usuario desactivó las actualizaciones automáticas: cuéntale una vez qué hay de nuevo y pregúntale antes de ejecutar shikigami upgrade",
@@ -75,7 +74,7 @@ const words: Record<Locale, Words> = {
     unsure: (since, why, have, day) => "no se ha podido buscar una versión nueva desde el " + since + " (" + why + "). Esta es la " + have + " del " + day + " y puede estar anticuada: no digas que es la última. Díselo una vez al usuario. Cuando se llegue a GitHub, quizá con un proxy, ejecuta: shikigami upgrade",
     days: (n) => ", " + n + (n === 1 ? " día" : " días") + " de retraso", brings: (what) => ". Novedades: " + what,
     behind: (n) => "Shikigami lleva " + n + " días de retraso", unknown: "Shikigami no puede buscar versiones nuevas", unknownText: (since, have, day) => "Esta es la " + have + " del " + day + ". GitHub no responde desde el " + since + ". Revisa la red o el proxy.", how: "Para actualizar, dile a tu IA «actualiza Shikigami».",
-    now: (v, news) => "se actualizó a " + v + (news && ": " + news) + ".", read: (path) => " Vuelve a leer la skill: " + path,
+    now: (v, news) => "se actualizó a " + v + (news && ": " + news) + ".",
   },
 };
 const older = (a: string, b: string | null): boolean => { const x = parseVersion(a), y = b ? parseVersion(b) : null; return !!x && !!y && compareVersions(x, y) < 0; };
@@ -219,22 +218,42 @@ export function updateView(current: string, lang?: Locale, env: Env = process.en
 const SESSIONS = ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "OCS_PI_SESSION_ID", "PI_SESSION_ID", "OPENCODE_SESSION_ID", "GROK_SESSION_ID", "HERMES_SESSION_ID"];
 const seenDir = (env: Env) => join(cacheDir(env), "sessions");
 
-/** The line for a session that used an older version before; "" for one that is new, was told, or is none.
+/** What a session has used, as "who" or "lark oncall ask": the command alone, never a name or an id. */
+function used(args: readonly string[]): string {
+  const [app = "", sub, op] = args, word = (s?: string) => s !== undefined && /^[a-z][a-z-]*$/.test(s);
+  if (!word(app)) return "";
+  if (!(app === "oncall" || app === "mail" || app === "x" || (CHAT_APPS as readonly string[]).includes(app)) || !word(sub)) return app;
+  return [app, sub, ...((sub === "oncall" || sub === "party") && word(op) ? [op] : [])].join(" ");
+}
+/** since: the version it began with. used: its commands. told: the versions it heard of. */
+interface Seen { since: string; used: string[]; told: string[] }
+function seen(text: string): Seen {
+  try { const x = JSON.parse(text) as Seen; if (typeof x?.since === "string" && Array.isArray(x.used) && Array.isArray(x.told)) return x; } catch { /* written before 0.96: the version alone */ }
+  return { since: text, used: [], told: [] };
+}
+
+/** The line for a session that is older than a change in something it uses; "" for one that is new, was told, uses nothing of
+ * it, or is none. What it does not use yet it hears when it first does. It does not read the whole skill again for that (#800).
  * heard: the session sees what is said now. Else only a new one is noted, and the line stays for later. */
-export function newsFor(current: string, env: Env, lang: Locale = detectLang(), table = news, heard = true): string {
+export function newsFor(current: string, env: Env, lang: Locale = detectLang(), table: Record<string, News> = news, heard = true, args: readonly string[] = []): string {
   const key = SESSIONS.find((k) => env[k]);
   if (!key) return "";
   const dir = seenDir(env), at = join(dir, createHash("sha256").update(env[key]!).digest("hex").slice(0, 24));
   let had = "";
   try { had = readFileSync(at, "utf8").trim(); } catch { /* its first command */ }
-  if (had === current || (had && !heard)) return "";
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(at, current + "\n");
-  if (!older(had, current)) return "";
-  const lines = Object.keys(table).filter((v) => older(had, v) && !older(current, v)).sort((a, b) => compareVersions(parseVersion(b)!, parseVersion(a)!)).slice(0, 3).map((v) => table[v]![lang]);
-  const agent = key === "CODEX_THREAD_ID" ? "Codex" : key === "CLAUDE_CODE_SESSION_ID" ? "Claude Code" : key.includes("PI_") ? "Pi" : "";
-  const skill = skillPlaces(env).find((p) => p.agent === agent && p.state !== "missing"), w = words[lang];
-  return NAME + " " + w.now(current, lines.join(lang === "zh" || lang === "ja" ? "；" : "; ")) + (skill ? w.read(skill.path) : "");
+  if (had && !heard) return "";
+  const s = had ? seen(had) : { since: current, used: [], told: [] }, cmd = heard ? used(args) : "";
+  if (cmd && !s.used.includes(cmd)) s.used.push(cmd);
+  const fresh = !heard ? [] : Object.keys(table).filter((v) => older(s.since, v) && !older(current, v) && !s.told.includes(v) && (table[v]!.about === undefined || s.used.some((u) => table[v]!.about!.test(u))))
+    .sort((a, b) => compareVersions(parseVersion(b)!, parseVersion(a)!));
+  s.told.push(...fresh);
+  const text = JSON.stringify(s);
+  if (text !== had) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(at, text + "\n");
+  }
+  if (fresh.length === 0) return "";
+  return NAME + " " + words[lang].now(current, fresh.slice(0, 3).map((v) => table[v]![lang]).join(lang === "zh" || lang === "ja" ? "；" : "; "));
 }
 /** Sessions of long ago. */
 function forget(env: Env) {
@@ -252,7 +271,7 @@ export function maybeNotice(current: string, args: readonly string[], env: Env =
     // Some read both streams as one.
     if (isHook(args)) newsFor(current, env, undefined, undefined, false);
     else if (!args.some((a) => a === "--json" || a.startsWith("--format") || a === "--jq")) {
-      const line = newsFor(current, env);
+      const line = newsFor(current, env, undefined, undefined, true, args);
       if (line) say(line);
       const found = readFound(env), x = stuck(current, env, now);
       // What failed is for the session to put right, so it hears of it every day. The rest is the user's choice.

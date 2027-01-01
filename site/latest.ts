@@ -9,7 +9,7 @@ import { TITLES } from "./notes.ts";
 export function versions(list: readonly Release[]): Said["versions"] {
   return Object.fromEntries(list.map(({ version, date, text }): [string, Version] => {
     const title = [...text.matchAll(/^##+ (.+)$/gm)].map((m): Partial<Lines> => ({ en: m[1]!.trim(), ...TITLES[m[1]!.trim()] })).find((x): x is Lines => !!x.zh && !!x.ja && !!x.es);
-    return [version, { day: date, ...(title ? { title: { en: title.en, zh: title.zh, ja: title.ja, es: title.es } } : {}), ...(news[version] ? { news: news[version] } : {}) }];
+    return [version, { day: date, ...(title ? { title: { en: title.en, zh: title.zh, ja: title.ja, es: title.es } } : {}), ...(news[version] ? { news: { en: news[version].en, zh: news[version].zh, ja: news[version].ja, es: news[version].es } } : {}) }];
   }));
 }
 

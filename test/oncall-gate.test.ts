@@ -120,6 +120,25 @@ for (const x of APPS) {
     }
     side.db.close();
   });
+  test(x.app + ": everything that is wrong is said at once", async () => {
+    const text = "Could you send me the report? " + "Build 41 is on the test server. ".repeat(8).trim();
+    for (const setup of [() => {}, setUp]) {
+      setup();
+      sender = "other";
+      own = ["ok", "on it", "which one?", "looks good", "thanks"].map((t, i) => ({ text: t, at: NOW - 86_400_000 + i * 60_000 }));
+      setMark("all", [], false);
+      const no = await go(text);
+      expect(no).toContain("for 2 reasons");
+      expect(no).toContain("--need");
+      expect(no).toContain(text.length + " characters");
+      rmSync(join(process.env.OCS_HOME!, x.app, "long.json"));
+    }
+    side.set("paused", { groups: [], targets: {} });
+    const no = await go(text);
+    expect(no).toContain("for 3 reasons");
+    expect(no).toContain("1. The user paused everything");
+    side.db.close();
+  });
   test(x.app + ": a chat that is seen first goes out once, after the yes to exactly this text", async () => {
     setUp();
     setReview(side, x.chat, true);

@@ -222,6 +222,12 @@ type Giving struct{ To, State, Why string }
 type Hand struct {
 	ID, Name, Project, Asks string
 	State                   Session
+	// Untitled: Name says only that it is a session. Then Agent is the AI
+	// (claude, codex or pi), Began when it started, if that is known, and there
+	// is no Project where it runs in the home folder or a temporary one.
+	Untitled bool
+	Agent    string
+	Began    time.Time
 }
 
 // LastWord is the last message of a chat; Last is nil where there is none to show.

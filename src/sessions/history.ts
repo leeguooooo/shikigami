@@ -3,7 +3,7 @@
 // there, and only what was added to a transcript since the last look is read.
 import { constants, Database } from "bun:sqlite";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { redact } from "../report.ts";
 import { picksIn } from "./picks.ts";
@@ -571,4 +571,10 @@ export function projectOf(dir: string, closed = asksFirst(dir) && dir !== here()
   if (projects.size > 5_000) projects.clear();
   projects.set(dir, p);
   return p;
+}
+/** Is that a project at all? Not the home folder, nor one for things that do not last. */
+export function inProject(cwd: string, home = homedir()): boolean {
+  const { dir } = projectOf(cwd), plain = (d: string) => d.replace(/^\/private(?=\/)/, "").replace(/[\\/]+$/, "");
+  const at = plain(dir);
+  return at !== "" && at !== plain(home) && !["/tmp", "/var/tmp", "/var/folders", plain(tmpdir())].some((t) => at === t || at.startsWith(t + sep));
 }

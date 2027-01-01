@@ -197,6 +197,23 @@ test("who waits: which session got it and whether it works, only as far as that 
   expect((s.state() as any).waiting).toEqual([]);
 });
 
+test("a session without a title says where it runs, which AI it is and since when, and never its id", async () => {
+  const asked: string[][] = [], hand = (kind: string, id: string, cwd: string, name = id, pid = 0) => ({ kind, id, name, cwd, project: cwd.split("/").at(-1), status: "idle", capabilities: { wake: "available" }, ...(pid ? { pid } : {}) });
+  const entries = [hand("claude", "claude-1a2b3c4d", "/work/ledger", undefined, process.pid), hand("codex", "codex-1a2b3c4d", homedir()), hand("pi", "pi-1a2b3c4d", "/private/tmp/x"), hand("claude", "claude-9f8e7d6c", "/work/ledger", "八月对账")];
+  s = new AppSession(desk, { ...deps, run: async (...c) => { if (c[0] === "ps") asked.push(c); return c[0] === "ocs" ? JSON.stringify({ entries }) : c[0] === "ps" ? "  " + process.pid + "  1-02:03:04\n" : ""; } });
+  rmSync(join(process.env.OCS_HOME!, "lark", "who.json"), { force: true });
+  await s.lookAtSessions(); await s.lookAtSessions();
+  const crew = s.shown(s.state() as any).crew, word = crew[0].name;
+  const began = process.platform === "win32" ? {} : { began: new Date(now - ((26 * 60 + 3) * 60 + 4) * 1000).toISOString() };
+  expect(crew).toEqual([
+    { id: "claude-1a2b3c4d", name: word, project: "ledger", state: "idle", untitled: true, agent: "claude", ...began },
+    { id: "codex-1a2b3c4d", name: word, project: "", state: "idle", untitled: true, agent: "codex" },
+    { id: "pi-1a2b3c4d", name: word, project: "", state: "idle", untitled: true, agent: "pi" },
+    { id: "claude-9f8e7d6c", name: "八月对账", project: "ledger", state: "idle" },
+  ]);
+  expect([word.includes("1a2b"), asked.length]).toEqual([false, process.platform === "win32" ? 0 : 1]); // since when is asked once
+});
+
 test("whatever perform() wants confirmed comes back as a question, and only its ID does it, once", async () => {
   const { ask: q } = await act("all");
   expect(q!.question).toBeTruthy();

@@ -61,6 +61,8 @@ Words tie matters together as well: what the daily report files a matter under, 
 
 Every link says why it is there. When Shikigami is not sure, it makes no link.
 
+Everything also says where it comes from: which chat in which app, which session or which note, who said it, and when. If it came up in several places, all of them are listed. What an AI put together and what you wrote are marked apart. What is not known is left out. `shikigami recall` shows the same.
+
 ## One matter under several names
 
 A matter that goes on for days is often called something else each day. The daily report joins its days when it is made, and looks back a month for that. What it missed is joined later: without an AI where the words and the place are the same, else in the question for the next report, so it takes no extra one. When the AI cannot tell, the page asks you, at most once a day, and it can wait. After two weeks it stops asking.

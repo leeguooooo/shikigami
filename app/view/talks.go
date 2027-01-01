@@ -91,6 +91,43 @@ func (m *Model) handNamed(id string) desk.Hand {
 	return find(m.crew(), func(h desk.Hand) bool { return h.ID == id })
 }
 
+// handTitle is what a session goes by in a list of them: its name, or else
+// where it runs.
+func (m *Model) handTitle(h desk.Hand) string {
+	if !h.Untitled {
+		return h.Name
+	}
+	return cmp.Or(h.Project, m.T.Talks.NewHand)
+}
+
+// besideName is what tells a session without a title from the others: which AI
+// it is, and since when it runs if that is not enough.
+func (m *Model) besideName(h desk.Hand) string {
+	if !h.Untitled {
+		return ""
+	}
+	var alike []time.Time
+	for _, x := range m.crew() {
+		if x.ID != h.ID && x.Untitled && x.Agent == h.Agent && m.handTitle(x) == m.handTitle(h) {
+			alike = append(alike, x.Began)
+		}
+	}
+	ai := cmp.Or(map[string]string{"claude": "Claude", "codex": "Codex", "pi": "Pi"}[h.Agent], h.Agent)
+	if len(alike) == 0 || h.Began.IsZero() {
+		return ai
+	}
+	day := func(t time.Time) string { return t.Local().Format(time.DateOnly) }
+	at, today := h.Began.Local().Format("15:04"), day(m.now.Get())
+	if day(h.Began) == today {
+		return dotted(ai, at)
+	}
+	when := m.T.Leaves.Day(h.Began.Local())
+	if slices.ContainsFunc(alike, func(t time.Time) bool { return day(t) == day(h.Began) }) {
+		when += " " + at
+	}
+	return dotted(ai, when)
+}
+
 // byOf is who answers in a chat. An older service only says whether it is a
 // session.
 func (m *Model) byOf(c desk.Chat) string {
@@ -440,7 +477,7 @@ func (m *Model) hall() {
 
 // spotRow is a line of the left column. It takes a chat dropped on it when to
 // is set.
-func (m *Model) spotRow(spot, to string, lead func(over func() bool), name func() string, bold func() bool, sub func() string, count func() int, follow func(carried, ui.Point), press func()) ui.Element {
+func (m *Model) spotRow(spot, to string, lead func(over func() bool), name, beside func() string, bold func() bool, sub func() string, count func() int, follow func(carried, ui.Point), press func()) ui.Element {
 	over := ui.NewSignal(false)
 	white := s.RGB(255, 255, 255)
 	on := func() bool { return spot != "/" && m.spotted() == spot }
@@ -459,16 +496,34 @@ func (m *Model) spotRow(spot, to string, lead func(over func() bool), name func(
 	e.Children(func() {
 		ui.Row().Style(s.Width(14), s.Height(19), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() { lead(over.Get) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Text(name).Style(s.FontSize(13), s.LineHeight(1.5), oneLine, s.Dynamic(func() s.Attr {
-				weight := s.FontWeight(s.Regular)
-				if bold != nil && bold() {
-					weight = s.FontWeight(s.Semibold)
-				}
-				if over.Get() {
-					return s.Of(weight, s.TextColor(white))
-				}
-				return weight
-			}))
+			called := func(more ...s.Attr) {
+				ui.Text(name).Style(s.FontSize(13), s.LineHeight(1.5), oneLine, s.Dynamic(func() s.Attr {
+					weight := s.FontWeight(s.Regular)
+					if bold != nil && bold() {
+						weight = s.FontWeight(s.Semibold)
+					}
+					if over.Get() {
+						return s.Of(weight, s.TextColor(white))
+					}
+					return weight
+				}), s.Of(more...))
+			}
+			if beside == nil {
+				called()
+			} else {
+				// Below the name where there is no room beside it.
+				ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					called(s.Margin(0, 6, 0, 0))
+					ui.Show(func() bool { return beside() != "" }, func() {
+						ui.Text(beside).Style(small, s.MaxLines(2), s.TextColor(func() s.Color {
+							if over.Get() {
+								return white
+							}
+							return gray
+						}))
+					})
+				})
+			}
 			if sub != nil {
 				ui.Show(func() bool { return sub() != "" }, func() {
 					ui.Text(sub).Style(small, s.MaxLines(2), s.TextColor(func() s.Color {
@@ -506,7 +561,7 @@ func (m *Model) hands(follow func(carried, ui.Point)) {
 		}
 	}
 	plainRow := func(spot, to string, icon *ui.SVG, name string, count func() int) {
-		m.spotRow(spot, to, picture(icon), func() string { return name }, nil, nil, count, follow, func() { m.spot.Set(spot) })
+		m.spotRow(spot, to, picture(icon), func() string { return name }, nil, nil, nil, count, follow, func() { m.spot.Set(spot) })
 	}
 	idle := func(h desk.Hand) bool {
 		return h.State != desk.Waiting && h.State != desk.Working && m.countIn(h.ID) == 0 && !m.threadOf(h.ID).Pinned
@@ -519,7 +574,7 @@ func (m *Model) hands(follow func(carried, ui.Point)) {
 	row := func(h desk.Hand) {
 		now := func() desk.Hand { return m.handNamed(h.ID) }
 		waits := func() bool { return now().State == desk.Waiting }
-		m.spotRow(h.ID, h.ID, func(over func() bool) { m.dot(func() desk.Session { return now().State }, over) }, func() string { return now().Name }, waits, func() string {
+		m.spotRow(h.ID, h.ID, func(over func() bool) { m.dot(func() desk.Session { return now().State }, over) }, func() string { return m.handTitle(now()) }, func() string { return m.besideName(now()) }, waits, func() string {
 			if !waits() {
 				return ""
 			}
@@ -558,7 +613,7 @@ func (m *Model) hands(follow func(carried, ui.Point)) {
 							}
 							ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(gray))
 						})
-					}, func() string { return t.Folded }, nil, nil, func() int { return len(part(true)()) }, follow, func() { open.Update(func(on bool) bool { return !on }) })
+					}, func() string { return t.Folded }, nil, nil, nil, func() int { return len(part(true)()) }, follow, func() { open.Update(func(on bool) bool { return !on }) })
 					ui.Show(shown, func() {
 						ui.Column().Style(s.Padding(0, 0, 0, 14), s.Gap(1)).Children(func() { ui.For(part(true), of, row) })
 					})
@@ -568,7 +623,7 @@ func (m *Model) hands(follow func(carried, ui.Point)) {
 					plainRow(desk.OnCall, desk.OnCall, icons.Bot, t.OnCall, func() int { return m.countIn(desk.OnCall) })
 					plainRow(spotNobody, "", icons.CircleSlash, t.Nobody, func() int { return m.countIn(spotNobody) })
 					ui.Show(m.gives, func() {
-						m.spotRow("/", desk.NewHand, picture(icons.Plus), func() string { return t.NewHand }, nil, nil, nil, follow, func() { m.say(ui.Toast{Title: t.NewHow}) })
+						m.spotRow("/", desk.NewHand, picture(icons.Plus), func() string { return t.NewHand }, nil, nil, nil, nil, follow, func() { m.say(ui.Toast{Title: t.NewHow}) })
 					})
 				})
 			})
@@ -614,6 +669,9 @@ func (m *Model) talksOf(spot string) {
 			return t.All
 		case spotNobody:
 			return t.Nobody
+		}
+		if h := m.handNamed(spot); h.Untitled { // as in the list
+			return m.handTitle(h)
 		}
 		return m.calls(spot, desk.Chat{})
 	}
@@ -677,7 +735,7 @@ func (m *Model) aboutHand(id string) {
 				ui.Show(func() bool { return now().State != desk.Waiting }, func() { button(m.T.OpenSession, icons.ExternalLink, plain, open) })
 			}
 			ui.Show(func() bool { return !m.afar() || !m.narrow() && m.threadOf(id).ID != "" }, func() {
-				iconButton(icons.Ellipsis, m.T.More+" "+ui.Untrack(now).Name, nil).Menu(func(menu *ui.Menu) { m.handMenu(menu, ui.Untrack(now)) })
+				iconButton(icons.Ellipsis, m.T.More+" "+m.handTitle(ui.Untrack(now)), nil).Menu(func(menu *ui.Menu) { m.handMenu(menu, ui.Untrack(now)) })
 			})
 		})
 		ui.Show(func() bool { return now().State == desk.Waiting }, func() {
@@ -969,7 +1027,7 @@ func (m *Model) who(load func() carried, now func() desk.Chat, going func() *des
 func (m *Model) handList(w carried, now func() desk.Chat, open *ui.Signal[bool]) {
 	t, query := m.T.Talks, ui.NewSignal("")
 	pick := func(to string) func() { return func() { open.Set(false); m.give(w, to) } }
-	line := func(name func() string, lead func(), on bool, note func() string, press func()) {
+	line := func(name func() string, beside string, lead func(), on bool, note func() string, press func()) {
 		pad := s.Padding(6, 8)
 		if onPhone {
 			pad = s.Padding(12, 8)
@@ -977,6 +1035,9 @@ func (m *Model) handList(w carried, now func() desk.Chat, open *ui.Signal[bool])
 		ui.ButtonBase().OnClick(press).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Start), s.Gap(9), pad, s.Radius(7), s.NoShrink(true), s.Hover(s.Background(quiet))).Children(func() {
 			ui.Row().Style(s.Width(14), s.NoShrink(true), s.Justify(s.Center), s.Align(s.Center)).Children(lead)
 			ui.Text(name).Style(normal, oneLine)
+			if beside != "" {
+				ui.Text(beside).Style(small, s.NoWrap(true), s.NoShrink(true))
+			}
 			if note != nil {
 				ui.Text(note).Style(small, s.TextColor(amber), s.NoWrap(true))
 			}
@@ -1008,10 +1069,10 @@ func (m *Model) handList(w carried, now func() desk.Chat, open *ui.Signal[bool])
 		ui.ScrollView().Style(s.MinHeight(0), s.MaxHeight(300)).Children(func() {
 			ui.Column().Children(func() {
 				ui.For(func() []desk.Hand {
-					return slices.DeleteFunc(m.crew(), func(h desk.Hand) bool { return !matches(h.Name+" "+h.Project, query.Get()) })
-				}, func(h desk.Hand) string { return h.ID + h.Name }, func(h desk.Hand) {
+					return slices.DeleteFunc(m.crew(), func(h desk.Hand) bool { return !matches(m.handTitle(h)+" "+h.Project+" "+m.besideName(h), query.Get()) })
+				}, func(h desk.Hand) string { return h.ID + m.handTitle(h) + m.besideName(h) }, func(h desk.Hand) {
 					state := func() desk.Session { return m.handNamed(h.ID).State }
-					line(func() string { return h.Name }, func() { m.dot(state, nil) }, h.ID == w.from, func() string {
+					line(func() string { return m.handTitle(h) }, m.besideName(h), func() { m.dot(state, nil) }, h.ID == w.from, func() string {
 						if state() == desk.Waiting {
 							return t.Waits
 						}
@@ -1024,9 +1085,9 @@ func (m *Model) handList(w carried, now func() desk.Chat, open *ui.Signal[bool])
 		line2()
 		ui.Column().Style(s.NoShrink(true)).Children(func() {
 			if w.do == desk.GiveChat {
-				line(func() string { return t.OnCall }, sign(icons.Bot), w.from == desk.OnCall, nil, pick(desk.OnCall))
+				line(func() string { return t.OnCall }, "", sign(icons.Bot), w.from == desk.OnCall, nil, pick(desk.OnCall))
 			}
-			line(func() string { return t.NewHand }, sign(icons.Plus), false, nil, pick(desk.NewHand))
+			line(func() string { return t.NewHand }, "", sign(icons.Plus), false, nil, pick(desk.NewHand))
 			if onPhone && w.do == desk.GiveChat {
 				// What is chosen there shows in the list below, or asks something.
 				seen := false

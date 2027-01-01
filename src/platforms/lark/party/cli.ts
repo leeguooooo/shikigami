@@ -20,6 +20,7 @@ import { meetHits, misfits, misfitText } from "../meet.ts";
 import { haltHits, requestHits } from "../request.ts";
 import { checkProfile, needsCheck, recentTexts, sameWords, slopHits } from "./check.ts";
 import { offScale } from "../../length.ts";
+import { together } from "../../reasons.ts";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { LOCALES, type Locale } from "../../../i18n.ts";
 import { reportMessages } from "../../../report.ts";
@@ -459,12 +460,12 @@ export async function partyCommand(rest: string[], parsed: Parsed, lang: Locale,
   if (scale !== null) refusals.push(L.partyTooLong(scale.chars, scale.usual));
   if (parsed.flags.has("check")) {
     const p = party(readState(env)), m = groupFor(readState(env), chat)!;
-    if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; }
+    if (refusals.length > 0) { console.error(together(refusals, lang)); process.exitCode = 4; }
     console.log(L.partyChecked(refusals.length === 0));
     if (!trusted && sendLimit(m) !== Infinity) console.log(L.partyLoopLeft(sendCount(p, m), sendLimit(m), hourlyGuard(m)));
     return;
   }
-  if (refusals.length > 0) { console.error(refusals.join("\n")); process.exitCode = 4; return; }
+  if (refusals.length > 0) { console.error(together(refusals, lang)); process.exitCode = 4; return; }
   let agreedTo = approvedReply;
   if (care.review || upward || shown) {
     if (core.hold === undefined) throw new Error(L.partyHoldOff);

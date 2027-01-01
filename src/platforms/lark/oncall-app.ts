@@ -13,7 +13,7 @@ import { version } from "../../../package.json";
 import { running, Sessions, spotOf, systemDeps, Trouble, typed, type Spot } from "../../sessions/index.ts";
 import { ensureKeeper } from "../../sessions/put-away.ts";
 import { changePuts, readPuts } from "../../sessions/put-state.ts";
-import { projectOf, type Doing } from "../../sessions/history.ts";
+import { inProject, projectOf, type Doing } from "../../sessions/history.ts";
 import { ocsHome } from "../../store.ts";
 import { meets, OUR_APP } from "../../signed-parent.ts";
 import { selfCommand } from "../../idle.ts";
@@ -69,7 +69,7 @@ import { doubts, readings } from "./reading.ts";
 import { cancel, clockText, everyText, type Followed, halted, move, otherTimes, skip, words as followWords } from "./followup.ts";
 import { who } from "../../live.ts";
 import { roster } from "./oncall-absent.ts";
-import { forApp, hasId, unnamed } from "./no-ids.ts";
+import { forApp, hasId, isTitle, unnamed } from "./no-ids.ts";
 import { serviceLabel, showOnCall, touchBar } from "./oncall-bar.ts";
 import { heldSince, tryAppAgain } from "./by-app.ts";
 import { schtasks, taskName } from "./oncall-task.ts";
@@ -300,7 +300,7 @@ type Part = { desk: Desk; act: Act };
 /** The one question that is on the screen. */
 type Open = { id: string; plans: string; parts: { desk: Desk; act: Act; panel: Panel }[]; work?: { at: number; do: () => Promise<void> } };
 type Asked = { question: string; name: string; detail?: string; why?: string };
-type Live = { id: string; name: string; project?: string; busy: boolean; silent?: true; keys: string[]; pid?: number };
+type Live = { id: string; name: string; project?: string; busy: boolean; silent?: true; keys: string[]; pid?: number; agent?: string; cwd?: string };
 
 export type { Step };
 /** Connecting a chat app, one Step at a time, each asked for by its name. The first is "start", and "stop" comes when the window closes. Handed in like the accounts. */
@@ -772,10 +772,29 @@ export class AppSession {
     return { ...(by ? { by } : {}), ...way("host", chat), ...(d.app === "slack" && group ? { fixed: true } : {}),
       ...(things.length > 0 ? { things: things.map((t) => ({ id: t.id, session: this.addressIn(t.session), ...(t.waits ? { waits: t.waits } : {}), since: iso(t.since), ...way("thing", t.id), ...(this.withPeople ? { title: t.title, ...(t.asked ? { asked: t.asked } : {}) } : {}) })) } : {}) };
   }
+  /** A list of sessions tells those without a title apart by where they run, which AI it is, and since when. */
+  private untitled(l: Live): object | undefined {
+    if (isTitle(this.sessionName(l.id))) return undefined;
+    const at = this.began.get(l.id + " " + l.pid);
+    return { untitled: true, agent: l.agent ?? "", ...(at ? { began: iso(at) } : {}), ...(l.cwd && !inProject(l.cwd) ? { project: "" } : {}) };
+  }
+  private began = new Map<string, number>();
+  /** Since when they run. Asked once for each. Windows has no ps. */
+  private async lookAtStarts(): Promise<void> {
+    const of = (l: Live) => l.id + " " + l.pid, all = new Set(this.live.map(of));
+    for (const k of this.began.keys()) if (!all.has(k)) this.began.delete(k);
+    const fresh = this.live.filter((l) => l.pid && !this.began.has(of(l)) && !isTitle(this.sessionName(l.id)));
+    if (fresh.length === 0 || process.platform === "win32") return;
+    const now = this.deps.now(), out = await this.deps.run("ps", "-o", "pid=,etime=", "-p", fresh.map((l) => l.pid).join(",")).catch(() => null);
+    for (const m of (out ?? "").matchAll(/^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/gm)) {
+      const l = fresh.find((x) => x.pid === Number(m[1]));
+      if (l) this.began.set(of(l), now - (((Number(m[2] ?? 0) * 24 + Number(m[3] ?? 0)) * 60 + Number(m[4])) * 60 + Number(m[5])) * 1000);
+    }
+  }
   /** The sessions on this Mac that a chat can go to. A phone gets what the user calls the project. */
   private crew(): object[] {
     const asks = new Map<string, string>([...this.awaits, ...this.blocked].map((x) => [addressOf(x.id), x.text]));
-    return this.live.map((l) => { const q = asks.get(l.id); return { id: l.id, name: this.sessionName(l.id), project: l.project ?? "", state: q !== undefined ? "waiting" : l.busy ? "working" : "idle", ...(q && this.withPeople ? { asks: q } : {}) }; });
+    return this.live.map((l) => { const q = asks.get(l.id); return { id: l.id, name: this.sessionName(l.id), project: l.project ?? "", ...this.untitled(l), state: q !== undefined ? "waiting" : l.busy ? "working" : "idle", ...(q && this.withPeople ? { asks: q } : {}) }; });
   }
   /** Gives a chat, or a matter in it, to another session, to a new one, or back to on-call. Says who had it, to undo it with. */
   private async give(verb: "mv-host" | "mv-thing" | "mv-now" | "mv-no", w: Wish, to: string): Promise<Asked | object | undefined> {
@@ -2372,8 +2391,9 @@ export class AppSession {
     try {
       const pids = new Map((data.entries as { id?: string; pid?: number }[]).map((e) => [e.id, e.pid]));
       const found = roster(data);
-      if (found) { this.there = found.keys; this.live = found.sessions.map((s) => ({ id: s.id, name: s.name, project: s.project, busy: s.busy, ...(s.silent ? { silent: s.silent } : {}), keys: s.keys, pid: pids.get(s.id) })); }
+      if (found) { this.there = found.keys; this.live = found.sessions.map((s) => ({ id: s.id, name: s.name, project: s.project, busy: s.busy, ...(s.silent ? { silent: s.silent } : {}), keys: s.keys, pid: pids.get(s.id), agent: s.agent, cwd: s.cwd })); }
       this.files.clear();
+      await this.lookAtStarts();
     } catch { /* next look */ }
     await this.lookAtTabs();
   }

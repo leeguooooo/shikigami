@@ -15,6 +15,7 @@ import { asks as atQuestion, tellDoor, trusted } from "./room.ts";
 import { startOf } from "./reopen.ts";
 import { cover } from "./cover.ts";
 import { ownTerminal } from "./own-terminal.ts";
+import { together } from "../reasons.ts";
 import { shutIn, shutWhy } from "../shut.ts";
 import { before as beforeSend, wishFor } from "../sides.ts";
 import { pass, passMessages } from "../pass.ts";
@@ -674,13 +675,12 @@ export async function cmdLark(parsed: Parsed, lang: Locale, env: NodeJS.ProcessE
       slopHits(draft, env, [], {notes, adviceOnly: true});
       if (notes.length) console.error("stop-slop (advisory) " + notes.join("\n"));
     }
-    const wrong = await unfit(args, at.chat, run, env, lang, (flag("need")?.trim().length ?? 0) >= 8, parsed.flags.has("anyway")).catch(() => null);
-    if (wrong !== null) { console.error(wrong); process.exitCode = 4; return; }
+    const wrong = await unfit(args, at.chat, run, env, lang, (flag("need")?.trim().length ?? 0) >= 8, parsed.flags.has("anyway")).catch(() => []);
     // Asking others for something, or giving them work, needs a reason first, as in a group (party/cli.ts).
     const requests = as === "user" && !parsed.flags.has("anyway") && (flag("need")?.trim().length ?? 0) < 8 ? requestHits(draft ?? "") : [];
-    if (requests.length > 0) { console.error(partyMessages(lang).partyRequest(requests.map((x) => "· " + x).join("\n"))); process.exitCode = 4; return; }
     const long = as === "user" && !parsed.flags.has("anyway") && mayBeLong(draft ?? "", env) ? await overLong(draft!, args, at.chat, run, env, lang).catch(() => undefined) : undefined;
-    if (long !== undefined) { console.error("shikigami lark: " + long); process.exitCode = 4; return; }
+    const why = together([...wrong, requests.length > 0 ? partyMessages(lang).partyRequest(requests.map((x) => "· " + x).join("\n")) : undefined, long && "shikigami lark: " + long], lang);
+    if (why !== undefined) { console.error(why); process.exitCode = 4; return; }
     if (as === "user") {
       const open = readState(env), person = flagOf(args, "--user-id"), busy = (open.queue?.length ?? 0) > 0 || Object.keys(open.things ?? {}).length > 0;
       const chat = at.chat ?? (busy ? (await targetOf(open, args, run, Date.now(), true).catch(() => undefined))?.chat : undefined);
@@ -735,29 +735,30 @@ export async function overLong(text: string, args: readonly string[], known: str
 }
 
 /** Does a direct message propose a way to meet that does not fit where the other side works, call them what the user only calls them to others, send them to somebody who left, or disturb somebody on leave? Looks something up only when it might. */
-export async function unfit(args: readonly string[], known: string | undefined, run: LarkRun, env: NodeJS.ProcessEnv, lang: Locale, meets = false, anyway = false): Promise<string | null> {
+export async function unfit(args: readonly string[], known: string | undefined, run: LarkRun, env: NodeJS.ProcessEnv, lang: Locale, meets = false, anyway = false): Promise<string[]> {
   const value = (name: string) => { const i = args.findIndex((a) => a === name || a.startsWith(name + "=")); return i < 0 ? undefined : args[i]!.includes("=") ? args[i]!.slice(name.length + 1) : args[i + 1]; };
   const text = [value("--text"), value("--markdown"), value("--content")].filter((x) => x !== undefined).join("\n");
   const near: ReadonlyMap<string, boolean> = meets || meetHits(text).length === 0 ? new Map() : nearOf(env), names = new Map([...behindAll(env)].filter(([, b]) => slips(text, b).length > 0));
   const gone = strands(text, absentAll(env), [value("--user-id")]);
-  if (gone.length > 0 && value("--user-id") !== undefined) return strandText(lang, gone);
+  if (gone.length > 0 && value("--user-id") !== undefined) return [strandText(lang, gone)];
   const resting = anyway ? [] : awayAll(env);
-  if (near.size === 0 && names.size === 0 && gone.length === 0 && resting.length === 0) return null;
+  if (near.size === 0 && names.size === 0 && gone.length === 0 && resting.length === 0) return [];
   const ask = async (...call: string[]) => { const got = parseLarkJson(await run(["im", ...call, "--as", "user", "--format", "json"])); return got.ok ? (got.data.messages as LarkMessage[] | undefined) ?? [] : []; };
   const user = value("--user-id"), under = value("--message-id");
   const chat = known ?? value("--chat-id") ?? (under === undefined ? undefined : (await ask("+messages-mget", "--message-ids", under))[0]?.chat_id);
-  if (user === undefined && chat === undefined) return gone.length > 0 ? strandText(lang, gone) : null;
+  if (user === undefined && chat === undefined) return gone.length > 0 ? [strandText(lang, gone)] : [];
   const me = (await selfIds(run)).user, listed = await ask("+chat-messages-list", ...(user !== undefined ? ["--user-id", user] : ["--chat-id", chat!]), "--order", "desc", "--page-size", "20", "--no-reactions"), recent = listed.filter((m) => m.sender?.id !== undefined && m.sender.id !== me && m.sender.sender_type !== "app");
   const people = new Set(user !== undefined ? [user] : recent.map((m) => m.sender!.id!));
   const others = gone.filter((a) => people.size !== 1 || !people.has(a.who));
-  if (others.length > 0) return strandText(lang, others);
+  const out = others.length > 0 ? [strandText(lang, others)] : [];
   const disturbed = resting.filter((l) => l.who !== me && (text.includes(l.who) || (people.size === 1 && people.has(l.who))) && !wroteLately(listed, l));
-  if (disturbed.length > 0) return leaveText(lang, disturbed);
-  if (people.size !== 1) return null;
+  if (disturbed.length > 0) out.push(leaveText(lang, disturbed));
+  if (people.size !== 1) return out;
   const called = names.get([...people][0]!);
-  if (called) return slipText(lang, called, slips(text, called));
+  if (called) out.push(slipText(lang, called, slips(text, called)));
   const who = [...people][0]!, here = near.get(who), hits = misfits(text, here, recent.slice(0, 5).map((m) => m.content ?? ""));
-  return hits.length === 0 ? null : misfitText(lang, recent.find((m) => m.sender!.id === who)?.sender?.name || who, here!, hits);
+  if (hits.length > 0) out.push(misfitText(lang, recent.find((m) => m.sender!.id === who)?.sender?.name || who, here!, hits));
+  return out;
 }
 
 /** Everything a session waits for is another one's now, also direct chats it was given as a whole. The groups it follows are not. */

@@ -6,6 +6,7 @@ import type { Asker } from "../src/confined.ts";
 import { dailyPath, Ledger, type Matter } from "../src/daily.ts";
 import { mark, rootOf } from "../src/daily-ends.ts";
 import { Matters, type Hit } from "../src/matters.ts";
+import { originLine } from "../src/memory-origin.ts";
 import { answer, folk, memoryPage, noteReader, recall, sourcesOf } from "../src/platforms/oncall-memory.ts";
 import { note } from "../src/dates.ts";
 import { know } from "../src/platforms/lark/know.ts";
@@ -78,6 +79,26 @@ test("what the user said is over in the daily report is over here, too", () => {
   m.sync(Date.now() + day);
   expect(m.get("a1")!.state).toBe("done");
   l.close(); m.close();
+});
+test("each says where it comes from: a chat, a session, a note, a date, and what the user wrote", () => {
+  writeFileSync(join(notes, "work", "old.md"), "# 退款旧规则\n\n> 更新：2026-12-20\n> 来源：Claude Code · ~/x.md\n\n- 退款旧规则三天到账\n");
+  note(env, { source: "wechat", chat: "wx_gu", where: "顾言", title: "退款评审", day: "2027-01-05", from: { who: "顾言", at: T, quote: "1月5号做退款评审吧" } }, T);
+  type O = { kind: string; name: string; app?: string; made?: string; at: string; ref?: string; id?: string; who?: string };
+  const of = (x: unknown) => (x as { origins: O[] }).origins, find = (q: string, kind: string) => (page.find(q) as { hits: (Hit & { origins: O[] })[] }).hits.find((h) => h.kind === kind)!;
+  expect(of(page.one("a1")).map((o) => [o.kind, o.app, o.name, o.made, o.ref, o.id])).toEqual([["chat", "wechat", "顾言", "ai", "wechat:wx_gu", undefined], ["session", "claude", history.list()[0]!.title, "ai", "claude-aaaaaaaa", CLAUDE]]);
+  page.rename("a1", "退款等多久");
+  expect(of(page.one("a1"))[0]).toEqual({ kind: "user", name: "退款等多久", made: "user", at: "" });
+  const got = page.around("person", "wechat:wx_gu") as { centre: { origins: O[] }; near: { origins: O[] }[] };
+  expect([of(got.centre).map((o) => o.kind), got.near.every((n) => n.origins.length > 0)]).toEqual([["chat", "session"], true]);
+  expect(find("退款旧规则", "note").origins.map((o) => [o.kind, o.name])).toEqual([["note", "work/old.md"], ["import", "Claude Code · ~/x.md"]]);
+  expect(find("退款评审", "date").origins).toMatchObject([{ kind: "chat", name: "顾言", who: "顾言", made: "ai", ref: "wechat:wx_gu" }]);
+  const out: string[] = [];
+  recall(["退款评审"], "zh", open, (s) => { out.push(s); });
+  expect(out.join("\n")).toContain("来自：微信 · 顾言 · 顾言 · 2026-12-28 12:00 · AI 整理");
+});
+test("a recording says so, and what is not known is said or left out", () => {
+  expect(originLine({ kind: "recording", app: "wetype", name: "周会", at: T, exact: false, made: "ai" }, "zh")).toBe("来自：微信输入法 · 周会 · 2026-12-28 12:00 左右 · 不知道地点 · 录音转文字后整理");
+  expect(originLine({ kind: "recording", name: "Weekly", place: "Room 2", made: "ai" }, "en")).toBe("From: Weekly · Room 2 · put together from a recording");
 });
 test("an answer says where it is from; one with a number of its own, without a source, or about a password is dropped", async () => {
   reply = JSON.stringify({ answer: "超时改成 30 秒", from: [1] });

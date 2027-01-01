@@ -7,6 +7,7 @@ import { deniesAi, unmark } from "../mark.ts";
 import { handedTo, platformDir, readState } from "../wake.ts";
 import { answersIn, whoAmI } from "../wake-cli.ts";
 import { mayBeLong, tooLong, USUAL_MS, usualTexts } from "./length.ts";
+import { together } from "./reasons.ts";
 import { shutWhy } from "./shut.ts";
 import { before, freely } from "./sides.ts";
 import { plainAt, plainAtNow, plainAtWhy } from "./plain-at.ts";
@@ -141,6 +142,8 @@ async function check(g: Gate, env: NodeJS.ProcessEnv, main: () => Desk, running:
   if (shut !== undefined) return shut;
   const state = readState(env, g.P), answers = g.kind === "reply" ? answersIn(g.args) : undefined, other = answering(state, answers, at), wholes = state.watches.filter((x) => x.sole !== undefined && x.expires > at);
   if (other !== undefined && !(g.self ?? whoAmI)(env).includes(other.toLowerCase())) return takeTexts(g.lang).answering(other, answers!);
+  // What has to be written anew. Whoever is told of one of these is told of all.
+  const text: (string | undefined)[] = [];
   if (wholes.length > 0) {
     where ??= await (await GOES[app]())(g.run, g.kind, g.args);
     const { chat, person } = where;
@@ -148,7 +151,7 @@ async function check(g: Gate, env: NodeJS.ProcessEnv, main: () => Desk, running:
     if (wholes.some((x) => (chat !== undefined ? x.chat === chat : person !== undefined ? x.sole!.peer === person : x.sole!.group !== true))) {
       if (deniesAi(where.text)) return w.denies;
       const hits = g.now ? [] : commitmentHits(where.text);
-      if (hits.length > 0) return w.promise(hits.join(", "));
+      if (hits.length > 0) text.push(w.promise(hits.join(", ")));
     }
   }
   // Looked up only when there is an @ at all. A chat that is not known counts as a group: without the @ it can go out anyway.
@@ -157,13 +160,12 @@ async function check(g: Gate, env: NodeJS.ProcessEnv, main: () => Desk, running:
     const at = plainAt(app, where.text);
     if (at !== undefined && where.person === undefined) {
       const mode = where.chat === undefined ? undefined : await g.P.source(g.run).chatMode("user", where.chat);
-      if (!(mode?.ok && mode.value === "p2p")) return plainAtWhy[g.lang](at) + plainAtNow[g.lang];
+      if (!(mode?.ok && mode.value === "p2p")) text.push(plainAtWhy[g.lang](at) + plainAtNow[g.lang]);
     }
   }
   // Asking others for something needs a reason, also where on-call was never set up. The words are in the arguments, or in a file they name.
   const asks = (text: string) => { const hits = g.now || (g.need?.trim().length ?? 0) >= 8 ? [] : requestHits(text); return hits.length > 0 ? w.request(hits.join(", ")) : undefined; };
   const early = asks(where?.text ?? g.args.join("\n"));
-  if (early !== undefined) return early;
   const long = async (to: Goes, ours?: (id: string, text: string) => boolean) => {
     if (g.now || to.chat === undefined || !mayBeLong(to.text, env)) return undefined;
     const r = await g.P.source(g.run).listChat("user", to.chat, new Date(at - USUAL_MS).toISOString()), known = new Set(wrote(env, app));
@@ -173,36 +175,41 @@ async function check(g: Gate, env: NodeJS.ProcessEnv, main: () => Desk, running:
     return tooLong({ env, app, chat: to.chat, person: keyOf(app, to.person ?? to.chat), text: to.text, lang: g.lang, own: own.slice(-20), others: others.slice(-20) }, at);
   };
   const plain = async () => (g.args.some((a) => mayBeLong(a, env)) ? long(where ??= await (await GOES[app]())(g.run, g.kind, g.args)) : undefined);
-  if (!existsSync(join(dir, "desk.sqlite"))) return plain();
+  const said = async () => together([...text, early, await plain()], g.lang);
+  if (!existsSync(join(dir, "desk.sqlite"))) return said();
   const desk = new Desk(undefined, dir);
   try {
     const p = desk.plan();
-    if (!p) return await plain();
+    if (!p) return await said();
     const first = reviewed(desk), stopped = (desk.get("paused") ?? null) !== null;
-    const to = where ?? await (await GOES[app]())(g.run, g.kind, g.args), late = asks(to.text);
-    if (late !== undefined) return late;
-    let hint: string | undefined;
+    const to = where ?? await (await GOES[app]())(g.run, g.kind, g.args), asked = early ?? asks(to.text);
+    // Why nobody may write there now, if so. What is wrong with the text is said along with it: it would be told next.
+    let hint: string | undefined, closed: string | undefined;
+    const no = async (much?: () => Promise<string | undefined>) => together([closed, ...text, asked, await much?.()], g.lang);
     const known = [...Object.values(p.targets), ...desk.rooms().map((r) => r.target)], chat = to.chat ?? known.find((t) => to.person !== undefined && t.peer === to.person)?.chat;
     const resting = g.now ? [] : awayAll(env).filter((l) => appOf(l.who) === app && (app !== "wechat" || splitChat(l.who.slice(app.length + 1)).account === mine)), who = [to.person, known.find((t) => t.chat === chat && t.scope === "person")?.peer, chat];
     for (const l of resting) {
       const id = l.who.slice(app.length + 1);
       if (!(who.includes(id) || g.args.some((a) => a.includes(mine ? splitChat(id).chat : id))) || (chat !== undefined && (await writes(g, chat, id, Math.max(atClock(l.from), at - 86_400_000))))) continue;
-      return w.away(l.name, untilText(l, g.lang), "shikigami " + app + " oncall away '" + l.name.replace(/'/g, "") + "' later '…'");
+      closed = w.away(l.name, untilText(l, g.lang), "shikigami " + app + " oncall away '" + l.name.replace(/'/g, "") + "' later '…'");
+      break;
     }
     if (chat === undefined) {
-      if (first.length > 0 || (!g.now && stopped)) return w.which;
+      if (first.length > 0 || (!g.now && stopped)) closed ??= w.which;
+      const why = await no();
+      if (why !== undefined) return why;
     } else {
-      if (!g.now && stopped) return w.paused;
+      if (!g.now && stopped) closed ??= w.paused;
       // The user left the group to on-call, or the session should know that on-call answers there.
       const side = before(app, chat, () => (g.self ?? whoAmI)(env), state, g.lang, "--now", at, (_a, _c, use) => use(desk));
-      if (side.no !== undefined && !g.now) return side.no;
+      if (side.no !== undefined && !g.now) closed ??= side.no;
       hint = side.hint;
       const texts = new Set(desk.get<string[] | null>("ours") ?? []), ids = new Set((desk.get<{ id: string }[] | null>("sent") ?? []).map((x) => x.id));
       const ours = (id: string, text: string) => ids.has(id) || texts.has(String(Bun.hash(text.replace(/\s+/g, ""))));
-      const last = g.now ? undefined : await spoke(g.P, g.run, await g.me(), chat, ours, env, at);
-      if (last !== undefined) return w.rests(new Date(last + REST_MS).toTimeString().slice(0, 5));
-      const much = await long({ ...to, chat, person: to.person ?? known.find((t) => t.chat === chat)?.peer }, ours);
-      if (much !== undefined) return much;
+      const last = g.now || closed !== undefined ? undefined : await spoke(g.P, g.run, await g.me(), chat, ours, env, at);
+      if (last !== undefined) closed = w.rests(new Date(last + REST_MS).toTimeString().slice(0, 5));
+      const why = await no(() => long({ ...to, chat, person: to.person ?? known.find((t) => t.chat === chat)?.peer }, ours));
+      if (why !== undefined) return why;
       // In a trial nothing goes out unseen, also from a session that has the whole chat. One that nobody ever ended or chose does not count.
       if (first.includes(chat) || (desk.trial() && desk.get("untried") !== true && handedTo(state, chat, at) !== undefined && !freely(desk, state, chat, at))) {
         if (!running()) return w.off;

@@ -31,7 +31,7 @@ const MENU_MS = 10 * 60_000;
 const REMINDER_MS = 6 * 3_600_000;
 
 export type Member = { chat: string; owner: string; title?: string; desk?: unknown };
-export type Session = { id: string; name: string; project: string; cwd: string; busy: boolean; /** Not known whether it works: Codex does not say, and a command may still run behind it. */ silent?: true; keys: string[] };
+export type Session = { id: string; name: string; project: string; cwd: string; /** claude, codex or pi. */ agent?: string; busy: boolean; /** Not known whether it works: Codex does not say, and a command may still run behind it. */ silent?: true; keys: string[] };
 /** How a group is followed, for the app (#671). */
 export interface FollowRules {
   /** Which messages wake it: all of them, or what is for the user. */
@@ -136,7 +136,7 @@ export function roster(data: { entries?: Record<string, any>[] }) {
       .flatMap((k) => (typeof e[k] === "string" ? [e[k].toLowerCase()] : []));
     for (const k of own) keys.add(k);
     if (!["claude", "codex", "pi"].includes(e.kind) || typeof e.id !== "string" || e.id.includes("@") || e.capabilities?.wake !== "available") continue;
-    sessions.push({ id: e.id, name: String(e.name ?? e.id), project: String(e.project ?? ""), cwd: String(e.cwd ?? ""), busy: e.status === "busy", ...(e.status === "busy" || e.status === "idle" ? {} : { silent: true as const }), keys: own });
+    sessions.push({ id: e.id, name: String(e.name ?? e.id), project: String(e.project ?? ""), cwd: String(e.cwd ?? ""), agent: e.kind, busy: e.status === "busy", ...(e.status === "busy" || e.status === "idle" ? {} : { silent: true as const }), keys: own });
   }
   return { sessions, keys };
 }

@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { flat, hash, type Matter, type Report } from "./daily.ts";
 import { chosen, NONE, plain, wordTies, type Choices, type Told, type WordWhy } from "./memory-words.ts";
+import type { Origin } from "./memory-origin.ts";
 import { apart, asked, PAIR, pieces, weigher } from "./pieces.ts";
 import { secretive } from "./secretive.ts";
 
@@ -23,7 +24,7 @@ export interface Folk { key: string; /** All their accounts. */ keys: string[]; 
 export interface Page { /** Path in the notes. */ path: string; title: string; text: string; at: number }
 export interface Session { id: string; /** What the reports call it. */ address: string; title: string; dir: string; last: number }
 /** A date that was agreed on. chat: where, as a link has it. who: the name of whoever said it, empty for the user. */
-export interface Agreed { id: string; title: string; line: string; app: string; chat: string; at: number; who?: string; /** When it is over. */ until?: number }
+export interface Agreed { id: string; title: string; line: string; app: string; chat: string; at: number; who?: string; /** The name of that chat. */ where?: string; /** When it is over. */ until?: number }
 export interface Sources {
   reports(): Report[];
   dates?(): Agreed[];
@@ -39,7 +40,7 @@ export interface Sources {
   /** Did this session say this, word for word? */
   mentions(address: string, text: string): boolean;
 }
-export type Hit = { kind: "matter" | Exclude<Kind, "chat">; ref: string; title: string; line: string; at: number; /** Only one word of the question fits: it may be something else. */ weak?: true };
+export type Hit = { kind: "matter" | Exclude<Kind, "chat">; ref: string; title: string; line: string; at: number; /** Only one word of the question fits: it may be something else. */ weak?: true; origins?: Origin[] };
 
 const MOST = 24;
 
@@ -257,6 +258,35 @@ export class Matters {
   session(address: string): Session | undefined { return this.from.sessions().find((x) => x.address === address); }
   person(key: string): Folk | undefined { return this.folk.find((p) => p.keys.includes(key)); }
 
+  /** Where it comes from, the newest first, and before all what the user wrote. */
+  origins(kind: string, ref: string, most = 3): Origin[] {
+    const out = new Map<string, Origin>();
+    const add = (o: Origin) => { const k = o.kind + "\n" + (o.ref ?? o.name), had = out.get(k); if (!had || (o.at ?? 0) > (had.at ?? 0)) out.set(k, o); };
+    const session = (address: string, name: string, at: number, made?: "ai"): Origin => { const s = this.from.sessions().find((x) => x.address === address || x.id === address); return { kind: "session", app: address.startsWith("codex") ? "codex" : "claude", name: s?.title || name, at, ...(made ? { made } : {}), ref: s?.address ?? address, ...(s ? { id: s.id } : {}) }; };
+    const matter = (id: string) => { for (const s of this.db.query("select day, at, v from step where matter=?").all(id) as { day: string; at: number; v: string }[]) {
+      const v = JSON.parse(s.v) as Omit<Step, "at">;
+      if (v.chat) add({ kind: "chat", app: v.app, name: v.where, at: s.at, made: "ai", ref: v.app + ":" + v.chat });
+      if (v.session) add(session(v.session, v.sessionName, s.at, "ai"));
+      if (!v.chat && !v.session) add({ kind: "report", name: "", at: s.at, made: "ai", ref: s.day.split("#")[0]! });
+    } };
+    /** What the user called it. */
+    let own: string | undefined;
+    if (kind === "matter") { const t = this.get(ref); if (t?.renamed) own = t.title; matter(ref); }
+    else if (kind === "person") for (const t of this.list(ref).slice(0, most)) matter(t.id);
+    else if (kind === "session") { const s = this.from.sessions().find((x) => x.address === ref || x.id === ref); if (s) add(session(s.address, s.title, s.last)); }
+    else if (kind === "date") { const d = this.dates.find((x) => x.id === ref); if (d) add({ kind: "chat", app: d.app, name: d.where ?? "", who: d.who || "me", at: d.at, made: "ai", ref: d.chat }); }
+    else if (kind === "note") {
+      const n = this.from.notes().find((x) => x.path === ref), from = n && /^>\s*(?:来源|Source)[：:]\s*(.+)$/im.exec(n.text)?.[1]?.trim();
+      if (n) add({ kind: "note", name: n.path, at: n.at, ref: n.path });
+      if (from && !secretive(from)) add({ kind: "import", name: flat(from, 80) });
+    } else if (kind === "chat") { const l = this.db.query("select app, name, at from link where kind='chat' and ref=? order by at desc limit 1").get(ref) as { app: string; name: string; at: number } | null; if (l) add({ kind: "chat", app: l.app, name: l.name, at: l.at, ref }); }
+    else {
+      if (this.also(ref).length > 0) own = (this.db.query("select name from link where kind=? and ref=? limit 1").get(kind, ref) as { name: string } | null)?.name;
+      for (const s of this.db.query("select day, max(at) at from step where matter in (select matter from link where kind=? and ref=?) group by substr(day, 1, 10) order by at desc limit ?").all(kind, ref, most) as { day: string; at: number }[]) add({ kind: "report", name: "", at: s.at, made: "ai", ref: s.day.split("#")[0]! });
+    }
+    return [...(own ? [{ kind: "user" as const, name: own, made: "user" as const }] : []), ...[...out.values()].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))].slice(0, most);
+  }
+
   /** The user's word, which no later look changes. */
   rename(id: string, name: string): boolean {
     const n = flat(name, 60);
@@ -307,7 +337,7 @@ export class Matters {
     const sessions = this.from.sessions().map((s) => { const own = new Set(pieces(s.title)); return { s, n: Math.max(said.get(s.id) ?? 0, q.filter((p) => own.has(p)).length), named: q.filter((p) => own.has(p)).length }; })
       .filter((x) => x.n >= Math.ceil(q.length * 0.7)).sort((a, b) => b.named - a.named || b.n - a.n || b.s.last - a.s.last).slice(0, 5);
     for (const { s } of sessions) out.push({ kind: "session", ref: s.id, title: s.title, line: "", at: s.last });
-    return out.slice(0, most);
+    return out.slice(0, most).map((h) => ({ ...h, origins: this.origins(h.kind, h.ref) }));
   }
 }
 const WEEK = 7 * 86_400_000, MONTH = 30 * 86_400_000;

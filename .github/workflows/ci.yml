@@ -58,6 +58,8 @@ jobs:
       - run: bun test/windows/whatsapp.ts out
       - run: bun test/windows/oncall.ts out 99.0.0
       - run: bun test/windows/wake.ts out
+      # X is not looked at in the night, and Windows does not take the time zone from TZ. In UTC+12 it is day then.
+      - run: if ((Get-Date).ToUniversalTime().Hour -lt 8 -or (Get-Date).ToUniversalTime().Hour -ge 21) { tzutil /s "UTC+12" }
       - run: bun test/windows/replies.ts out
       - run: ./test/windows/standard-user.ps1 -Built out
       # The real Codex, with a made-up model on this computer.
