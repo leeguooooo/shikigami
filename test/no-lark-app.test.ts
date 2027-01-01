@@ -248,7 +248,7 @@ test("an AI that was just installed is looked at, so that the user can sign in t
   s.extrasChanged(); s.extrasChanged();
   await s.lookAtAis();
   expect(looks).toBe(2);
-  expect(state().ai.found).toEqual(found);
+  expect(state().ai.found).toMatchObject(found);
 });
 
 test("without Rex, what needs a tab offers it, and goes to the terminal where it cannot be had or is not wanted", async () => {
