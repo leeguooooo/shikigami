@@ -97,13 +97,33 @@ test("what was covered, paused, tried out, asked, trusted and allowed is still t
   expect(bar(desk, false)).toMatchObject({ people: 2, groups: 1 });
 });
 
-test("a round asks Lark for the same, in the same order, and a reply goes out once", async () => {
+async function threeRounds() {
   said = [message("oc_lin", "om_q", "ou_lin", "Is the build out?")];
   await desk.attend();
   const looked = calls.splice(0);
   for (let i = 0; i < 3; i++) { await desk.tick(); pass(2_000); }
   expect(looked).toEqual(LOOK);
+}
+
+test("with a recently covered group the calls stay in order and a reply goes out once", async () => {
+  const plan = desk.plan();
+  plan.targets.oc_launch!.since = clock - MIN;
+  desk.set("plan", plan);
+  await threeRounds();
   expect(calls).toEqual(ROUNDS);
+}, 30_000);
+
+test("the quiet group from 0.79 waits between reads while the direct chat gets one reply", async () => {
+  await threeRounds();
+  expect(calls).toEqual([
+    read("oc_lin"), read("oc_launch"), read("oc_lin"),
+    read("oc_lin"), read("oc_lin"), "auth status", "im +messages-send --as user --chat-id oc_lin --text It is out --idempotency-key <id> --format json",
+    read("oc_lin"),
+  ]);
+  calls = [];
+  pass(START + 20_000 - clock);
+  await desk.tick();
+  expect(calls).toEqual([read("oc_lin"), read("oc_launch")]);
 }, 30_000);
 
 test("a Lark sign-in that ran out is a fault, not somebody who does without Lark", async () => {

@@ -229,6 +229,11 @@ five minutes in case the list missed something. A chat that is not on the list, 
 and every quiet chat after a failed list, a start or a sleep, is read as above. Topics of a group are still looked at every 30 seconds. A round
 reads up to six chats at a time. When Lark says the calls come too often, the next round waits a minute.
 
+On-call also checks individually covered Lark chats about every 20 seconds after an hour of silence.
+With four or more quiet chats, it checks one activity list before reading messages. The first message
+usually takes up to about 20 seconds to notice. If the list misses it, a direct read catches it within
+about five minutes. Drafting, sending and pending retries continue at the usual pace.
+
 ## How it works
 
 - **Registration.** `send` / `reply` / `watch` store the message id, chat, sending identity and the

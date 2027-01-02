@@ -112,7 +112,8 @@ import type { Paused } from "./oncall-controls.ts";
 import { carryOver, openNote, shutIn, shutNote, shutOf } from "../shut.ts";
 import { endWhole, handed, UNREAD_MS } from "./absent-holder.ts";
 import { PICTURE_SEEN, type ChatPlatform } from "../types.ts";
-import { canWait, deaf, handedTo, hangs, holder, noteSender, updateState, readState, type Tell, type WakeState } from "../../wake.ts";
+import { FEW, SURE_MS } from "./activity.ts";
+import { canWait, isQuiet, deaf, handedTo, hangs, holder, noteSender, updateState, readState, type Tell, type WakeState } from "../../wake.ts";
 import { change, giveBack, givenBack, givenIn, shared, takeThese, theirs } from "../../host.ts";
 import { ONCALL, thingSent, thingsIn, type Thing } from "../../things.ts";
 import { larkCliPath, larkCliRunner, larkTime, type LarkMessage } from "./chat.ts";
@@ -1316,7 +1317,12 @@ export class Desk {
     if (this.api.slow && r.run && r.status === "drafting" && now() <= (r.until || 0) && this.pending(r.run)) return;
     const mine = this.given(t);
     if (mine !== undefined && this.inWakes((s) => givenIn(s, t.chat).some((x) => x.taken === undefined))) this.inWakes((s) => { for (const x of givenIn(s, t.chat)) x.taken ??= now(); });
+    const read = now();
     const { messages, has_more } = await this.api.read(r.target);
+    if (this.app === "lark" && p.targets[t.chat]) {
+      const heard = Math.max(t.since, r.at, messages[0] ? writtenAt(messages[0]) : 0);
+      this.coveredReads.set(t.chat, { epoch: p.epoch, read, heard });
+    }
     hear(this, heardIn(t, messages, p.owner));
     // What is on its way is not yet known for on-call's own.
     if (t.scope === "group" && r.status !== "sending" && !this.trial()) this.share(p, r, t, messages);
@@ -2418,6 +2424,29 @@ export class Desk {
     }
     targets.set(t.chat, r?.target || t);
   }
+
+  // Only successful reads count. A restart or a change of plan needs a fresh read.
+  private coveredReads = new Map<string, { epoch: string; read: number; heard: number }>();
+
+  private async skipQuiet(p: Plan, candidates: Set<string>, targets: Map<string, Target>) {
+    const quiet = [...candidates].filter((chat) => {
+      const last = this.coveredReads.get(chat);
+      return last?.epoch === p.epoch && isQuiet(now(), last.heard);
+    });
+    const shared = quiet.length >= FEW ? this.api.chatActivity : undefined;
+    // A chat due for a direct read cannot benefit from a list. In review it may stay due for many rounds.
+    const needsRead = (chat: string) => {
+      const age = now() - this.coveredReads.get(chat)!.read;
+      return age < 0 || age >= SURE_MS;
+    };
+    const waits = (chat: string) => {
+      const { read, heard } = this.coveredReads.get(chat)!;
+      return canWait(now(), heard, shared?.list.quietAt(chat, read) ?? read);
+    };
+    if (shared && quiet.some((chat) => !needsRead(chat) && !waits(chat))) await shared.list.look(shared.run, now());
+    for (const chat of quiet) if (!needsRead(chat) && waits(chat)) targets.delete(chat);
+  }
+
   readonly progress = new Progress();
   async tick() {
     this.progress.at("login");
@@ -2446,6 +2475,8 @@ export class Desk {
     }
     if (p.epoch !== this.plan().epoch) return;
     const targets = new Map(Object.values(p.targets).filter((t) => !this.byThread(t)).map((t) => [t.chat, t]));
+    const candidates = new Set(targets.keys());
+    for (const chat of this.coveredReads.keys()) if (!candidates.has(chat)) this.coveredReads.delete(chat);
     this.progress.at("sessions");
     if (this.activeService && p.allSince && !this.trial()) await this.assignments(p, targets);
     let failure = "";
@@ -2469,12 +2500,12 @@ export class Desk {
           return [] as Target[];
         });
       if (this.plan().epoch !== p.epoch) return;
-      for (const t of found) this.meet(p, t, targets);
+      for (const t of found) { candidates.delete(t.chat); this.meet(p, t, targets); }
       if (!failure) this.set("search", end);
     }
     const threads = await this.threads(p).catch((error) => { failure ||= report(error); return [] as Target[]; });
     if (this.plan().epoch !== p.epoch) return;
-    for (const t of threads) this.meet(p, t, targets);
+    for (const t of threads) { candidates.delete(t.chat); this.meet(p, t, targets); }
     for (const r of this.rooms())
       if (
         r.run ||
@@ -2483,8 +2514,14 @@ export class Desk {
         unsure(r) ||
         (goesOn(r) && now() - r.at < AGAIN_FOR_MS + (r.why === "limit" ? 3_600_000 : 0)) ||
         this.told(r.target.chat)
-      )
+      ) {
+        candidates.delete(r.target.chat);
         targets.set(r.target.chat, r.target);
+      }
+    if (this.app === "lark" && candidates.size) {
+      await this.skipQuiet(p, candidates, targets);
+      if (this.plan().epoch !== p.epoch) return;
+    }
     const queue = [...targets.values()];
     let reached = 0;
     const work = async () => {

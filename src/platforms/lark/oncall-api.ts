@@ -1,3 +1,4 @@
+import { ChatActivity } from "./activity.ts";
 import { detectLang } from "../../i18n.ts";
 import { setup } from "./oncall-setup.ts";
 import { randomUUID } from "node:crypto";
@@ -69,6 +70,7 @@ export class OncallApi {
   }
   bin = larkCliPath() || (process.platform === "win32" ? "lark-cli.exe" : "lark-cli");
   run = larkCliRunner(this.bin, process.env, 18000);
+  chatActivity? = { list: new ChatActivity(), run: (args: readonly string[]) => this.run(args) };
   /** Installed since this began: found without a restart. */
   private look(): void {
     if (isAbsolute(this.bin)) return;
