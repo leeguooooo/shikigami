@@ -463,3 +463,15 @@ test("a stalled check loses its lock and cannot release its replacement", async 
   await expect(fresh.task).rejects.toThrow("waits for the user");
   expect(open()).toHaveLength(1);
 });
+
+test("a late yes after midnight does not extend yesterday's verification deadline", async () => {
+  page = {success:true,data:{needs:true,origin:"https://"+HUB.host}};
+  await expect(go()).rejects.toThrow("waits for the user");
+  const id=open()[0]!.id;
+  later(2*DAY);
+  decide(desk,id,"yes","tab");
+  const before=calls.length;
+  await expect(go()).rejects.toThrow("waits for the user");
+  expect(calls.length).toBe(before+1);
+  expect(open()[0]!.id).not.toBe(id);
+});

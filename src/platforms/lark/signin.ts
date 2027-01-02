@@ -131,7 +131,7 @@ function pendingVerification(desk: Desk, tab: string, at: number): Ask | undefin
         if (sameDay(deadline, at)) return { ...a, state: "expired" as const };
       } else if ((a.state === "open" || a.state === "yes") && at < deadline) {
         pending ??= a;
-      } else if (sameDay(a.decided ?? a.at, at) || (a.state === "yes" && sameDay(deadline, at))) {
+      } else if (sameDay(a.state === "yes" ? deadline : a.decided ?? a.at, at)) {
         return a; // A refusal or expiry takes precedence over legacy duplicates.
       }
     }

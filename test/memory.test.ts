@@ -268,3 +268,18 @@ test("a changed attendee or expired permission cannot deliver an approved draft"
   desk.set("person:lin",null);
   await expect(say(...args)).rejects.toThrow();
 });
+
+test("a discovered direct room is eligible only while covered and a stale open request is replaced", async () => {
+  const id=decision(), args=["cite",id,"person","Lin"];
+  desk.set("plan",{...desk.plan(),targets:{},allSince:1});
+  desk.set("room:oc_lin",{target:direct});
+  const q=JSON.parse(await say(...args));
+  const now=Date.now()+31*60_000;
+  const retry=()=>lines(()=>memory(desk,args,desk,()=>"claude-one",now));
+  const next=JSON.parse(await retry());
+  expect(next.waiting).not.toBe(q.waiting);
+  expect(openAsks(desk).map(x=>x.id)).toEqual([next.waiting]);
+  decide(desk,next.waiting,"yes","tab",undefined,now);
+  desk.set("plan",{...desk.plan(),excluded:[direct.chat]});
+  await expect(retry()).rejects.toThrow();
+});

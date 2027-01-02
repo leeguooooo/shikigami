@@ -148,4 +148,4 @@ Use `shikigami recall <words> --json` to find the meeting reference. Run `shikig
 shikigami lark oncall memory cite <decision-id> person <name>
 ```
 
-The person must uniquely match an explicit attendee and the chat account. The meeting must have a known time within the last 120 days. Groups, sensitive content and uncertain decisions are excluded. The request omits the decision text. After the owner approves in the app or in Lark, the same session may repeat the command once within 30 minutes. Review the dated draft against any later changes. The command never sends a message or releases the whole meeting, original audio or supporting quotes.
+The person must uniquely match an explicit attendee and the chat account. The meeting must have a known time within the last 120 days. Groups, sensitive content and uncertain decisions are excluded. The request omits the decision text. After the owner approves in the app or in Lark, the same session may repeat the command once within 30 minutes of the original request. Review the dated draft against any later changes. The command never sends a message or releases the whole meeting, original audio or supporting quotes.

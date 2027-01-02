@@ -9,7 +9,8 @@ import { DOUBT, Meetings, ORDERS } from "../../meetings.ts";
 import { personal } from "../../notes-import.ts";
 import { secretive } from "../../secretive.ts";
 import type { Desk } from "./oncall.ts";
-import { ask, type Ask } from "./oncall-ask.ts";
+import { permitted } from "./oncall-policy.ts";
+import { ask, decide, type Ask } from "./oncall-ask.ts";
 import { persons } from "./people.ts";
 
 const lifetime = 30 * 60_000;
@@ -29,7 +30,14 @@ export async function decisionDraft(desk: Desk, args: string[], owner: string, n
     throw Error("Use shikigami lark oncall memory cite <decision-id> person <name> for a covered direct chat");
   const resolve = () => {
     const plan = desk.plan();
-    const targets = Object.values(plan.targets).filter(t => t.scope === "person" && norm(t.name) === norm(name));
+    const byChat = new Map(Object.values(plan.targets).map(t => [t.chat,t]));
+    if (plan.allSince > 0) for (const {target} of desk.rooms()) {
+      if (!target || !permitted(plan,target)) continue;
+      const known = byChat.get(target.chat);
+      if (known && (known.peer !== target.peer || known.scope !== target.scope)) throw Error(invalid);
+      byChat.set(target.chat,target);
+    }
+    const targets = [...byChat.values()].filter(t => permitted(plan,t) && t.scope === "person" && norm(t.name) === norm(name));
     const t = targets[0];
     if (targets.length !== 1 || !t?.peer || t.peer === plan.owner || t.in || t.assignment || t.byUser || plan.excluded.includes(t.chat) || desk.isShut(t.chat) || desk.api.identity() !== plan.owner) throw Error(invalid);
     const path = join(dirname(desk.db.filename), "meetings.sqlite");
@@ -53,11 +61,15 @@ export async function decisionDraft(desk: Desk, args: string[], owner: string, n
   };
   const source = resolve();
   const key = "decision-draft:" + source.digest;
-  const old = desk.get<Pending | null>(key);
+  let old = desk.get<Pending | null>(key);
   if (!old || now - old.at >= lifetime) {
+    if (old) {
+      const previous = desk.get<Ask | null>("ask:" + old.ask);
+      if (previous?.state === "open" && previous.owner === owner && previous.at === old.at) decide(desk, old.ask, "expired", undefined, undefined, old.at + lifetime);
+    }
     const ref = source.day + " · " + item + " · " + source.digest.slice(0,12);
     const request = await ask(desk, owner, prompts[localeOf(desk.get("locale"))](source.name,ref), now, undefined, {relayed:true});
-    if (request.state !== "open" || now - request.at >= lifetime) throw Error("Expired approval. Nothing was shared.");
+    if ((request.state !== "open" && request.state !== "yes") || now - request.at >= lifetime) throw Error("Expired approval. Nothing was shared.");
     desk.db.transaction(() => {
       const live = desk.get<Pending | null>(key);
       if (live && now - live.at < lifetime) {
@@ -66,12 +78,13 @@ export async function decisionDraft(desk: Desk, args: string[], owner: string, n
       }
       desk.set(key, {ask:request.id, digest:source.digest, at:request.at} satisfies Pending);
     }).immediate();
-    return {waiting:request.id};
+    old = {ask:request.id,digest:source.digest,at:request.at};
   }
+  const expected = old;
   return desk.db.transaction(() => {
     const pending = desk.get<Pending | null>(key);
-    const a = desk.get<Ask | null>("ask:" + old.ask);
-    if (!pending || pending.used || pending.ask !== old.ask || pending.digest !== source.digest || !a || a.owner !== owner || a.at > now || now-a.at >= lifetime) throw Error(invalid);
+    const a = desk.get<Ask | null>("ask:" + expected.ask);
+    if (!pending || pending.used || pending.ask !== expected.ask || pending.digest !== source.digest || !a || a.owner !== owner || a.at !== expected.at || a.at > now || now-a.at >= lifetime) throw Error(invalid);
     if (a.state === "open") return {waiting:a.id};
     if (a.state !== "yes" || !["tab","lark"].includes(a.via ?? "") || (a.by && a.by.who !== "user") || a.words || resolve().digest !== source.digest) throw Error(invalid);
     desk.set(key,{...pending,used:true});
