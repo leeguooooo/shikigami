@@ -48,3 +48,15 @@ test("an unrelated group nickname, a guess or different family ranks do not make
     expect(c.kinPair).toBeUndefined();
   }finally{d.db.close();}
 });
+
+test("the phone finds a circle by its label without disclosing a room name or claiming a relationship",()=>{
+  const x=person("p","Lin");
+  x.sides[0]!.parts=[];
+  x.rooms=[{chat:"unlisted",name:"private-room"}];
+  x.circleHints=[{kind:"gaming",count:1},{kind:"primaryClass",count:2},{kind:"family",count:1}];
+  for(const q of ["小学同学","亲戚群","游戏群","gaming","classmates"]){
+    expect(folks([x],q,"",0).total).toBe(1);
+  }
+  expect(folks([x],"private-room","",0).total).toBe(0);
+  expect(JSON.stringify(folk([x],"p",true))).not.toContain("private-room");
+});

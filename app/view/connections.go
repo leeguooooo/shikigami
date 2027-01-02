@@ -76,3 +76,30 @@ func (m *Model) contactContext(now func() desk.Known, visit func(string)) {
 		})
 	}, func(a, b summary) bool { return reflect.DeepEqual(a, b) })
 }
+
+func (m *Model) sharedTopic(k desk.Known, query string) bool {
+	if len(k.CircleHints) == 0 || query == "" {
+		return false
+	}
+	topics := m.T.Connections().Topics
+	for _, h := range k.CircleHints {
+		if matches(topics[h.Kind], query) {
+			return true
+		}
+		switch h.Kind {
+		case "family":
+			if matches("亲戚群 家庭群 家族群 family", query) {
+				return true
+			}
+		case "gaming":
+			if matches("游戏群 开黑群 gaming games", query) {
+				return true
+			}
+		case "primaryClass":
+			if matches("小学同学群 小学群 primary school classmates", query) {
+				return true
+			}
+		}
+	}
+	return false
+}

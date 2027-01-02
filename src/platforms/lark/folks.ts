@@ -19,7 +19,19 @@ const slim = (p: Shown, allowed: readonly string[]) => ({ id: p.id, name: p.name
 
 const plain = (s: string) => s.normalize("NFKC").toLowerCase().trim();
 /** Looks only through what the phone may show, so that finding somebody tells no more than their card does. */
-const fits = (p: Shown, q: string) => q === "" || [p.name, ...p.sides.flatMap((s) => [s.name, ...parts(s, [...IN_LIST, "city"]).filter((x) => x.text !== "-").map((x) => x.text)])].some((x) => plain(x).includes(q));
+// Search only by the public category on the card, never by private room names.
+const circleTerms = new Map<string, string>([
+  ["family","亲戚群 亲友群 家庭群 家族群 family 家族 familia"],
+  ["primaryClass","小学同学群 小学群 primary school classmates 小学校の同級生 clase de primaria"],
+  ["primary","小学群 primary school 小学校 primaria"],
+  ["classmate","同学群 classmates 同級生 compañeros de clase"],
+  ["school","学校群 school 学校 centro educativo"],
+  ["parents","家长群 parents 保護者 familias del colegio"],
+  ["neighbor","邻里群 业主群 neighborhood ご近所 vecindario"],
+  ["work","工作群 work 仕事 trabajo"],
+  ["gaming","游戏群 开黑群 gaming games ゲーム videojuegos"],
+]);
+const fits = (p: Shown, q: string) => q === "" || p.circleHints?.some(h => circleTerms.get(h.kind)?.includes(q)) || [p.name, ...p.sides.flatMap((s) => [s.name, ...parts(s, [...IN_LIST, "city"]).filter((x) => x.text !== "-").map((x) => x.text)])].some((x) => plain(x).includes(q));
 const within = (p: Shown, circle: string) => circle === "" || p.sides.some((s) => s.circle === circle && !(s as { unsorted?: true }).unsorted);
 const fan = (p: Shown) => p.sides.length > 0 && p.sides.every((s) => s.circle === "fans");
 
