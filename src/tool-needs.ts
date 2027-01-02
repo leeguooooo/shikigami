@@ -27,6 +27,7 @@ export const NEEDS = {
   "wechat-quote": { tool: "wechat-use", from: "1.19.53", what: { zh: "在微信群里引用原消息回复", en: "quoting a message in WeChat groups", ja: "WeChat グループでの引用返信", es: "citar un mensaje en grupos de WeChat" } },
   "wechat-comments": { tool: "wechat-use", from: "1.19.56", what: { zh: "看朋友圈的评论", en: "seeing comments in Moments", ja: "モーメンツのコメントを見ること", es: "ver comentarios en Momentos" } },
   "wecom": { tool: "wechat-use", from: "1.19.56", what: { zh: "读企业微信的消息", en: "reading messages from WeCom", ja: "WeCom のメッセージを読むこと", es: "leer mensajes de WeCom" } },
+  "wechat-common-groups": { tool: "wechat-use", from: "1.19.58", what: { zh: "在人脉中查看微信共同群聊", en: "showing shared WeChat groups in People", ja: "人脈に WeChat の共通グループを表示", es: "ver grupos de WeChat en común en Contactos" } },
   "wechat-comment-answer": { tool: "wechat-use", from: "1.19.57", what: { zh: "回朋友圈的评论", en: "answering comments in Moments", ja: "モーメンツのコメントへの返信", es: "responder comentarios en Momentos" } },
   "chinese-check": { tool: "stop-slop", from: "1.12.0", what: { zh: "自动发中文回复", en: "sending replies in Chinese by itself", ja: "中国語の返信の自動送信", es: "enviar respuestas en chino por sí solo" } },
   "chinese-brief": { tool: "stop-slop", from: "1.28.0", what: { zh: "写中文前先看要不要回", en: "the check whether a Chinese message needs an answer", ja: "中国語の返信が必要かの確認", es: "comprobar si un mensaje en chino pide respuesta" } },

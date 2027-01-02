@@ -327,7 +327,7 @@ async function renew(main: Desk, app: SideApp, was: Sweep, now: number, list: ()
 // without replaying group conversations or starting another AI pass.
 // Queue only known direct contacts and process one bounded batch per tick.
 // Raw group titles and the rest of the contact record never enter this store.
-type RosterQueue = { owner: string; sweep: number; after: number; pending: string[] };
+type RosterQueue = { owner: string; sweep: number; after: number; pending: string[]; retry: string[]; retryAt: number };
 const rosterQueues = new WeakMap<Desk,RosterQueue>();
 export async function refreshCircles(main: Desk, desk: Desk, reader: GroupReader, now = Date.now()): Promise<void> {
   const s = of(main,"wechat"), owner = reader.owner;
@@ -339,17 +339,22 @@ export async function refreshCircles(main: Desk, desk: Desk, reader: GroupReader
   };
   if (!allowed()) return;
   let queue = rosterQueues.get(main);
-  if (!queue || queue.owner !== owner || queue.sweep !== s.id || (!queue.pending.length && now >= queue.after)) {
+  if (!queue || queue.owner !== owner || queue.sweep !== s.id || now >= queue.after) {
     const pending = met(main,"wechat").filter(m => m.direct && !m.no && !s.off?.includes(m.who)).map(m=>m.who.slice(7));
-    queue={owner,sweep:s.id,after:now+DAY,pending};
+    queue={owner,sweep:s.id,after:now+DAY,pending,retry:[],retryAt:0};
     rosterQueues.set(main,queue);
   }
-  const batch=queue.pending.slice(0,24).filter(chat=>reader.holds?.(chat)!==false);
-  if (!batch.length) { queue.pending.splice(0,24); return; }
+  const retrying = !queue.pending.length;
+  if (retrying && (now < queue.retryAt || !queue.retry.length)) return;
+  const batch=(retrying ? queue.retry : queue.pending).splice(0,24).filter(chat=>reader.holds?.(chat)!==false && !s.off?.includes(keyOf("wechat",chat)));
+  if (!batch.length) return;
   const results=await reader.commonGroups(batch).catch(() => undefined);
   if (!results) {
-    queue.pending=[];
-    queue.after=now+10*60_000;
+    // A failed contact must not starve the rest of the roster.
+    if (!retrying) {
+      queue.retry.push(...batch);
+      queue.retryAt = now + 10 * 60_000;
+    }
     return;
   }
   if (rosterQueues.get(main)!==queue) return;
@@ -367,5 +372,4 @@ export async function refreshCircles(main: Desk, desk: Desk, reader: GroupReader
       if (JSON.stringify(m.circleRooms??{}) !== JSON.stringify(rooms)) main.set("met:"+who,{...m,circleRooms:rooms});
     }
   }).immediate();
-  queue.pending.splice(0,24);
 }

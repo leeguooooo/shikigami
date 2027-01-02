@@ -116,6 +116,7 @@ test("a completed sweep reads shared groups for known contacts only, without rea
 test("common groups use the supported contact snapshot and strip unrelated fields",async()=>{
   const seen:string[][]=[];
   const api=new WechatApi("/bin/false",async args=>{
+    if (args[0]==="--build-info") return {code:0,stderr:"",stdout:JSON.stringify({schema:"wechat-use/build-info/v1",version:"1.19.58",publicRelease:true,sourceDirty:false})};
     seen.push([...args]);
     const rows=[{username:"wxid_known",remark:"private",common_groups:[{chat:"123@chatroom",name:"亲戚群",nick:"secret"}]},
       {username:"wxid_else",common_groups:[]},{username:"wxid_malformed",common_groups:[{name:"partial"}]}];
@@ -125,4 +126,29 @@ test("common groups use the supported contact snapshot and strip unrelated field
   const result=await api.commonGroups(["wxid_known","wxid_malformed","123@chatroom"]);
   expect([...result]).toEqual([["wxid_known",[{chat:"123@chatroom",name:"亲戚群"}]]]);
   expect(seen).toEqual([["contacts","--wxid","wxid_known,wxid_malformed","--details","--json","--no-images"]]);
+});
+
+test("a failed contact batch cannot starve later contacts and only retries once",async()=>{
+  for(let i=0;i<30;i++){
+    const who="wechat:wxid_test"+i;
+    metDirect(main,{who,name:"Member "+i,last:NOW-1},who);
+  }
+  main.set("sweep",{on:true,id:NOW-1,top:[],owner:ME});
+  const counts:number[]=[];
+  const source={...reader,commonGroups:async(ids:readonly string[])=>{
+    counts.push(ids.length);
+    if(ids.length===24)throw Error("offline");
+    return new Map();
+  }};
+  for (const offset of [0,1,2,600,620,2000]) await refreshCircles(main,wechat,source,NOW+offset*1000);
+  expect(counts).toEqual([24,6,24]);
+});
+test("an old contact tool never gets a details request",async()=>{
+  const calls:string[]=[];
+  const api=new WechatApi("/bin/false",async args=>{
+    calls.push(args[0]!);
+    return {code:0,stderr:"",stdout:JSON.stringify({schema:"wechat-use/build-info/v1",version:"1.19.57",publicRelease:true,sourceDirty:false})};
+  });
+  expect((await api.commonGroups(["wxid_known"])).size).toBe(0);
+  expect(calls).toEqual(["--build-info"]);
 });

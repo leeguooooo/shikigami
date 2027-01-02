@@ -337,7 +337,7 @@ export class WechatApi implements DeskApi {
   async commonGroups(chats: readonly string[]): Promise<Map<string,{chat:string; name:string}[]>> {
     const allowed = new Set(chats.filter(c => WECHAT_CHAT_RE.test(c) && !c.endsWith("@chatroom") && splitChat(c).account === this.account).map(c => this.raw(c)));
     const result = new Map<string,{chat:string; name:string}[]>();
-    if (!allowed.size) return result;
+    if (!allowed.size || !await this.atLeast(least("wechat-common-groups"))) return result;
     const data = await this.rows("contacts","--wxid",[...allowed].join(","),"--details");
     for (const row of data) {
       if (typeof row.username !== "string" || !allowed.has(row.username) || !Array.isArray(row.common_groups)) continue;
