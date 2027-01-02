@@ -127,6 +127,7 @@ var updateEn = Update{
 	Fresh: "Updated", What: "What this version brought", See: "Show", This: "This version",
 	Brew: "Switch", BrewSub: "Homebrew is on this Mac. It can keep Shikigami and the app up to date. Settings and covered chats stay; on-call restarts once.", Brewing: "Switching to Homebrew…", Brewed: "Homebrew looks after the updates now", BrewFailed: "That did not work. Updates go on as before",
 	News: map[string]string{
+		"0.53.0": "chats: Check what WeChat setup needs and continue from Settings",
 		"0.52.0": "memory: Choose imported meeting tasks for local to-dos",
 		"0.51.0": "home: See the desktop contact graph and memory links on your phone",
 		"0.50.0": "home: Explore people and memory maps on your phone",
@@ -215,6 +216,7 @@ var updateZh = Update{
 	Fresh: "更新好了", What: "这一版多了什么", See: "查看", This: "这一版",
 	Brew: "换过去", BrewSub: "这台 Mac 装了 Homebrew，可以改由它更新式神和 App。设置和接管范围不变，值班会重启一次。", Brewing: "正在换到 Homebrew…", Brewed: "换好了，以后由 Homebrew 更新", BrewFailed: "没换成，还是照原来的方式更新，不影响使用",
 	News: map[string]string{
+		"0.53.0": "chats: 微信设置提示缺少的组件和权限，点继续设置即可处理",
 		"0.52.0": "memory: 导入的会议任务可以单独加入本机待办",
 		"0.51.0": "home: 手机人脉和记忆沿用桌面关系图，点连线上的节点查看关联",
 		"0.50.0": "home: 手机上看人脉图和记忆图，追踪事项进展",
@@ -303,6 +305,7 @@ var updateJa = Update{
 	Fresh: "更新しました", What: "この版で増えたこと", See: "見る", This: "この版",
 	Brew: "切り替える", BrewSub: "この Mac には Homebrew があります。式神とアプリの更新を任せられます。設定と対応範囲はそのままで、当番が一度だけ再起動します。", Brewing: "Homebrew に切り替えています…", Brewed: "切り替えました。これからは Homebrew が更新します", BrewFailed: "切り替えられませんでした。更新は今までどおり続きます",
 	News: map[string]string{
+		"0.53.0": "chats: WeChat の設定に必要な権限やコンポーネントを表示",
 		"0.52.0": "memory: 取り込んだ会議のタスクを個別に端末のやることに追加",
 		"0.51.0": "home: スマホでもデスクトップと同じ人脈と記憶のマップを表示",
 		"0.50.0": "home: スマホで人脈と記憶のマップを表示",
@@ -391,6 +394,7 @@ var updateEs = Update{
 	Fresh: "Actualizada", What: "Qué trae esta versión", See: "Ver", This: "Esta versión",
 	Brew: "Cambiar", BrewSub: "Este Mac tiene Homebrew, que puede mantener al día Shikigami y la app. Los ajustes y los chats cubiertos no cambian; la guardia se reinicia una vez.", Brewing: "Cambiando a Homebrew…", Brewed: "Ahora Homebrew se encarga de actualizar", BrewFailed: "No se pudo cambiar. Las actualizaciones siguen como antes",
 	News: map[string]string{
+		"0.53.0": "chats: Consulta los permisos y componentes que necesita WeChat",
 		"0.52.0": "memory: Añade tareas de reuniones importadas a tu lista local",
 		"0.51.0": "home: Explora en el móvil los mapas de personas y recuerdos del escritorio",
 		"0.50.0": "home: Consulta los mapas de personas y recuerdos en el móvil",

@@ -206,6 +206,9 @@ func (m *Model) trouble() *trouble {
 				if at := t.WxSteps.At[c.Step]; at != "" {
 					out.sub = at
 				}
+				if weChatNeedsSetup(c.Step) {
+					out.fix, out.do = t.Apps.SetUp, weChatSetupAction()
+				}
 				switch c.Step {
 				case "renew", "copy", "finish", "code", "account", "repair":
 					out.fix = t.Apps.SetUp

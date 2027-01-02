@@ -13,6 +13,19 @@ const weChatReport = "https://ithome.com/1/036/601.htm"
 // weChatCode is the bot that activation codes are asked of.
 const weChatCode = "https://t.me/WechatCliBot"
 
+// These diagnostics need setup even when the dedicated WeChat can be opened.
+func weChatNeedsSetup(step string) bool {
+	switch step {
+	case "components", "system_authorization", "runtime_custody", "permissions", "service", "identity":
+		return true
+	}
+	return false
+}
+
+func weChatSetupAction() desk.Action {
+	return desk.Action{Do: desk.Connect, App: desk.WeChat, Text: "stuck"}
+}
+
 // weChatHeld tells that replies in WeChat wait for the end of an upgrade.
 func (m *Model) weChatHeld() bool {
 	c := find(m.snap.Get().Apps, func(c desk.Connection) bool { return c.App == desk.WeChat })

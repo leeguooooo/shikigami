@@ -95,20 +95,33 @@ export function wechatTrouble(stdout: string, stderr: string): WechatTrouble {
   return new WechatTrouble((l) => setup[l].wechatTool(detail.slice(0, 120)), false, named);
 }
 const reasonOf = (e: unknown, l: Locale): string => (e instanceof WechatTrouble ? e.text(l) : e instanceof Error ? e.message.slice(0, 100) : "check WeChat");
-/** code: no activation code yet, renew: it ran out, copy: no second WeChat yet, shut: that is closed, scan: nobody signed in there, finish: signed in
+/** code: no activation code yet, renew: it ran out, copy: no second WeChat yet, shut: that is closed, scan: sign-in unconfirmed, finish: signed in
  * and not readable yet. The app is told "held" too, while it is being upgraded. */
-export type WechatStep = "code" | "renew" | "copy" | "shut" | "scan" | "finish" | "account" | "repair";
+export type WechatStep = "code" | "renew" | "copy" | "shut" | "scan" | "finish" | "account" | "repair"
+  | "components" | "system_authorization" | "runtime_custody" | "permissions" | "service" | "identity";
 const STEP_MS = 3_000;
 /** From `wechat-use setup --json`, in the order in which its window goes. */
 export function stepOf(v: Record<string, unknown>): WechatStep | undefined {
   const s = isObject(v.service) ? v.service : {};
   if (v.subscription === "missing") return "code";
   if (v.subscription === "needs_renewal") return "renew";
+  // setup checks local prerequisites even when the bridge cannot report a service.
+  if (v.subscription === "active") {
+    switch (v.stage) {
+      case "components": case "system_authorization": case "runtime_custody": return v.stage;
+    }
+  }
   if (v.clone_ready === false) return "copy";
   if (s.wechat_running === false) return "shut";
+  if (v.stage === "service" && v.clone_ready === true && v.subscription === "active" && v.service === null) return "service";
   if (s.wechat_running !== true) return undefined;
+  // A negative live-account probe isn't proof of logout. With keys already present
+  // setup sends the user to service diagnostics instead of another QR scan.
+  if (v.stage === "service" && s.logged_in === false && s.keys_present === true) return "identity";
+  if (v.stage === "permissions" && s.accessibility_required === true) return "permissions";
   if (s.logged_in === true && s.account_matches === false) return "account";
   if (s.logged_in === true && s.data_ready !== true && (s.initialization_state === "failed" || isObject(s.initialization_failure))) return "repair";
+  if (v.stage === "service" && s.logged_in === true) return "service";
   return s.logged_in === false ? "scan" : s.logged_in === true && s.data_ready === false ? "finish" : undefined;
 }
 type Session = Target & { at: number; type: unknown };

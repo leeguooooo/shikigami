@@ -33,6 +33,25 @@ test("each step of the set-up has its name, in the order of its window", () => {
     [{ subscription: "unavailable", clone_ready: true }, undefined], [{}, undefined],
   ] as const) expect([v, stepOf(v)]).toEqual([v, step]);
 });
+test("setup diagnostics follow reported stages without inferring why WeChat rejected a login", () => {
+  const pending = { ...OPEN, logged_in: false, keys_present: true };
+  for (const stage of ["components", "system_authorization", "runtime_custody"] as const) {
+    expect(stepOf({ ...ACTIVE, stage, service: null })).toBe(stage);
+    expect(stepOf({ ...ACTIVE, stage, service: pending })).toBe(stage);
+    expect(stepOf({ ...ACTIVE, stage, subscription: "missing" })).toBe("code");
+  }
+  expect(stepOf({ ...ACTIVE, stage: "service", service: null })).toBe("service");
+  expect(stepOf({ ...ACTIVE, stage: "service", clone_ready: false, service: null })).toBe("copy");
+  expect(stepOf({ ...ACTIVE, stage: "service", service: pending })).toBe("identity");
+  expect(stepOf({ ...ACTIVE, stage: "service", service: { ...OPEN, logged_in: true, data_ready: false } })).toBe("service");
+  expect(stepOf({ ...ACTIVE, stage: "login", service: { ...OPEN, logged_in: false, keys_present: false,
+    initialization_failure: { code: "unknown", message: "version too low" } } })).toBe("scan");
+  for (const required of [true, false]) {
+    expect(stepOf({ ...ACTIVE, stage: "permissions", service: { ...OPEN, logged_in: true,
+      accessibility_required: required, bridge_trusted: false } })).toBe(required ? "permissions" : undefined);
+  }
+  expect(stepOf({ ...ACTIVE, stage: "unknown", service: null })).toBeUndefined();
+});
 test("where it stands comes with the step; what is not known stays unclear, and nothing is asked while it works", async () => {
   let says: object = { subscription: "missing", clone_ready: false }, works = false, looked = 0;
   const api = new WechatApi("wechat-use", async () => { looked++; return { code: 0, stderr: "", stdout: JSON.stringify(says) }; },
@@ -42,6 +61,8 @@ test("where it stands comes with the step; what is not known stays unclear, and 
     expect(await look()).toEqual({ state: "signin", step: "code" });
     says = { ...ACTIVE, service: { ...OPEN, logged_in: false } };
     expect(await look()).toMatchObject({ state: "signin", step: "scan" });
+    says = { ...ACTIVE, stage: "service", service: { ...OPEN, logged_in: false, keys_present: true, debugger_reason: "private" } };
+    expect(await look()).toEqual({ state: "signin", step: "identity" });
     says = {};
     await expect(look()).rejects.toThrow();
     // During an upgrade it is not asked, so that what was known before holds.

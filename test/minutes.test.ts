@@ -101,3 +101,11 @@ test("daily and individual local tasks require separate choices and never enter 
   expect(tasks()).toEqual([]);
   expect(daily()).toEqual([]);
 });
+
+test("meeting references list decision IDs without titles, tasks or supporting quotes", () => {
+  const env = {SHIKIGAMI_HOME:tempDir("minutes-decisions-")};
+  load(env,sample);
+  const m = meetingsIn(env)[0]!;
+  expect(minutes(["decisions",m.id],env)).toEqual([{position:1,id:m.items[0]!.id}]);
+  expect(()=>minutes(["decisions","../other"],env)).toThrow();
+});

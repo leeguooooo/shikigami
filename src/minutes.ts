@@ -5,7 +5,7 @@ import { attendeeNames, findings, isMinutes, Meetings, meetingsPath, ORDERS, ori
 import { personal } from "./notes-import.ts";
 import { secretive } from "./secretive.ts";
 
-const usage = "shikigami minutes import <ISO-time-with-zone> --summary-only < summary.txt | minutes list | minutes show <id> | minutes daily <id> on|off | minutes todo <id> <item> on|off | minutes forget <id>";
+const usage = "shikigami minutes import <ISO-time-with-zone> --summary-only < summary.txt | minutes decisions <meeting-id> | minutes list | minutes show <id> | minutes daily <id> on|off | minutes todo <id> <item> on|off | minutes forget <id>";
 const invalid = "Expected a short UTF-8 Lark Minutes summary with a title and labelled sections. Check for private data or transcript lines.";
 const sections = new Map<string, Kind>([
   ["摘要", "open"], ["会议摘要", "open"], ["智能纪要", "open"], ["summary", "open"],
@@ -58,6 +58,15 @@ function parse(at: string, text: string) {
 
 export function minutes(args: string[], env: NodeJS.ProcessEnv, fd = 0) {
   const [verb, value, consent] = args;
+  // The reference returned by recall can also be a local recorder ID.
+  // Only expose the positions of decisions here, never their supporting quotes.
+  if (verb === "decisions" && args.length === 2 && value && /^(?:[\w-]{1,64}|minutes:[a-f0-9]{24})$/.test(value)) {
+    const db = new Meetings(meetingsPath(env));
+    try {
+      if (!db.versions().has(value)) throw Error("Meeting not found");
+      return db.items(value).flatMap((x,i) => x.kind === "decided" ? [{ position:i+1, id:x.id }] : []);
+    } finally { db.close(); }
+  }
   const input = verb === "import" && args.length === 3 && value && consent === "--summary-only" ? parse(value, summary(fd)) : undefined;
   const toggle = (verb === "daily" && args.length === 3 || verb === "todo" && args.length === 4) && ["on", "off"].includes(args.at(-1)!);
   if (!input && !(verb === "list" && args.length === 1) &&
