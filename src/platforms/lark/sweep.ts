@@ -4,14 +4,14 @@
 import type { LarkMessage } from "./chat.ts";
 import { aiRests, allowed, ALL, asksAgain, before, befriend, byRemark, DEEP, friends, friendsAgain, friendsRest, mayAsk, mayUse, partsFor, partsOf, passLeft, readable, readNow, spare, stopFriend, STUCK, sweepKey, typedBy, unpassed, unread, unreadable } from "./friends.ts";
 import { groupStudied, stopGroupStudy, studiedChat, studyGroup, studying } from "./group-study.ts";
-import { circleHints } from "./relation.ts";
+import { circleHints, type CircleKind } from "./relation.ts";
 import { partners, type GroupReader } from "./groups.ts";
 import { minutes, paused, tick } from "./know.ts";
 import type { Desk } from "./oncall.ts";
 import { busy, forgetLines } from "./session-lines.ts";
 import { takeContacts } from "./contact.ts";
 import { hasImpressions } from "./impression.ts";
-import { apart, type AppName, appOf, keyOf, metBeside, metDirect, notMet, type Met } from "./people.ts";
+import { apart, hiddenApp, type AppName, appOf, keyOf, metBeside, metDirect, notMet, type Met } from "./people.ts";
 import { dayOf } from "./talk.ts";
 import { messageTime } from "../../wake.ts";
 import { later } from "../later.ts";
@@ -185,9 +185,9 @@ async function look(app: SideApp, room: Room, reader: GroupReader, now: number):
 
 // Only annotate already known direct contacts. Membership is not conversation:
 // never create a person, change closeness, or feed a silent member to the AI.
-export function recordCircle(main:Desk,room:Pick<Room,"chat"|"name">,ids:readonly string[],excluded:ReadonlySet<string>):void {
+export function recordCircle(main:Desk,room:Pick<Room,"chat"|"name">,ids:readonly string[],excluded:ReadonlySet<string>,category?:CircleKind):void {
   const chat=keyOf("wechat",room.chat);
-  const kind=circleHints([{chat,name:room.name}])[0]?.kind;
+  const kind=category ?? circleHints([{chat,name:room.name}])[0]?.kind;
   const roster=new Set(ids.map(id=>keyOf("wechat",id)));
   for (const m of met(main,"wechat")) {
     if (!m.direct || m.no) continue;
@@ -343,4 +343,42 @@ async function renew(main: Desk, app: SideApp, was: Sweep, now: number, list: ()
     }
     put({ rule: RULE, prep: undefined, wait: undefined, people, left: [...was.left!, ...more], total: was.total + more.length });
   })();
+}
+
+// A completed sweep used to retain only speakers. Backfill known contacts
+// without replaying group conversations or starting another AI pass.
+// Queue only identifiers and categories in memory, one group per idle tick.
+type RosterQueue = { owner: string; sweep: number; after: number; pending: { chat: string; category: CircleKind }[] };
+const rosterQueues = new WeakMap<Desk,RosterQueue>();
+export async function refreshCircles(main: Desk, desk: Desk, reader: GroupReader, list: () => Promise<Room[]>, now = Date.now()): Promise<void> {
+  const s = of(main,"wechat"), owner = reader.owner;
+  if (!reader.roster || !owner || desk.ref !== "wechat" || !s?.on || s.owner !== owner || s.left || !s.top || s.again) return;
+  const allowed = () => {
+    const current = of(main,"wechat");
+    return !main.stopping && !paused(main,desk) && !hiddenApp(main,"wechat") && current?.on &&
+      current.id === s.id && current.owner === owner && reader.owner === owner ? current : undefined;
+  };
+  if (!allowed()) return;
+  let queue = rosterQueues.get(main);
+  if (!queue || queue.owner !== owner || queue.sweep !== s.id || (queue.pending.length===0 && now>=queue.after)) {
+    queue={owner,sweep:s.id,after:now+10*60_000,pending:[]};
+    rosterQueues.set(main,queue);
+    const rooms=await list();
+    if (!allowed() || rosterQueues.get(main)!==queue) return;
+    const topics = new Map<string,CircleKind>();
+    for(const room of rooms) if(room.group && room.chat && reader.holds?.(room.chat)!==false){
+      const category=circleHints([room])[0]?.kind;
+      if(category)topics.set(room.chat,category);
+    }
+    queue.pending=Array.from(topics,([chat,category])=>({chat,category}));
+    queue.after=now+DAY;
+  }
+  const next=queue.pending.shift();
+  if(!next || reader.holds?.(next.chat)===false)return;
+  const ids=await reader.roster(next.chat);
+  if (!ids.length || !ids.every(Boolean) || rosterQueues.get(main)!==queue) return;
+  main.db.transaction(()=>{
+    const current=allowed();
+    if(current && reader.holds?.(next.chat)!==false) recordCircle(main,{chat:next.chat,name:""},ids,new Set(current.off??[]),next.category);
+  }).immediate();
 }
