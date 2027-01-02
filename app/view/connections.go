@@ -8,7 +8,7 @@ import (
 	"reflect"
 )
 
-func (m *Model) connections(now func() desk.Known, visit func(string)) {
+func (m *Model) contactContext(now func() desk.Known, visit func(string)) {
 	type summary struct {
 		Hints []desk.CircleHint
 		Pair  *desk.KinPair

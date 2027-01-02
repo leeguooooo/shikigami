@@ -123,7 +123,7 @@ test("explicit remarks and shared topics have separate evidence", () => {
   for (const name of ["王姨", "大姨的邻居", "姨夫群", "游戏群群主", "小学同学群"]) expect(fromRemark(name)).toBeUndefined();
   expect(fromRemark("小学同学")?.kind).toBe("classmate");
   const titles = ["小学二班家长群", "小学同学群", "高中同学群", "大学校友", "游戏群", "业主一家人", "公司大家庭", "亲戚群", "亲友团购", "未知"];
-  expect(titles.map((name) => circleHints([{ name, chat: "x" }])[0]?.kind)).toEqual(["parents", "primaryClass", "classmate", "school", "gaming", "neighbor", "work", "family", undefined, undefined]);
+  expect(titles.map((name): string | undefined => circleHints([{ name, chat: "x" }])[0]?.kind)).toEqual(["parents", "primaryClass", "classmate", "school", "gaming", "neighbor", "work", "family", undefined, undefined]);
   expect(circleHints(["a", "b", "b"].map((chat) => ({ chat, name: "游戏群" })))).toEqual([{ kind: "gaming", count: 2 }]);
   for (const [i, name] of ["秘密亲戚群", "秘密游戏群", "秘密游戏群"].entries()) metBeside(desk, "wechat:g" + i, name, [{ who: HE, name: "大姨", last: NOW }]);
   const view = () => peopleView(desk, [], NOW).people.find((p) => p.id === HE)!;

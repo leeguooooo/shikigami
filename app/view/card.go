@@ -116,7 +116,7 @@ func (w *webbing) card(id string) {
 		ui.Text(func() string { return t.LeftSeen(w.since(now().Left)) }).Style(small, s.Margin(10, 0, 0, 0))
 	})
 	things := w.matters(id)
-	w.connections(now, w.choose)
+	w.contactContext(now, w.choose)
 	w.recall(now)
 	w.theirMap(things, id, func() string { return now().Name })
 	w.reach(now)

@@ -255,3 +255,21 @@ func TestPersonMapFitsSmallWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestFamilyHintsAndPair(t *testing.T) {
+	b := open(t, demo.Normal, pageHome)
+	b.card("p1")
+	b.alter(func(x *desk.Snapshot) {
+		n := *x.Net
+		n.People = slices.Clone(n.People)
+		for i, p := range n.People {
+			if p.ID == "p1" {
+				n.People[i].CircleHints = []desk.CircleHint{{Kind: "primaryClass", Count: 1}, {Kind: "gaming", Count: 2}}
+				n.People[i].KinPair = &desk.KinPair{ID: "p2", Ref: "one", Name: "周叔", Role: "大姨", Other: "姨夫", State: "ask"}
+			}
+		}
+		x.Net = &n
+	})
+	w := b.m.T.Connections()
+	b.has(w.Topics["primaryClass"], w.Topics["gaming"]+" × 2", w.Ask("大姨", "姨夫", "周叔"))
+}
