@@ -7,29 +7,31 @@ import (
 
 // Memory is what the page of it says: matters, and what belongs to them.
 type Memory struct {
-	PhoneSearch, PhoneWaiting        string
-	PhoneAsk, PhoneScope, PhoneFind  string
-	Title, Ask, Open, Settled, Where string
-	None, NoneSub, NoneWith          string
-	With                             func(name string) string
-	All                              string
-	Waits                            func(name string) string
-	Done, Going, Quiet               string
-	Same, SameYes, SameNo, Split     string
-	SplitDone, SameDone, OtherDone   string
-	Came, Steps, People, Places      string
-	ChatNewer, MeetingNewer, Related string
-	ChatChanged, MeetingChanged      string
-	Sessions, Notes                  string
-	Why                              map[string]string
-	Kind                             map[string]string
-	Cut, Rename, NewName, Save       string
-	Forget, Back                     string
-	Answer, Answering, NoAnswer      string
-	From, Found, Weak, NotFound      string
-	NoSecrets                        string
-	Dates                            string
-	OffAI, OffPaused, ChooseAI       string // why nothing new comes in
+	PreviousPage, NextPage, HistoryTotal, HistoryLimited             string
+	ActivityDate, ThisMonth, LastMonth, AllDates, PickDates, NoDates string
+	PhoneSearch, PhoneWaiting                                        string
+	PhoneAsk, PhoneScope, PhoneFind                                  string
+	Title, Ask, Open, Settled, Where                                 string
+	None, NoneSub, NoneWith                                          string
+	With                                                             func(name string) string
+	All                                                              string
+	Waits                                                            func(name string) string
+	Done, Going, Quiet                                               string
+	Same, SameYes, SameNo, Split                                     string
+	SplitDone, SameDone, OtherDone                                   string
+	Came, Steps, People, Places                                      string
+	ChatNewer, MeetingNewer, Related                                 string
+	ChatChanged, MeetingChanged                                      string
+	Sessions, Notes                                                  string
+	Why                                                              map[string]string
+	Kind                                                             map[string]string
+	Cut, Rename, NewName, Save                                       string
+	Forget, Back                                                     string
+	Answer, Answering, NoAnswer                                      string
+	From, Found, Weak, NotFound                                      string
+	NoSecrets                                                        string
+	Dates                                                            string
+	OffAI, OffPaused, ChooseAI                                       string // why nothing new comes in
 	// The map. Alone says why something has nothing around it, by its kind.
 	Mention, Recent, Yours, Empty, Grows string
 	More                                 func(n int) string
@@ -60,6 +62,7 @@ type Whence struct {
 }
 
 var memoryZh = Memory{
+	PreviousPage: "上一页", NextPage: "下一页", HistoryTotal: "共 %d 件", HistoryLimited: "仅显示 %d / %d 件，更新式神可翻页", ActivityDate: "最近进展日期", ThisMonth: "本月", LastMonth: "上月", AllDates: "全部日期", PickDates: "选择起止日期。只看一天就点两次同一天。", NoDates: "这段时间没有进展",
 	PhoneFind: "搜索", PhoneAsk: "搜索与提问", PhoneScope: "只查摘要，不传原话和录音。",
 	PhoneSearch: "搜索事项和进展", PhoneWaiting: "等回复",
 	Title: "记忆", Ask: "问一句，比如「退款那个超时最后怎么定的」", Open: "还没完的", Settled: "最近定下来的", Where: "每天从日报整理一次，只存在这台电脑上。",
@@ -75,7 +78,7 @@ var memoryZh = Memory{
 	Cut:  "断开", Rename: "改名", NewName: "新名字", Save: "保存", Forget: "忘掉", Back: "返回",
 	Answer: "用一句话回答", Answering: "正在写…", NoAnswer: "找到的内容答不了这个问题。", From: "出自", Found: "找到的", Weak: "可能有关", NotFound: "没找到", NoSecrets: "密码和密钥不会记在这里。",
 	Dates: "日程", OffAI: "日报没有开：还没有能用的 AI，所以这里不会更新。", OffPaused: "已全部暂停，日报也停了，这里不会更新。", ChooseAI: "选一个 AI",
-	Mention: "提一件事，比如：退款超时", Recent: "最近在想的", Yours: "你的记忆", Empty: "这里还没有事。写好第一份日报后会有第一件，以后越连越多。", Grows: "每天的日报写好后，这里会多几件事和几个词。",
+	Mention: "提一件事，比如：退款超时", Recent: "记忆线索", Yours: "你的记忆", Empty: "这里还没有事。写好第一份日报后会有第一件，以后越连越多。", Grows: "每天的日报写好后，这里会多几件事和几个词。",
 	More: func(n int) string { return "还有 " + strconv.Itoa(n) + " 个" }, Rest: "图上没画的", Linked: "连着的，和原因", FoundToo: "还找到这些", Words: "词",
 	Together: func(n int) string { return "一起出现在 " + strconv.Itoa(n) + " 件事里" }, In: func(n int, ago string) string {
 		return "在 " + strconv.Itoa(n) + " 件事里，最近一次是" + ago + "。"
@@ -89,6 +92,7 @@ var memoryZh = Memory{
 }
 
 var memoryEn = Memory{
+	PreviousPage: "Previous", NextPage: "Next", HistoryTotal: "Total %d", HistoryLimited: "Showing %d of %d. Update Shikigami to see more.", ActivityDate: "Last activity", ThisMonth: "This month", LastMonth: "Last month", AllDates: "All dates", PickDates: "Choose a start and end date. For one day, select it twice.", NoDates: "No activity in this period",
 	PhoneFind: "Search", PhoneAsk: "Search or ask", PhoneScope: "Only summaries are searched. Quotes and recordings stay on the Mac.",
 	PhoneSearch: "Search topics and progress", PhoneWaiting: "Waiting",
 	Title: "Memory", Ask: "Ask, such as “what did we decide about the refund timeout”", Open: "Still open", Settled: "Settled lately", Where: "Put together once a day from the daily report. It stays on this computer.",
@@ -121,6 +125,7 @@ var memoryEn = Memory{
 }
 
 var memoryJa = Memory{
+	PreviousPage: "前のページ", NextPage: "次のページ", HistoryTotal: "全%d件", HistoryLimited: "%d件を表示中（全%d件）。続きを見るには式神を更新してください。", ActivityDate: "最終更新日", ThisMonth: "今月", LastMonth: "先月", AllDates: "全期間", PickDates: "開始日と終了日を選びます。1日だけなら同じ日を2回選びます。", NoDates: "この期間に更新はありません",
 	PhoneFind: "検索", PhoneAsk: "検索・質問", PhoneScope: "要約だけを検索します。発言の原文や録音は送信しません。",
 	PhoneSearch: "件名や経過を検索", PhoneWaiting: "返答待ち",
 	Title: "記憶", Ask: "例：「返金のタイムアウトは結局どうなった？」", Open: "続いている件", Settled: "最近決まったこと", Where: "日報から 1 日 1 回まとめます。このパソコンにだけ保存します。",
@@ -136,7 +141,7 @@ var memoryJa = Memory{
 	Cut:  "つながりを外す", Rename: "名前を変える", NewName: "新しい名前", Save: "保存する", Forget: "忘れる", Back: "戻る",
 	Answer: "一文で答える", Answering: "書いています…", NoAnswer: "見つかった内容では答えられません。", From: "出典", Found: "見つかったもの", Weak: "関係がありそうなもの", NotFound: "見つかりませんでした", NoSecrets: "パスワードや鍵は、ここには記録しません。",
 	Dates: "予定", OffAI: "日報はオンになっていません。使える AI がないため、ここは更新されません。", OffPaused: "すべて一時停止中です。日報も止まり、ここは更新されません。", ChooseAI: "AI を選ぶ",
-	Mention: "思い出したいこと。例：返金のタイムアウト", Recent: "最近のこと", Yours: "あなたの記憶", Empty: "まだ何もありません。最初の日報ができると 1 件目が入り、その後つながっていきます。", Grows: "日報ができるたびに、件と言葉が増えます。",
+	Mention: "思い出したいこと。例：返金のタイムアウト", Recent: "記憶の手がかり", Yours: "あなたの記憶", Empty: "まだ何もありません。最初の日報ができると 1 件目が入り、その後つながっていきます。", Grows: "日報ができるたびに、件と言葉が増えます。",
 	More: func(n int) string { return "ほか " + strconv.Itoa(n) + " 件" }, Rest: "図にないもの", Linked: "つながりと理由", FoundToo: "ほかに見つかったもの", Words: "言葉",
 	Together: func(n int) string { return strconv.Itoa(n) + " 件に一緒に出てきます" }, In: func(n int, ago string) string {
 		return strconv.Itoa(n) + " 件に出てきます。最近は" + ago + "です。"
@@ -152,6 +157,7 @@ var memoryJa = Memory{
 }
 
 var memoryEs = Memory{
+	PreviousPage: "Anterior", NextPage: "Siguiente", HistoryTotal: "Total %d", HistoryLimited: "Se muestran %d de %d. Actualiza Shikigami para ver más.", ActivityDate: "Última actividad", ThisMonth: "Este mes", LastMonth: "Mes pasado", AllDates: "Todas las fechas", PickDates: "Elige el inicio y el fin. Para un solo día, selecciónalo dos veces.", NoDates: "Sin actividad en este período",
 	PhoneFind: "Buscar", PhoneAsk: "Buscar o preguntar", PhoneScope: "Solo se consultan resúmenes. Las citas y grabaciones se quedan en el Mac.",
 	PhoneSearch: "Buscar asuntos y avances", PhoneWaiting: "En espera",
 	Title: "Memoria", Ask: "Pregunta, por ejemplo «¿qué decidimos sobre los reembolsos?»", Open: "Sin terminar", Settled: "Decidido hace poco", Where: "Se prepara una vez al día a partir del informe diario. No sale de este ordenador.",
@@ -167,7 +173,7 @@ var memoryEs = Memory{
 	Cut:  "Separar", Rename: "Cambiar nombre", NewName: "Nombre nuevo", Save: "Guardar", Forget: "Olvidar", Back: "Volver",
 	Answer: "Responder en una frase", Answering: "Escribiendo…", NoAnswer: "Lo encontrado no responde a esto.", From: "De", Found: "Encontrado", Weak: "Puede tener que ver", NotFound: "No se ha encontrado nada", NoSecrets: "Aquí nunca se guardan contraseñas ni claves.",
 	Dates: "Fechas", OffAI: "El informe diario no está activo: no hay ninguna IA disponible. Aquí no entra nada nuevo.", OffPaused: "Todo está en pausa, también el informe diario. Aquí no entra nada nuevo.", ChooseAI: "Elegir una IA",
-	Mention: "Menciona algo, por ejemplo: reembolsos", Recent: "Lo más reciente", Yours: "Tu memoria", Empty: "Aún no hay nada. El primer informe diario trae el primer asunto, y a partir de ahí se van enlazando más.", Grows: "Cada informe diario añade aquí algunos asuntos y palabras.",
+	Mention: "Menciona algo, por ejemplo: reembolsos", Recent: "Pistas de memoria", Yours: "Tu memoria", Empty: "Aún no hay nada. El primer informe diario trae el primer asunto, y a partir de ahí se van enlazando más.", Grows: "Cada informe diario añade aquí algunos asuntos y palabras.",
 	More: func(n int) string { return strconv.Itoa(n) + " más" }, Rest: "Fuera del mapa", Linked: "Enlaces y motivo", FoundToo: "También encontrado", Words: "Palabras",
 	Together: func(n int) string { return "Juntos en " + strconv.Itoa(n) + " asuntos" }, In: func(n int, ago string) string {
 		if n == 1 {

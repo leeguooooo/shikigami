@@ -139,3 +139,19 @@ shikigami recall forget <id>
 Everything is in `~/.shikigami/oncall/memory.sqlite` on this computer, and what was kept from recordings in `meetings.sqlite` beside it, readable by you alone. None of it is in the anonymous counts. Text that looks like a password, a key or a code is left out, so it cannot be found here either.
 
 Searching uses no AI. Only the button for a short answer gives the entries that were found to the AI you chose for sorting.
+
+## A decision draft for one attendee
+
+Use `shikigami recall <words> --json` to find the meeting reference. Run `shikigami minutes decisions <ref>` for decision positions and IDs only. In a session, request one local draft for a covered Lark direct chat.
+
+```sh
+shikigami lark oncall memory cite <decision-id> person <name>
+```
+
+The person must uniquely match an explicit attendee and the chat account. The meeting must have a known time within the last 120 days. Groups, sensitive content and uncertain decisions are excluded. The request omits the decision text. After the owner approves in the app or in Lark, the same session may repeat the command once within 30 minutes of the original request. Review the dated draft against any later changes. The command never sends a message or releases the whole meeting, original audio or supporting quotes.
+
+## Older matters and shared groups
+
+The list exposes the full indexed history. On desktop, choose a date range or browse 40 matters per page. On a paired phone, select a month and load 30 visible matters at a time. Dates refer to the latest activity on each matter. The map samples recent topics, long-running work, unresolved questions and recurring people or projects.
+
+With WeChat learning already on, a completed sweep can refresh group categories one group at a time. Only known direct contacts get these membership hints. No additional message history is needed. A shared family, school or gaming group does not establish kinship or friendship. Exact kinship labels may suggest a couple. Confirm, reject or undo that link on the card without merging the contacts.

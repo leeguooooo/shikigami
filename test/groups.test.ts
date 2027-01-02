@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { LarkMessage } from "../src/platforms/lark/chat.ts";
 import { countGroup, groupDue, partners, type GroupReader } from "../src/platforms/lark/groups.ts";
+import { refreshCircles } from "../src/platforms/lark/sweep.ts";
 import { forget } from "../src/platforms/lark/know.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
-import { circleOf, metIn, persons } from "../src/platforms/lark/people.ts";
+import { circleOf, metIn, metDirect, persons } from "../src/platforms/lark/people.ts";
 import { People, peopleView } from "../src/platforms/lark/people-view.ts";
 import { WechatApi, WechatDesk } from "../src/platforms/oncall-wechat.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
@@ -88,4 +89,24 @@ test("taken back while it was read: nothing is noted; one that cannot be read is
   cover(true);
   await countGroup(main, wechat, { ...reader, group: async () => { throw Error("closed"); } }, NOW);
   expect([groupDue(main, wechat, NOW + MIN), groupDue(main, wechat, NOW + 60 * MIN)]).toEqual([false, true]);
+});
+
+test("a completed sweep refreshes only recognizable groups without reading messages or creating strangers", async()=>{
+  const key="wechat:wx_lin";
+  metDirect(main,{who:key,name:"Lin",last:NOW-1},key);
+  main.set("sweep",{on:true,id:NOW-1,top:[key],owner:ME});
+  const list=async()=>["小学同学群","开黑群","临时群"].map((name,i)=>({chat:"g"+i,name,group:true,at:NOW}));
+  const requests:string[]=[];
+  const source={...reader,roster:async(chat:string)=>{requests.push(chat);return ["wx_lin","wx_unknown"]}};
+  await refreshCircles(main,wechat,source,list,NOW);
+  expect(requests).toEqual(["g0"]);
+  expect(metIn(main.db)[0]?.circleRooms).toEqual({"wechat:g0":"primaryClass"});
+  await refreshCircles(main,wechat,source,list,NOW+20000);
+  await refreshCircles(main,wechat,source,list,NOW+40000);
+  expect(requests).toEqual(["g0","g1"]);
+  expect(metIn(main.db)).toHaveLength(1);
+  expect(read).toEqual([]);
+  const stop={...reader,roster:async()=>{main.set("sweep",null);return ["wx_other"]}};
+  await refreshCircles(main,wechat,stop,list,NOW+2*86400000);
+  expect(metIn(main.db)[0]?.circleRooms?.["wechat:g0"]).toBe("primaryClass");
 });

@@ -15,7 +15,7 @@ import type { Exec } from "../src/platforms/lark/oncall-jump.ts";
 import { items, put } from "../src/platforms/lark/board.ts";
 import { openAsks, toChat } from "../src/platforms/lark/oncall-ask.ts";
 import type { Paused } from "../src/platforms/lark/oncall-controls.ts";
-import { link, move } from "../src/platforms/lark/people.ts";
+import { link, move, setApart } from "../src/platforms/lark/people.ts";
 import { facts, setTag } from "../src/platforms/lark/know.ts";
 import type { Plan, Target } from "../src/platforms/lark/oncall-policy.ts";
 import { Desk } from "../src/platforms/lark/oncall.ts";
@@ -1955,4 +1955,26 @@ test("manual AI refresh joins an unchanged sign-in poll and still looks for mode
   release();
   await Promise.all([poll, refresh]);
   expect(calls).toBe(2);
+});
+
+test("family confirmation is shared by the two cards; stale decisions cannot merge accounts",async()=>{
+  const a="wechat:wxid_one",b="wechat:wxid_two";
+  setApart(desk,a,"林","relation","大姨",now);
+  setApart(desk,b,"周","relation","姨夫",now);
+  await phoneHello();
+  const read=async(key:string)=>(await send({do:"person",key,details:true})).ok.person;
+  const proposal=(await read(a)).kinPair;
+  expect(proposal).toMatchObject({state:"ask",id:b});
+  const answer=(text:string)=>edit({do:"pp-kin",id:proposal.ref,text});
+  expect(await answer("yes")).toHaveProperty("ok");
+  expect((await read(b)).kinPair).toMatchObject({state:"yes",id:a});
+  expect(await answer("no")).toHaveProperty("error");
+  const reset=await answer("reset");
+  expect((await read(a)).kinPair.state).toBe("yes");
+  expect(await confirm(reset.ask!.question)).toHaveProperty("ok");
+  await send({id:1,do:"hello",protocol:PROTOCOL,people:true});
+  expect(await act("pp-kin",{id:proposal.ref,text:"no"})).toHaveProperty("ok");
+  await phoneHello();
+  expect((await read(b)).kinPair.state).toBe("no");
+  expect((await read(b)).id).toBe(b);
 });

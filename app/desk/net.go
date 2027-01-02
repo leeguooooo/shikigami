@@ -135,7 +135,9 @@ const (
 
 // Known is a person, with one side for every account.
 type Known struct {
-	ID, Name string
+	KinPair     *KinPair
+	CircleHints []CircleHint
+	ID, Name    string
 	// Talk is how much the user talks to them. Nil: not counted.
 	Talk     *Talk
 	Groups   int // how many have both of them
@@ -352,6 +354,7 @@ const (
 	// ID: keys, with commas, or of a duty, contact or moment its own; Tag: what;
 	// Person: the boss. Without a Text it goes. By a key, Tag recall adds a moment
 	// and phone or email a contact; moment-first takes no Text.
+	NoteKin    Verb = "pp-kin"
 	NoteSet    Verb = "pp-set"
 	NoteLink   Verb = "pp-link"
 	NotePart   Verb = "pp-part"
@@ -432,4 +435,11 @@ func (k Known) In(c Circle) bool {
 		}
 	}
 	return false
+}
+
+// KinPair is a separate relationship between two people, not an account merge.
+type KinPair struct{ Ref, ID, Name, Role, Other, State string }
+type CircleHint struct {
+	Kind  string
+	Count int
 }

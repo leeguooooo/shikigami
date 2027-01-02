@@ -1,6 +1,7 @@
 // The user's own notes in drafts: only what they released, only where they released it. All notes here are made up.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { Meetings } from "../src/meetings.ts";
 import { dirname, join } from "node:path";
 import { OncallApi } from "../src/platforms/lark/oncall-api.ts";
 import { decide, openAsks } from "../src/platforms/lark/oncall-ask.ts";
@@ -196,4 +197,89 @@ test("WeChat keeps its own list and has no colleagues", async () => {
     expect((await recalled(wechat, "oc_team", "Team", ASK)).text).toContain("shop-test");
     expect(releases(desk)).toHaveLength(1);
   } finally { wechat.db.close(); }
+});
+
+
+function decision(text = "蓝桥发布改在周五", who = "Lin", kind: "decided" | "open" = "decided") {
+  desk.set("person:lin", {id:"lin",name:"Lin",accounts:[{key:LIN,app:"lark",name:"Lin"}]});
+  const store = new Meetings(join(dirname(desk.db.filename),"meetings.sqlite"));
+  try {
+    return store.put({id:"record1", title:"蓝桥例会",version:"first",at:new Date(Date.now()-60000).toISOString(),exact:true,
+      seconds:null,place:null,source:{app:"wetype",name:"WeType"},text:"参会人："+who,tasks:[],decisions:[],skipped:false},
+      [{kind,text,quote:"private supporting quote",who:"",due:""}],Date.now())[0]!.id;
+  } finally {store.close();}
+}
+test("meeting draft is for one approved participant, session and decision only", async () => {
+  const id = decision(), args = ["cite", id, "person", "Lin"];
+  const q = JSON.parse(await say(...args));
+  const a = openAsks(desk)[0]!;
+  expect(q.waiting).toBe(a.id);
+  expect(a.text).not.toContain("蓝桥");
+  expect(await say(...args)).toContain(a.id);
+  decide(desk,a.id,"yes","tab");
+  const draft = await say(...args);
+  expect(JSON.parse(draft)).toMatchObject({reviewRequired:true,recipient:"Lin",meeting:"蓝桥例会",decision:"蓝桥发布改在周五"});
+  expect(JSON.parse(draft).draft).toContain("蓝桥例会");
+  expect(draft).not.toContain("private supporting quote");
+  await expect(say(...args)).rejects.toThrow();
+  expect((await recalled(desk,direct.chat,direct.name,"蓝桥发布")).text).toBe("");
+  expect(sent).toEqual([]);
+  expect(prompts).toEqual([]);
+});
+test("meeting draft cannot travel to a group, a namesake or a person outside the roster",async()=>{
+  const id = decision();
+  await expect(say("cite",id,"group","Lin")).rejects.toThrow();
+  await expect(say("cite",id,"person","Owen")).rejects.toThrow();
+  desk.set("person:other",{id:"other",name:"Lin",accounts:[{key:"ou_other",app:"lark",name:"Lin"}]});
+  await expect(say("cite",id,"person","Lin")).rejects.toThrow();
+  expect(openAsks(desk)).toHaveLength(0);
+});
+test("meeting draft cannot use uncertain, sensitive or deleted decisions",async()=>{
+  for (const args of [["也许周五"],["新的密码是 123456"],["发布计划","Owen"],["待确认事项","Lin","open"],["private supporting quote"]] as [string, string?, ("open"|"decided")?][]){
+    const id=decision(args[0],args[1],args[2]);
+    await expect(say("cite",id,"person","Lin")).rejects.toThrow();
+  }
+  const id=decision();
+  await say("cite",id,"person","Lin");
+  decide(desk,openAsks(desk)[0]!.id,"yes","tab");
+  const store=new Meetings(join(dirname(desk.db.filename),"meetings.sqlite"));
+  try{store.forget("record1");}finally{store.close();}
+  await expect(say("cite",id,"person","Lin")).rejects.toThrow();
+});
+
+test("a session's chat answer or a refusal does not release a decision", async () => {
+  const args = ["cite",decision(),"person","Lin"];
+  await say(...args);
+  decide(desk,openAsks(desk)[0]!.id,"yes","chat");
+  await expect(say(...args)).rejects.toThrow();
+  const next = ["cite",decision("蓝桥改在周六发布"),"person","Lin"];
+  await say(...next);
+  decide(desk,openAsks(desk)[0]!.id,"no","tab");
+  await expect(say(...next)).rejects.toThrow();
+});
+
+test("a changed attendee or expired permission cannot deliver an approved draft", async () => {
+  const args = ["cite",decision(),"person","Lin"];
+  await say(...args);
+  const q=openAsks(desk)[0]!;
+  decide(desk,q.id,"yes","tab");
+  const later=await lines(()=>memory(desk,args,desk,()=>"claude-one",q.at+31*60_000));
+  expect(JSON.parse(later)).not.toHaveProperty("decision");
+  desk.set("person:lin",null);
+  await expect(say(...args)).rejects.toThrow();
+});
+
+test("a discovered direct room is eligible only while covered and a stale open request is replaced", async () => {
+  const id=decision(), args=["cite",id,"person","Lin"];
+  desk.set("plan",{...desk.plan(),targets:{},allSince:1});
+  desk.set("room:oc_lin",{target:direct});
+  const q=JSON.parse(await say(...args));
+  const now=Date.now()+31*60_000;
+  const retry=()=>lines(()=>memory(desk,args,desk,()=>"claude-one",now));
+  const next=JSON.parse(await retry());
+  expect(next.waiting).not.toBe(q.waiting);
+  expect(openAsks(desk).map(x=>x.id)).toEqual([next.waiting]);
+  decide(desk,next.waiting,"yes","tab",undefined,now);
+  desk.set("plan",{...desk.plan(),excluded:[direct.chat]});
+  await expect(retry()).rejects.toThrow();
 });

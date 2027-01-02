@@ -26,6 +26,7 @@ type Rememberer interface {
 type Memory struct{}
 
 type Things struct {
+	Months  []string // Calendar months of visible phone results on the paired Mac.
 	Matters []Thing
 	Total   int
 	// Pair may be one matter, which only the user can tell; nil if there is
@@ -213,4 +214,26 @@ type LibraryPage struct {
 // PhoneEditor is separate from Do. A paired phone cannot issue desktop actions.
 type PhoneEditor interface {
 	EditPhone(context.Context, Action) (*Question, error)
+}
+
+// MemoryRange uses zero-based pages and inclusive local dates of last activity.
+// Empty dates select all time.
+type MemoryRange struct {
+	Page  int    `json:"page"`
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+type MemoryHistory struct {
+	MemoryRange
+	Pages int
+}
+
+type HistoryPage struct {
+	Things
+	History *MemoryHistory // nil when an older service ignored the range
+}
+
+type HistoryReader interface {
+	HistoryThings(context.Context, string, MemoryRange) (HistoryPage, error)
 }

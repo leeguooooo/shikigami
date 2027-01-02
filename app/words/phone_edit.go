@@ -22,6 +22,9 @@ func (t *Text) PhoneQuestion(a desk.Action) Question {
 	case desk.NotePart, desk.SplitThing:
 		title = [4]string{"Split %s?", "确认拆分%s？", "%s を分けますか？", "¿Separar %s?"}
 		action = [4]string{"Split", "拆分", "分ける", "Separar"}
+	case desk.NoteKin:
+		title = [4]string{"Reset the relationship for %s?", "清除%s的关系确认？", "%s の関係をリセットしますか？", "¿Restablecer la relación de %s?"}
+		action = [4]string{"Reset", "清除", "リセット", "Restablecer"}
 	case desk.NoteSet, desk.NameThing:
 		if a.Text == "" || a.Text == "-" {
 			title = [4]string{"Clear this value for %s?", "清除%s的这项内容？", "%s のこの項目を消しますか？", "¿Borrar este dato de %s?"}

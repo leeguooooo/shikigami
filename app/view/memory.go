@@ -25,6 +25,7 @@ type memoed struct {
 	Who, Name string // those of one person
 	Open      string // the ID of the matter that is open
 	List      desk.Things
+	History   *desk.MemoryHistory
 	One       desk.Thing
 	Hits      []desk.Hit
 	Said      desk.Said
@@ -114,9 +115,9 @@ func (m *Model) readMemory() {
 			got, err := r.Thing(ctx, now.Open)
 			return func(x *memoed) { x.One = got }, err
 		}
-		got, err := r.Things(ctx, now.Who)
+		got, err := historyPage(ctx, r, now.Who, now.span())
 		if err != nil || now.Who != "" {
-			return func(x *memoed) { x.List, x.Read = got, true }, err
+			return func(x *memoed) { x.setHistory(got) }, err
 		}
 		way := now.Way
 		around, err := middle(ctx, r, way)
@@ -127,7 +128,7 @@ func (m *Model) readMemory() {
 				around, err = middle(ctx, r, nil)
 			}
 		}
-		return func(x *memoed) { x.List, x.Read = got, true; x.mapped(way, around) }, err
+		return func(x *memoed) { x.setHistory(got); x.mapped(way, around) }, err
 	})
 }
 
@@ -251,20 +252,23 @@ func (m *Model) things() {
 func (m *Model) thingList(ask func()) {
 	t := m.T.Memory
 	m.column(t.Title, m.mapOrList)
-	m.sheet(func() {
-		m.noReport()
-		ui.Column().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
-			searchField(m.memoAsk).Placeholder(t.Ask).OnSubmit(ask).Label(t.Title).Style(s.Height(34))
-			ui.Show(func() bool { return m.memo.Get().Found == "" }, func() {
-				ui.Box().Style(s.Padding(0, 4)).Children(func() { ui.Text(t.Where).Style(small) })
+	// A new page starts at the top, even when requested from the footer.
+	ui.DynamicOn(func() desk.MemoryRange { return m.memo.Get().span() }, func(_ desk.MemoryRange) {
+		m.sheet(func() {
+			m.noReport()
+			ui.Column().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
+				searchField(m.memoAsk).Placeholder(t.Ask).OnSubmit(ask).Label(t.Title).Style(s.Height(34))
+				ui.Show(func() bool { return m.memo.Get().Found == "" }, func() {
+					ui.Box().Style(s.Padding(0, 4)).Children(func() { ui.Text(t.Where).Style(small) })
+				})
 			})
-		})
-		ui.DynamicOn(func() bool { return strings.TrimSpace(m.memoAsk.Get()) != "" }, func(asking bool) {
-			if asking {
-				m.lookedUp(ask, false)
-				return
-			}
-			m.allThings()
+			ui.DynamicOn(func() bool { return strings.TrimSpace(m.memoAsk.Get()) != "" }, func(asking bool) {
+				if asking {
+					m.lookedUp(ask, false)
+					return
+				}
+				m.allThings()
+			})
 		})
 	})
 }
@@ -330,6 +334,7 @@ func (m *Model) allThings() {
 			m.alike(*ui.Untrack(m.memo.Get).List.Pair)
 		}
 	})
+	m.historyControls(false)
 	const open, settled, asleep = 0, 1, 2
 	at := func(x desk.Thing) int {
 		switch {
@@ -365,6 +370,7 @@ func (m *Model) allThings() {
 			})
 		})
 	}
+	m.historyControls(true)
 	m.nameless(t.Dropped, t.PutBack, func() []desk.Term {
 		if x := m.memo.Get(); x.Who == "" {
 			return x.Map.Dropped
@@ -372,6 +378,10 @@ func (m *Model) allThings() {
 		return nil
 	})
 	ui.Show(func() bool { x := m.memo.Get(); return x.Read && len(x.List.Matters) == 0 }, func() {
+		if m.memo.Peek().span().Start != "" {
+			nothing(icons.Brain, t.NoDates, "", nil)
+			return
+		}
 		ui.DynamicOn(func() bool { return m.memo.Get().Who != "" }, func(one bool) {
 			if one {
 				nothing(icons.Brain, t.NoneWith, "", nil)

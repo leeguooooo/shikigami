@@ -351,13 +351,127 @@ test("a session uses what was allowed for its own project, not for one that it n
   expect(out.join()).toContain("The user is asked");
 });
 test("the project of a session is that of the folder it was opened in, wherever its command runs", () => {
-  const claude = tempDir("site-claude-"), repo = join(import.meta.dir, "..");
+  const claude = tempDir("site-claude-"), repo = join("/", "synthetic-project", "Atlas");
   mkdirSync(join(claude, "sessions"));
   writeFileSync(join(claude, "sessions", "77.json"), JSON.stringify({ pid: 77, sessionId: "aaaa0001-1111-4222-8333-444444444444", cwd: claude }));
   writeFileSync(join(claude, "sessions", "78.json"), "{");
   expect(openedIn(ONE, claude)).toBe(claude);
   expect(projectHere(ONE, repo, claude)).toBe(""); // it went there, and is not from there
   expect(openedIn(TWO, claude)).toBeUndefined();
-  expect(projectHere(TWO, repo, claude)).not.toBe("");
+  expect(projectHere(TWO, repo, claude)).toBe("Atlas");
   expect(openedIn("codex-aaaa0001", claude)).toBeUndefined();
+});
+
+test("two connections on one browser create one verification and consume the confirmation once", async () => {
+  const other = new Desk(undefined, directory);
+  other.api.identity = () => "";
+  other.exec = async () => "{}";
+  const retry = () => signin(other, ["tab1", "--why", "retry"], () => ONE, { here: "Atlas", run, wait: tick });
+  const origin = "https://" + HUB.host;
+  try {
+    page = { success: true, data: { needs: true, origin } };
+    const [first, second] = await Promise.allSettled([go(), retry()]);
+    expect(first).toMatchObject({ status: "rejected", reason: expect.objectContaining({ message: expect.stringContaining("waits for the user") }) });
+    expect(second).toMatchObject({ status: "rejected", reason: expect.objectContaining({ message: expect.stringContaining("running") }) });
+    expect(open()).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    const id = open()[0]!.id;
+    decide(desk, id, "yes", "tab");
+    await expect(go({ me: TWO })).rejects.toThrow("Another session");
+    page = { success: true, data: { alreadySignedIn: true, origin } };
+    const check = go();
+    await expect(retry()).rejects.toThrow("running");
+    expect(await check).toContain("original site");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain(origin);
+    expect(desk.get<Ask>("ask:" + id)?.verification?.checked).toBe(true);
+  } finally { other.db.close(); }
+});
+
+for (const state of ["open", "yes"] as const) test("an abandoned " + state + " verification expires without polling and never grants another owner access", async () => {
+  at(BANK);
+  await go();
+  give(open()[0]!, "once");
+  result = { success: true, data: { needs: true } };
+  await expect(go()).rejects.toThrow("waits for the user");
+  const id = open()[0]!.id;
+  if (state === "yes") decide(desk, id, "yes", "tab");
+  later(30 * MIN);
+  const count = calls.length;
+  await expect(go({ me: TWO })).rejects.toThrow("expired");
+  expect(calls).toHaveLength(count);
+  expect(decide(desk, id, "yes", "tab")).toBe(false);
+  later(DAY);
+  expect(await go({ me: TWO })).toContain("The user is asked");
+  expect(open()).toHaveLength(1);
+  expect(open()[0]!.site?.at).toEqual(BANK);
+  expect(calls.filter(c => !c.includes("--check"))).toHaveLength(1);
+});
+
+test("a delayed browser response cannot finish an expired verification", async () => {
+  const origin = "https://" + HUB.host;
+  page = { success: true, data: { needs: true, origin } };
+  await expect(go()).rejects.toThrow("waits for the user");
+  const id = open()[0]!.id;
+  decide(desk, id, "yes", "tab");
+  later(29 * MIN);
+  page = { success: true, data: { alreadySignedIn: true, origin } };
+  await expect(signin(desk, ["tab1", "--why", "check"], () => ONE, {
+    here: "Atlas", run: async args => { later(MIN); return run(args); },
+  })).rejects.toThrow("no longer active");
+  expect(desk.get<Ask>("ask:" + id)?.verification?.checked).toBeUndefined();
+});
+
+test("a redirect cannot present a challenge as belonging to the approved site", async () => {
+  await go();
+  give(open()[0]!, "once");
+  result = { success: true, data: { needs: true, url: "https://" + OTHER.host + "/private" } };
+  await expect(go()).rejects.toThrow("not confirmed");
+  expect(open()).toHaveLength(0);
+});
+
+test("missing tools give installation steps without trying another manager", async () => {
+  const args = ["tab1", "--why", "check"];
+  const options = { here: "Atlas", installed: () => false, run, wait: tick, print: () => {} };
+  await expect(signin(desk, args, () => ONE, { ...options, manager: "bitwarden" })).rejects.toThrow(/Tools.*bitwarden-use/);
+  expect(calls).toHaveLength(0);
+  await signin(desk, args, () => ONE, { ...options, manager: "1password" });
+  expect(calls[0]).toContain("--1password");
+  await expect(signin(desk, args, () => ONE, { ...options, manager: "1password",
+    run: async () => ({ code: 127, stdout: "", stderr: "private" }),
+  })).rejects.toThrow(/Tools.*chrome-use/);
+});
+
+test("a stalled check loses its lock and cannot release its replacement", async () => {
+  page = { success: true, data: { needs: true, origin: "https://" + HUB.host } };
+  const paused = () => {
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; });
+    const task = signin(desk, ["tab1", "--why", "check"], () => ONE, {
+      here: "Atlas", run: async args => { await gate; return run(args); },
+    });
+    return { task, resume };
+  };
+  const stale = paused();
+  later(11 * MIN);
+  const fresh = paused();
+  stale.resume();
+  await expect(stale.task).rejects.toThrow("expired");
+  await expect(go()).rejects.toThrow("running");
+  expect(open()).toHaveLength(0);
+  fresh.resume();
+  await expect(fresh.task).rejects.toThrow("waits for the user");
+  expect(open()).toHaveLength(1);
+});
+
+test("a late yes after midnight does not extend yesterday's verification deadline", async () => {
+  page = {success:true,data:{needs:true,origin:"https://"+HUB.host}};
+  await expect(go()).rejects.toThrow("waits for the user");
+  const id=open()[0]!.id;
+  later(2*DAY);
+  decide(desk,id,"yes","tab");
+  const before=calls.length;
+  await expect(go()).rejects.toThrow("waits for the user");
+  expect(calls.length).toBe(before+1);
+  expect(open()[0]!.id).not.toBe(id);
 });

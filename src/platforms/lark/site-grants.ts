@@ -67,6 +67,28 @@ export const entries = (desk: Desk, from = 0, to = Infinity): Entry[] => (desk.g
 /** Until when nobody signs in there by itself, after a time that did not work. */
 export const heldUntil = (desk: Desk, host: string, at = Date.now()): number | undefined => { const u = desk.get<number | null>(HELD + host); return typeof u === "number" && u > at ? u : undefined; };
 
+/** One command per browser, including the first check before a site is known.
+ * Do not hold SQLite open across browser calls. Allow two browser timeouts plus
+ * app/notification time, and fence a suspended process after another takes over. */
+export async function withBrowser(desk: Desk, tab: string, now: () => number, work: (active: () => void) => Promise<void>): Promise<void> {
+  const k = "signin-running:" + tab, token = randomUUID();
+  const current = () => desk.get<{ token: string; until: number } | null>(k);
+  desk.db.transaction(() => {
+    if ((current()?.until ?? 0) > now()) throw Error("Another sign-in check is running in this browser. Do not submit the form again.");
+    desk.set(k, { token, until: now() + 2 * RUN_MS });
+  }).immediate();
+  try {
+    await work(() => {
+      const lock = current();
+      if (lock?.token !== token || lock.until <= now()) throw Error("Sign-in check expired. Check the original page before continuing.");
+    });
+  } finally {
+    desk.db.transaction(() => {
+      if (current()?.token === token) desk.db.run("delete from local where k=?", [k]);
+    }).immediate();
+  }
+}
+
 export type Leave = { ok: true; grant: string; done: (r: Result) => void } | { ok: false; why: "ask" | "held" | "busy" | "app" };
 /** For the command of a session: whether it may sign in there now. */
 export async function mayEnter(desk: Desk, owner: string, project: string, site: Site, wait: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms), now: () => number = Date.now): Promise<Leave> {

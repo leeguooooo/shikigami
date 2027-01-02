@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { redact } from "../../report.ts";
 import { clean, key } from "./duty.ts";
 import { traitsIn } from "./card.ts";
-import type { Kind, Relation, Why } from "./relation.ts";
+import type { CircleKind, Kind, Relation, Why } from "./relation.ts";
 
 export const APPS = ["lark", "wechat", "dingtalk", "slack", "telegram", "whatsapp", "douyin", "xiaohongshu", "weibo", "discord", "github", "mail"] as const;
 export type AppName = (typeof APPS)[number];
@@ -131,7 +131,7 @@ export function setApart(desk: Store, k: string, name: string, what: ApartWhat, 
 }
 
 /** Who was in the chats that were read: directly, or only among others. */
-export interface Met { who: string; name: string; chats: string[]; direct: boolean; last: number; /** Beside Lark: the names of those groups. */ groups?: Record<string, string>; /** In Lark: the names of those groups, as they were read. */ rooms?: Record<string, string>; /** There, on which of the last days the user wrote to them directly. */ days?: string[]; /** And on which they talked with each other in a group. */ among?: string[]; /** The user does not want them noted. */ no?: true }
+export interface Met { circleRooms?: Record<string,CircleKind>; who: string; name: string; chats: string[]; direct: boolean; last: number; /** Beside Lark: the names of those groups. */ groups?: Record<string, string>; /** In Lark: the names of those groups, as they were read. */ rooms?: Record<string, string>; /** There, on which of the last days the user wrote to them directly. */ days?: string[]; /** And on which they talked with each other in a group. */ among?: string[]; /** The user does not want them noted. */ no?: true }
 /** When the user had everything forgotten: nothing from before is read out of a group again. */
 export const FORGOT = "forgot";
 /** spoke: on which days somebody turned to the user there, by a mention or an answer. */
@@ -140,7 +140,7 @@ export function meeting(desk: Store, people: { who: string; name: string }[], ch
   for (const p of others) {
     const old = desk.get<Met | null>("met:" + p.who);
     const chats = [...new Set([...(old?.chats ?? []), chat])].slice(-20), rooms = Object.fromEntries(Object.entries({ ...old?.rooms, ...(name ? { [chat]: name } : {}) }).filter(([c]) => chats.includes(c)));
-    desk.set("met:" + p.who, { who: p.who, name: at >= (old?.last ?? 0) ? p.name : old!.name, chats, ...(Object.keys(rooms).length ? { rooms } : {}), direct: old?.direct === true || (others.length === 1 && people.length === 2), last: Math.max(old?.last ?? 0, at), ...(old?.among || spoke?.has(p.who) ? { among: ninety(old?.among, spoke?.get(p.who)) } : {}) } satisfies Met);
+    desk.set("met:" + p.who, { ...(old?.circleRooms ? {circleRooms:old.circleRooms} : {}), who: p.who, name: at >= (old?.last ?? 0) ? p.name : old!.name, chats, ...(Object.keys(rooms).length ? { rooms } : {}), direct: old?.direct === true || (others.length === 1 && people.length === 2), last: Math.max(old?.last ?? 0, at), ...(old?.among || spoke?.has(p.who) ? { among: ninety(old?.among, spoke?.get(p.who)) } : {}) } satisfies Met);
   }
 }
 /** Those who talk with the user in a group beside Lark (groups.ts). */
@@ -149,7 +149,7 @@ export function metBeside(desk: Store, chat: string, name: string, people: { who
     const old = desk.get<Met | null>("met:" + p.who);
     if (old?.no) continue;
     const chats = [...new Set([...(old?.chats ?? []), chat])].slice(-20);
-    desk.set("met:" + p.who, { who: p.who, name: p.name, chats, direct: old?.direct === true, last: Math.max(old?.last ?? 0, p.last), groups: Object.fromEntries(chats.filter((c) => c === chat || old?.groups?.[c] !== undefined).map((c) => [c, c === chat ? name : old?.groups?.[c] ?? ""])), ...(old?.days ? { days: old.days } : {}), among: ninety(old?.among, p.days) } satisfies Met);
+    desk.set("met:" + p.who, { ...(old?.circleRooms ? {circleRooms:old.circleRooms} : {}), who: p.who, name: p.name, chats, direct: old?.direct === true, last: Math.max(old?.last ?? 0, p.last), groups: Object.fromEntries(chats.filter((c) => c === chat || old?.groups?.[c] !== undefined).map((c) => [c, c === chat ? name : old?.groups?.[c] ?? ""])), ...(old?.days ? { days: old.days } : {}), among: ninety(old?.among, p.days) } satisfies Met);
   }
 }
 const ninety = (a: readonly string[] = [], b: readonly string[] = []): string[] => [...new Set([...a, ...b])].sort().slice(-90);
@@ -157,7 +157,7 @@ const ninety = (a: readonly string[] = [], b: readonly string[] = []): string[] 
 export function metDirect(desk: Store, p: { who: string; name: string; last: number; days?: readonly string[] }, chat: string): void {
   const old = desk.get<Met | null>("met:" + p.who);
   if (old?.no) return;
-  desk.set("met:" + p.who, { who: p.who, name: p.name, chats: [...new Set([...(old?.chats ?? []), chat])].slice(-20), direct: true, last: Math.max(old?.last ?? 0, p.last), groups: old?.groups ?? {}, days: ninety(old?.days, p.days), ...(old?.among ? { among: old.among } : {}) } satisfies Met);
+  desk.set("met:" + p.who, { ...(old?.circleRooms ? {circleRooms:old.circleRooms} : {}), who: p.who, name: p.name, chats: [...new Set([...(old?.chats ?? []), chat])].slice(-20), direct: true, last: Math.max(old?.last ?? 0, p.last), groups: old?.groups ?? {}, days: ninety(old?.days, p.days), ...(old?.among ? { among: old.among } : {}) } satisfies Met);
 }
 /** It turned out that only sessions wrote to them in that chat. */
 export function notMet(desk: Store, who: string, chat: string): void {

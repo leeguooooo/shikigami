@@ -13,7 +13,7 @@ import type { Desk } from "./oncall.ts";
 import { draftState } from "./oncall-policy.ts";
 import { takeContacts } from "./contact.ts";
 import { GIST_FORM, hasImpressions, mergeNotes, MOMENTS_FORM, momentsPart, takeMoments, type Shown } from "./impression.ts";
-import { apart, appOf, circleOf, HOME, metIn, setApart, type ApartWhat, type AppName } from "./people.ts";
+import { apart, appOf, circleOf, HOME, hiddenApp, metIn, setApart, type ApartNote, type ApartWhat, type AppName } from "./people.ts";
 import { takeOwn, wishPrompt } from "./own.ts";
 import { heardPronouns } from "./pronoun.ts";
 import { family, fromRemark, hintsOf, kindOf, near, PARTED, RELATION, relationIn, vaguer, type Relation } from "./relation.ts";
@@ -202,8 +202,12 @@ export function friendPrompt(lang: Locale, lines: object[], hints: readonly stri
 
 /** A guess at what somebody is. It stays where the newer one says less. */
 export function noteRelation(desk: Desk, k: string, name: string, r: Relation, now: number): void {
-  const old = apart(desk.db).find((n) => n.key === k && n.what === "relation");
-  if (!r.why.signs.includes("remark") && vaguer(r.kind, old?.kind ?? (old && kindOf(old.text)))) return;
+  const old = desk.get<ApartNote | null>("apart:" + k + "|relation");
+  if (old) {
+    const remark = r.why.signs.includes("remark");
+    if (old.by !== "read" || (old.why?.signs.includes("remark") && (!remark || old.text === r.text))) return;
+    if (!remark && vaguer(r.kind, old.kind ?? kindOf(old.text))) return;
+  }
   try { setApart(desk, k, name, "relation", r.text, now, "read", r); } catch { /* too long, or nothing to note */ }
 }
 /** What the user calls them in the address book, if that says it all: no AI is needed. */
@@ -211,6 +215,43 @@ export function byRemark(desk: Desk, k: string, name: string, remark: string | u
   const r = remark === undefined ? undefined : fromRemark(remark);
   if (r) noteRelation(desk, k, name, r, now);
   return r !== undefined;
+}
+
+// Once per open account, also check people whose next reading is weeks away. A display name
+// (especially a group nickname) is never a remark. No history, prompts or reading cursors here.
+const checked = new WeakMap<Desk, Map<string, number>>();
+async function backfillRemarks(desk: Desk, reader: FriendReader, now: number, app: AppName): Promise<boolean> {
+  if (!reader.remarks || app !== "wechat" || hiddenApp(desk, app)) return false;
+  const times = checked.get(desk) ?? new Map<string, number>(), owner = reader.owner;
+  if (now < (times.get(owner) ?? 0)) return false;
+  checked.set(desk, times);
+  const candidates = () => {
+    const sweep = desk.get<{ on: boolean; off?: string[]; top?: string[]; owner?: string } | null>(sweepKey(app));
+    const out = new Map<string, { name: string; chat: string }>(), off = new Set([...(sweep?.off ?? []), ...(sweep?.top ?? [])]);
+    const active = sweep?.on && (!sweep.owner || sweep.owner === owner);
+    if (active) for (const m of metIn(desk.db)) {
+      if (!m.direct || appOf(m.who) !== app || off.has(m.who)) continue;
+      const chat = m.who.slice(app.length + 1);
+      if (m.chats.includes(m.who) && reader.holds?.(chat) !== false) out.set(m.who, { chat, name: m.name });
+    }
+    for (const f of friends(desk)) if (appOf(f.key) === app && (!f.auto || active) && reader.holds?.(f.chat) !== false &&
+      (f.at !== undefined || f.read !== undefined || f.pass !== undefined || f.kin)) out.set(f.key, f);
+    for (const key of out.keys()) {
+      const old = desk.get<ApartNote | null>("apart:" + key + "|relation");
+      if (old && old.by !== "read") out.delete(key);
+    }
+    return out;
+  };
+  const before = candidates();
+  times.set(owner, Infinity);
+  if (!before.size) return false;
+  const remarks = await reader.remarks([...before.values()].map((f) => f.chat)).catch(() => undefined);
+  if (!remarks || reader.owner !== owner || hiddenApp(desk, app)) { times.set(owner, now + 600_000); return true; }
+  const current = candidates();
+  desk.db.transaction(() => {
+    for (const [key, { chat, name }] of current) if (before.get(key)?.chat === chat) byRemark(desk, key, name, remarks.get(chat), now);
+  })();
+  return true;
 }
 
 function apply(desk: Desk, f: Friend, run: Run, reply: string, now: number): void {
@@ -271,6 +312,7 @@ export async function befriended(desk: Desk, reader: FriendReader, now = Date.no
     return put((x) => ({ ...(ok || !x.auto ? { at: now } : {}), wait: now + (x.far && ok ? 7 : 1) * DAY, ...(ok ? { read: run.upTo } : {}), ...(ok && x.read === undefined ? { back: now } : {}), ...kin(x) }));
   }
   if (aiRests(desk, now) || unreadable(desk, app, now) !== undefined || reader.owner === "") return;
+  if (await backfillRemarks(desk, reader, now, app)) return;
   mergeNotes(desk, now);
   const all = desk.get<{ on?: boolean; wide?: true; fast?: true; full?: true; all?: number } | null>(sweepKey(app)), sweeping = all?.on === true, passes = (x: Friend) => sweeping && unpassed(x);
   // Whoever the user named comes first, then the first pass, those talked with most before all others. A chat that failed keeps its place, unless it failed again and again.
@@ -345,7 +387,7 @@ export async function befriended(desk: Desk, reader: FriendReader, now = Date.no
   desk.set("friends", { list: of(desk).list, run } satisfies Friends);
   asked(desk, now, old, pass && all?.fast === true);
   try {
-    if (desk.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--for", "learn", ...(small ? ["--light"] : []), "--run-id", run.id, "--", friendPrompt(localeOf(desk.get("locale")), lines, hintsOf(remark ?? "", Object.values(metIn(desk.db).find((m) => m.who === f.key)?.groups ?? {})), momentsPart(desk, localeOf(desk.get("locale")), [{ key: f.key }], true), old, part && f.early !== undefined ? [part[0], part[1] + 1] : part)).id !== run.id) throw Error("Run mismatch");
+    if (desk.agent("spawn", process.cwd(), "--host", "codex", "--via", "headless", "--for", "learn", ...(small ? ["--light"] : []), "--run-id", run.id, "--", friendPrompt(localeOf(desk.get("locale")), lines, hintsOf(remark ?? "", []), momentsPart(desk, localeOf(desk.get("locale")), [{ key: f.key }], true), old, part && f.early !== undefined ? [part[0], part[1] + 1] : part)).id !== run.id) throw Error("Run mismatch");
   } catch (e) { desk.set("friends", { list: of(desk).list, trouble: { why: troubleIn(e) ?? "start", at: now } } satisfies Friends); }
 }
 

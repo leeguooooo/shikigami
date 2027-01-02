@@ -10,6 +10,7 @@ import { APPS, localeOf, type Locale } from "../../i18n.ts";
 import { findNotes } from "../../notes-dir.ts";
 import { SECRETS } from "../../secretive.ts";
 import type { Desk } from "./oncall.ts";
+import { decisionDraft } from "./decision-draft.ts";
 import { ask, type Ask } from "./oncall-ask.ts";
 
 /** colleagues: chats inside the user's own organisation. Lark only. */
@@ -210,7 +211,7 @@ const words: Record<Locale, { text: (note: string, to: string) => string; collea
   ja: { text: (n, to) => "今後、" + to + "から聞かれたとき、当番がこのメモを使って答えられるようにします:\n" + n + "\nメモを変更すると新しい内容で答えます。取り消し: どのセッションでも「このメモはもう外に話さないで」と伝えてください。すでに伝えた内容は取り消せません。", colleagues: "社内の人（個別チャットと社内グループ）", person: (n) => "「" + n + "」（個別チャット）", group: (n) => "グループ「" + n + "」", outside: "（社外）", without: (n) => "\n秘密情報、家族、健康、お金、住所、身分証に関する " + n + " 節は使いません。" },
   es: { text: (n, to) => "Desde ahora la guardia podrá responder con esta nota cuando pregunte " + to + ":\n" + n + "\nSi cambias la nota, vale el texto nuevo. Deshacer: di a cualquier sesión que no comparta más esta nota. Lo ya dicho no se puede retirar.", colleagues: "cualquiera de tu empresa (chats directos y grupos internos)", person: (n) => "«" + n + "» (chat directo)", group: (n) => "el grupo «" + n + "»", outside: ", fuera de tu empresa", without: (n) => "\nQuedan fuera " + n + (n === 1 ? " sección" : " secciones") + " sobre secretos, familia, salud, dinero, direcciones o documentos de identidad." },
 };
-const usage = "memory | memory allow <note.md[#heading]> colleagues|person <name>|group <name> | memory try '<question>' colleagues|person <name>|group <name> | memory stop <id>";
+const usage = "memory | memory cite <decision-id> person <name> | memory allow <note.md[#heading]> colleagues|person <name>|group <name> | memory try '<question>' colleagues|person <name>|group <name> | memory stop <id>";
 export const named = (r: Pick<Release, "path" | "heading">) => r.path + (r.heading === undefined ? "" : "#" + r.heading);
 async function audience(desk: Desk, [kind, name, ...more]: string[]): Promise<Audience> {
   if (kind === "colleagues" && name === undefined) {
@@ -224,6 +225,11 @@ async function audience(desk: Desk, [kind, name, ...more]: string[]): Promise<Au
 /** "oncall memory". main: the Lark desk, where the user answers. */
 export async function memory(desk: Desk, args: string[], main: Desk, session?: () => string, now = Date.now()): Promise<void> {
   if (!main.isSetUp() || !desk.plan()) throw Error("On-call is not set up");
+  if (args[0] === "cite") {
+    if (!session || desk !== main) throw Error("Only for a Lark session");
+    const draft = await decisionDraft(desk, args, session(), now, text => !!refusal({path:"",trail:[],text}));
+    return console.log(JSON.stringify(draft));
+  }
   settleReleases(main, desk);
   const [op, what, ...to] = args, root = desk.notes();
   if (op === undefined) return console.log(JSON.stringify({ installed: root !== null, notes: releases(desk).map((r) => ({ id: r.id, note: named(r), to: r.to === "colleagues" ? r.to : { [r.to.scope]: r.to.name }, ...(r.state === "asked" ? { "waits for the user": r.ask } : {}), ...(r.used ? { "last used": new Date(r.used.at).toISOString(), in: r.used.name } : {}) })) }));

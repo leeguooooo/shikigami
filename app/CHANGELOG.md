@@ -1,5 +1,16 @@
 # Shikigami for Mac
 
+## 0.53.0
+
+- Browse the full matter history with date ranges on desktop and a month picker on paired phones. The map mixes recent work with recurring topics, people and unresolved matters.
+- Shared group types are clues, not confirmed relationships. Clear family labels can suggest a couple for you to confirm, reject or correct.
+
+- WeChat setup distinguishes missing components, permissions and an unconfirmed account. Continue setup opens the relevant setup window.
+- Website verification expires after 30 minutes. Concurrent sign-in attempts in one browser no longer overlap.
+- A session can request a one-time meeting decision draft for a verified attendee in a covered Lark direct chat. Nothing is sent automatically.
+- Tested with simulated accounts. Live WeChat rejection and browser sign-in were not verified.
+- Needs shikigami 0.109.0.
+
 ## 0.52.0
 
 - The menu bar panel follows the display you clicked. Settings shows installed AIs that still need sign-in and refreshes after you return.

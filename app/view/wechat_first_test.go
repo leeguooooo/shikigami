@@ -9,6 +9,8 @@ import (
 	"github.com/leeguooooo/shikigami/app/words"
 )
 
+var weChatDiagnostics = []string{"components", "system_authorization", "runtime_custody", "permissions", "service", "identity"}
+
 // Each step of the first use says what it waits for, and has the button that
 // leads on. No command is shown.
 func TestWeChatSteps(t *testing.T) {
@@ -20,10 +22,14 @@ func TestWeChatSteps(t *testing.T) {
 		w, a, name := b.m.T.WxSteps, b.m.T.Apps, b.m.T.Net.Apps["wechat"]
 		opened, was := "", openLink
 		openLink = func(url string) { opened = url }
-		for step, buttons := range map[string][]string{
+		steps := map[string][]string{
 			"code": {w.Apply, a.SetUp + " " + name}, "renew": {a.SetUp + " " + name}, "copy": {a.SetUp + " " + name},
 			"shut": {a.OpenWeChat}, "scan": {w.Stuck, a.OpenWeChat}, "finish": {a.SetUp + " " + name}, "held": nil, "account": {a.SetUp + " " + name}, "repair": {a.SetUp + " " + name},
-		} {
+		}
+		for _, step := range weChatDiagnostics {
+			steps[step] = []string{a.SetUp + " " + name}
+		}
+		for step, buttons := range steps {
 			b.alter(func(s *desk.Snapshot) {
 				s.Apps = []desk.Connection{s.Apps[0], {App: desk.WeChat, State: "signin", How: "a command", Step: step}}
 			})
@@ -81,6 +87,13 @@ func TestWeChatHeld(t *testing.T) {
 	}
 	if dir := os.Getenv("SHOTS"); dir != "" {
 		shoot(t, dir+"/wx-held.png", b.tt.Image())
+	}
+	for _, step := range weChatDiagnostics {
+		set(step)
+		x := b.m.trouble()
+		if x == nil || x.sub != w.At[step] || x.fix != b.m.T.Apps.SetUp || x.do.Do != desk.Connect || x.do.App != desk.WeChat || x.do.Text != "stuck" {
+			t.Errorf("%s: %+v", step, x)
+		}
 	}
 	set("scan")
 	if g := b.m.Glance(); !g.Trouble || g.Fix != b.m.T.Apps.OpenWeChat || g.Sub != w.Scan {

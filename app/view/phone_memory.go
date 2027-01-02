@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,13 +66,16 @@ func (m *Model) phoneMatters(who string) {
 			ui.Text(m.T.Memory.None).Style(small)
 			return
 		}
-		m.phoneList(who, service.PhoneMatters, nil)
+		m.phoneList(who, func(ctx context.Context, key, _, q string, from int) (desk.Things, error) {
+			return service.PhoneMatters(ctx, key, q, from)
+		}, nil)
 	})
 }
 
-func (m *Model) phoneList(who string, list func(context.Context, string, string, int) (desk.Things, error), detail func(string)) {
+func (m *Model) phoneList(who string, list func(context.Context, string, string, string, int) (desk.Things, error), detail func(string)) {
 	t := m.T.Memory
 	query := ui.NewSignal("")
+	month := ui.NewSignal("")
 	data := ui.NewSignalFunc(desk.Things{}, nil)
 	busy := ui.NewSignal(false)
 	failed := ui.NewSignal("")
@@ -81,7 +85,7 @@ func (m *Model) phoneList(who string, list func(context.Context, string, string,
 		stop()
 		ctx, cancel := context.WithCancel(context.Background())
 		stop = cancel
-		term := strings.TrimSpace(query.Peek())
+		term, filter := strings.TrimSpace(query.Peek()), month.Peek()
 		prev := desk.Things{}
 		if more {
 			prev = data.Peek()
@@ -94,7 +98,7 @@ func (m *Model) phoneList(who string, list func(context.Context, string, string,
 			if !more && !typed(ctx, term) {
 				return
 			}
-			page, err := list(ctx, who, term, len(prev.Matters))
+			page, err := list(ctx, who, filter, term, len(prev.Matters))
 			m.post(func() {
 				if ctx.Err() != nil {
 					return
@@ -115,7 +119,27 @@ func (m *Model) phoneList(who string, list func(context.Context, string, string,
 	if detail == nil || who != "" {
 		searchField(query).Placeholder(t.PhoneSearch).Label(t.PhoneSearch).Style(s.Height(34))
 	}
-	ui.Watch(query.Get, func(string, string) { read(false) })
+	ui.Watch(func() [2]string { return [2]string{query.Get(), month.Get()} }, func(_, _ [2]string) { read(false) })
+	if detail != nil {
+		ui.DynamicOn(func() string { return strings.Join(data.Get().Months, ",") + "|" + month.Get() }, func(_ string) {
+			opts := append([]string{""}, data.Peek().Months...)
+			if month.Peek() != "" && !slices.Contains(opts, month.Peek()) {
+				opts = append(opts, month.Peek())
+			}
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf(t.HistoryTotal, data.Get().Total) }).Style(strong)
+				ui.Spacer()
+				if len(opts) > 1 {
+					ui.SelectNamed(month, opts, func(key string) string {
+						if key == "" {
+							return t.AllDates
+						}
+						return key
+					}).Label(t.ActivityDate).Style(s.Width(166))
+				}
+			})
+		})
+	}
 	read(false)
 	if who == "" && detail != nil && m.snap.Peek().PhoneEdit {
 		ui.DynamicOn(func() *desk.Pair { return data.Get().Pair }, func(pair *desk.Pair) {

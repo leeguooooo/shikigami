@@ -279,6 +279,8 @@ func (m *Model) appRow(app desk.App, r *risk, manage bool) {
 					return "code"
 				case c.Step == "renew", c.Step == "copy", c.Step == "finish", c.Step == "account", c.Step == "repair":
 					return "setup"
+				case weChatNeedsSetup(c.Step):
+					return "wechatSetup"
 				case c.Step == "scan":
 					return "scanning"
 				case c.State == "signin":
@@ -321,7 +323,7 @@ func (m *Model) appRow(app desk.App, r *risk, manage bool) {
 				button(m.T.WxSteps.Apply, icons.ExternalLink, plain, func() { openLink(weChatCode) })
 				button(t.SetUp, nil, primary, do(desk.Connect)).Label(t.SetUp + " " + label).Disabled(m.locked)
 			case "scanning":
-				button(m.T.WxSteps.Stuck, nil, plain, func() { m.Do(desk.Action{Do: desk.Connect, App: app, Text: "stuck"}) }).Disabled(m.locked)
+				button(m.T.WxSteps.Stuck, nil, plain, func() { m.Do(weChatSetupAction()) }).Disabled(m.locked)
 				button(t.OpenWeChat, nil, primary, do(desk.Connect)).Disabled(m.locked)
 			case "own":
 				button(m.T.First.Install, nil, primary, func() {
@@ -332,6 +334,8 @@ func (m *Model) appRow(app desk.App, r *risk, manage bool) {
 					do(desk.Connect)()
 				}).Label(m.T.First.Install + " " + label).
 					Disabled(func() bool { return m.locked.Get() || r.asked.Get() && !r.known.Get() })
+			case "wechatSetup":
+				button(t.SetUp, nil, primary, func() { m.Do(weChatSetupAction()) }).Label(t.SetUp + " " + label).Disabled(m.locked)
 			case "setup":
 				button(t.SetUp, nil, primary, do(desk.Connect)).Label(t.SetUp + " " + label).Disabled(m.locked)
 			case "install": // from a phone it opens on the Mac

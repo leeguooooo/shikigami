@@ -160,7 +160,7 @@ var acts = map[string]bool{
 	"dy-look": true, "dy-on": true, "dy-off": true, "dy-remove": true, "dy-send": true, "dy-dismiss": true,
 	"wc-on": true, "wc-off": true, "wc-look": true, "wc-cover": true, "wc-uncover": true, "wc-again": true, "wc-done": true,
 	"fd-cover": true, "fd-uncover": true, "fd-level": true, "fd-unfile": true, "fd-repo": true, "fd-issue": true, "fd-noissue": true, "fd-direct": true, "fd-fixer": true, "fd-again": true, "fd-done": true, "fd-send": true, "fd-back": true,
-	"pp-set": true, "pp-link": true, "pp-part": true, "pp-unlink": true, "pp-move": true, "pp-undo": true, "pp-say": true, "pp-hand": true, "pp-learn": true, "pp-rewrite": true, "pp-settle": true, "pp-nick": true, "pp-mark": true, "pp-heir": true, "pp-drop": true, "pp-hide": true, "cn-aside": true, "pp-heard": true, "pp-skip": true, "pp-again": true,
+	"pp-kin": true, "pp-set": true, "pp-link": true, "pp-part": true, "pp-unlink": true, "pp-move": true, "pp-undo": true, "pp-say": true, "pp-hand": true, "pp-learn": true, "pp-rewrite": true, "pp-settle": true, "pp-nick": true, "pp-mark": true, "pp-heir": true, "pp-drop": true, "pp-hide": true, "cn-aside": true, "pp-heard": true, "pp-skip": true, "pp-again": true,
 	"in-auto": true, "in-hook": true, "in-x": true, "mm-name": true, "mm-cut": true, "mm-forget": true, "mm-same": true, "mm-two": true, "mm-split": true, "mm-word": true, "mm-drop": true, "mm-keep": true,
 	"nt-set": true, "ai-look": true, "ai-set": true, "ai-spare": true, "ch-spare": true, "ai-small": true, "ai-tidy": true, "ai-sort": true, "rc-install": true, "rc-no": true, "bk-back": true, "pa-on": true, "pa-off": true,
 	"wk-on": true, "wk-off": true,
@@ -292,6 +292,11 @@ func sift(line []byte) (on, answer []byte) {
 		// This goes to the dedicated phone handler. Desktop actions stay blocked.
 		act := map[string]string{"do": a.Do, "id": a.ID}
 		switch a.Do {
+		case "pp-kin":
+			if a.Text != "yes" && a.Text != "no" && a.Text != "reset" {
+				return refuse("unknown")
+			}
+			act["text"] = a.Text
 		case "pp-set":
 			if a.Tag == "" {
 				return refuse("unknown")
@@ -320,6 +325,12 @@ func sift(line []byte) (on, answer []byte) {
 				return refuse("unknown")
 			}
 			out["key"], out["query"], out["from"] = m.Key, m.Query, m.From
+			if m.Kind != "" {
+				if _, err := time.Parse("2006-01", m.Kind); err != nil {
+					return refuse("unknown")
+				}
+				out["kind"] = m.Kind
+			}
 		case "detail":
 			if m.Key == "" {
 				return refuse("unknown")

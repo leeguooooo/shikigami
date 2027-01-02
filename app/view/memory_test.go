@@ -227,3 +227,26 @@ func TestMemoryShots(t *testing.T) {
 		shot("card")
 	}
 }
+
+func TestMemoryActivityDates(t *testing.T) {
+	if span := historyMonth(dayOf("2024-03-31"), -1); span.Start != "2024-02-01" || span.End != "2024-02-29" {
+		t.Fatal(span)
+	}
+	b := open(t, demo.Normal, pageMemory)
+	w := b.m.T.Memory
+	b.m.With("p1", "林知夏")
+	b.settle()
+	b.has(w.ActivityDate, w.With("林知夏"))
+	b.click(w.ActivityDate)
+	b.click(w.LastMonth)
+	if x := b.m.memo.Peek(); x.Who != "p1" || x.span() != historyMonth(b.m.now.Peek().Local(), -1) {
+		t.Fatal(x.Who, x.span())
+	}
+	b.m.loadHistory(desk.MemoryRange{Start: "1999-01-01", End: "1999-01-01"})
+	b.settle()
+	b.has(w.NoDates, w.AllDates)
+	b.click(w.AllDates)
+	if x := b.m.memo.Peek(); x.Who != "p1" || x.List.Total != 2 || x.span() != (desk.MemoryRange{}) {
+		t.Fatal(x.Who, x.List.Total, x.span())
+	}
+}

@@ -56,6 +56,7 @@ func (m *Model) folkCard(x desk.Card, open func(), dismiss ...func()) {
 	}
 	first := slices.IndexFunc(k.Sides, func(x desk.Side) bool { return x.Key != "" })
 	edit := func() bool { return first >= 0 && m.canEditFolk() }
+	m.contactContext(func() desk.Known { return k }, nil)
 	m.phoneImpressions(k, first, edit)
 	m.phoneCardMap(k, open)
 	ui.Column().Style(s.Margin(8, 0, 0, 0), s.NoShrink(true)).Children(func() {

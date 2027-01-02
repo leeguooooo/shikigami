@@ -440,3 +440,21 @@ func TestPhoneThumbnail(t *testing.T) {
 		t.Fatal("original allowed")
 	}
 }
+
+func TestPhoneMonthAndKin(t *testing.T) {
+	for _, x := range []struct {
+		raw string
+		ok  bool
+	}{
+		{`{"id":3,"do":"phone-library","by":"list","kind":"2026-10"}`, true},
+		{`{"id":3,"do":"phone-library","by":"list","kind":"2026-13"}`, false},
+		{`{"id":3,"do":"phone-edit","act":{"do":"pp-kin","id":"p","text":"yes"}}`, true},
+		{`{"id":3,"do":"phone-edit","act":{"do":"pp-kin","id":"p","text":"other"}}`, false},
+		{`{"id":3,"do":"act","act":{"do":"pp-kin","id":"p","text":"yes"}}`, false},
+	} {
+		got, _ := sift([]byte(x.raw))
+		if (got != nil) != x.ok {
+			t.Fatal(x.raw)
+		}
+	}
+}

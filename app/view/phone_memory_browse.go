@@ -55,8 +55,8 @@ func (p *phoneShelf) browse(who string) {
 		submit = func() {}
 		ui.DynamicOn(tab.Get, func(i int) {
 			if i == 1 {
-				p.phoneList(who, func(ctx context.Context, key, q string, from int) (desk.Things, error) {
-					x, err := p.service.Library(ctx, "list", key, "", q, from)
+				p.phoneList(who, func(ctx context.Context, key, month, q string, from int) (desk.Things, error) {
+					x, err := p.service.Library(ctx, "list", key, month, q, from)
 					return x.Things, err
 				}, p.detail)
 				return

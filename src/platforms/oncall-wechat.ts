@@ -95,20 +95,33 @@ export function wechatTrouble(stdout: string, stderr: string): WechatTrouble {
   return new WechatTrouble((l) => setup[l].wechatTool(detail.slice(0, 120)), false, named);
 }
 const reasonOf = (e: unknown, l: Locale): string => (e instanceof WechatTrouble ? e.text(l) : e instanceof Error ? e.message.slice(0, 100) : "check WeChat");
-/** code: no activation code yet, renew: it ran out, copy: no second WeChat yet, shut: that is closed, scan: nobody signed in there, finish: signed in
+/** code: no activation code yet, renew: it ran out, copy: no second WeChat yet, shut: that is closed, scan: sign-in unconfirmed, finish: signed in
  * and not readable yet. The app is told "held" too, while it is being upgraded. */
-export type WechatStep = "code" | "renew" | "copy" | "shut" | "scan" | "finish" | "account" | "repair";
+export type WechatStep = "code" | "renew" | "copy" | "shut" | "scan" | "finish" | "account" | "repair"
+  | "components" | "system_authorization" | "runtime_custody" | "permissions" | "service" | "identity";
 const STEP_MS = 3_000;
 /** From `wechat-use setup --json`, in the order in which its window goes. */
 export function stepOf(v: Record<string, unknown>): WechatStep | undefined {
   const s = isObject(v.service) ? v.service : {};
   if (v.subscription === "missing") return "code";
   if (v.subscription === "needs_renewal") return "renew";
+  // setup checks local prerequisites even when the bridge cannot report a service.
+  if (v.subscription === "active") {
+    switch (v.stage) {
+      case "components": case "system_authorization": case "runtime_custody": return v.stage;
+    }
+  }
   if (v.clone_ready === false) return "copy";
   if (s.wechat_running === false) return "shut";
+  if (v.stage === "service" && v.clone_ready === true && v.subscription === "active" && v.service === null) return "service";
   if (s.wechat_running !== true) return undefined;
+  // A negative live-account probe isn't proof of logout. With keys already present
+  // setup sends the user to service diagnostics instead of another QR scan.
+  if (v.stage === "service" && s.logged_in === false && s.keys_present === true) return "identity";
+  if (v.stage === "permissions" && s.accessibility_required === true) return "permissions";
   if (s.logged_in === true && s.account_matches === false) return "account";
   if (s.logged_in === true && s.data_ready !== true && (s.initialization_state === "failed" || isObject(s.initialization_failure))) return "repair";
+  if (v.stage === "service" && s.logged_in === true) return "service";
   return s.logged_in === false ? "scan" : s.logged_in === true && s.data_ready === false ? "finish" : undefined;
 }
 type Session = Target & { at: number; type: unknown };
@@ -319,6 +332,10 @@ export class WechatApi implements DeskApi {
     return (await go().catch(() => "unsure" as const)) === "sent" ? "sent" : "unsure";
   }
   /** How many are in a group. */
+  async roster(chat: string): Promise<string[]> {
+    const rows = await this.rows("members",this.raw(chat));
+    return rows.map(r => typeof r.wxid === "string" && WECHAT_CHAT_RE.test(r.wxid) ? this.id(r.wxid) : "");
+  }
   async size(chat: string): Promise<number> { return (await this.rows("members", this.raw(chat))).length; }
   /** All chats with a person and all groups, as far back as WeChat lists them. */
   async rooms(): Promise<Room[]> {
@@ -730,7 +747,7 @@ export class WechatDesk extends Desk {
       if (!this.api.owner) this.ready();
       const api = this.api, behind = <T>(work: () => Promise<T>) => api.aside(work, () => this.rooms().some((r) => r.run));
       return { past: (c, n) => behind(() => api.past(c, n)), get owner() { return api.owner; }, ours: (text) => this.ours().includes(print(text)),
-        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
+        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), roster: (c) => behind(() => api.roster(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
         ready: (since, ms) => catchUp(main.db, since, undefined, ms), cut: (c, rows) => sessionsSince(main.db, splitChat(c).chat, rows.flatMap((m) => { const at = messageTime(m); return m.sender?.id === api.owner && at !== null ? [{ at, text: m.content ?? "" }] : []; }), this.wake().watches.filter((w) => w.chat === c).reduce<number | undefined>((a, w) => Math.min(a ?? w.created, w.created), undefined)) };
     }, () => this.api.aside(() => this.api.times()), () => this.api.aside(() => this.api.rooms()));
   }

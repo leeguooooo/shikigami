@@ -221,6 +221,8 @@ const PASS = "seven green otters";
 const elsewhere = () => { const root = tempDir("backup-new-"); mkdirSync(join(root, "shiki", "oncall"), { recursive: true }); return { HOME: root, SHIKIGAMI_HOME: join(root, "shiki"), OCS_HOME: join(root, "ocs") } as NodeJS.ProcessEnv; };
 const fill = () => {
   main.set("fact:1", { id: "1", text: "looks after the app" }); main.set("review", ["C_group"]); main.set("trusted", { all: false, chats: ["C_Kit"] });
+  main.set("decision-draft:one", { ask: "DRAFTGRANT" });
+  main.set("signin-running:one", { token: "BROWSERLOCK" });
   main.set("session:C_Kit", { id: "SESSIONID" }); main.set("ask:1", { text: "ASKTEXT" }); main.set("link-secret", "LINKSECRET"); setFree(main, true, NOW);
   main.set("follow:f", follow("f", { state: "ready", text: "DRAFTTEXT", run: "r9" }));
   const l = new Ledger(join(home, "oncall", "daily.sqlite")); l.setMark("a", "old computer"); l.close();
@@ -243,7 +245,7 @@ test("in the file is what goes back: no session, no question, no draft, no secre
   fill();
   const c = pack(env, NOW), keys = c.desks.flatMap((d) => d.rows.map((r) => r[0])), all = JSON.stringify(c);
   expect(keys).toEqual(expect.arrayContaining(["plan", "fact:1", "review", "trusted", "follow:f"]));
-  for (const x of ["SESSIONID", "ASKTEXT", "LINKSECRET", "DRAFTTEXT", "mandate:"]) expect([x, all.includes(x)]).toEqual([x, false]);
+  for (const x of ["SESSIONID", "ASKTEXT", "LINKSECRET", "DRAFTTEXT", "mandate:", "DRAFTGRANT", "BROWSERLOCK"]) expect([x, all.includes(x)]).toEqual([x, false]);
   expect(c.files.map((f) => f.file)).toEqual(["home/oncall/daily.sqlite", "ocs/todos/todos.json"]);
   expect(c.missed).toEqual([]);
 });
@@ -313,7 +315,7 @@ test("save and open on the command line", async () => {
 });
 
 /** What stays as it is: what this computer is doing, looked up again when needed, or waits for an answer now. */
-const STAYS = new Set(`tab-answers wait-days-v1 waits-told waits-skipped wait-wake-counts same-only
+const STAYS = new Set(`decision-draft: signin-running: tab-answers wait-days-v1 waits-told waits-skipped wait-wake-counts same-only
   gap gap-seen
   lately-seen phone:lost site-shown site-ended site-try: site-held: site-log share: same-shown same-ended same-try: account-first awaits-seen set-up-in absent: absentAt again-tried alert: answer-count answer: greet-line greet-sent answers-read: hung inbound-asked ask: asked-back: asks-me: at-door: board-over: board-used board: handover notice: moment: moments-tried moments-send moments-auto moments-manual-owner notify-asks phone:want sending-group: sends: standing: talk: waits-looked waits-tried waits-wanted waits: wechat-news notes-alone ask: asked-at asked-login asks backup-failed backup-last begun begun-trial block cancel: commandError deaf delegate-wish: digest-message digest-own digest-tried direct: dispatch drill error
   faces failing first-use flying: followHalt followSeq free: freeWith fuse generation handed heartbeat held inside: job: lastPoll lastSelf learning leave-back link-script link-secret looked mac menu mine: moved moved-lark moved-people name: notify-allowed notify-app notify-start open: opened ours

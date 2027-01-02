@@ -352,6 +352,11 @@ func (b *bonds) with(id string) ([]desk.Room, map[string][]string) {
 func (b *bonds) near(id, f string) bool {
 	if b.kin[f] == nil {
 		b.kin[f] = b.up.kin(f)
+		for _, k := range b.people {
+			if k.ID == f && k.KinPair != nil && k.KinPair.State == "yes" {
+				b.kin[f][k.KinPair.ID] = true
+			}
+		}
 		_, in := b.with(f)
 		for _, l := range in {
 			for _, x := range l {
@@ -505,6 +510,11 @@ func (w *webbing) drawn(first *laid) {
 			if n := ringOf(c.spots[i].k); n == 1 || n == 2 {
 				chat(c.spots[i], true)
 			}
+			if pair := ui.Untrack(func() *desk.KinPair { return w.person(id).KinPair }); pair != nil && pair.State == "yes" {
+				if _, visible := at[pair.ID]; visible {
+					draw(c.path(id, pair.ID), 2.5, circleInk[desk.Life].ink, false, false)
+				}
+			}
 			// Those of one group belong together, whoever they report to.
 			_, in := kept.with(id)
 			for _, l := range in {
@@ -532,7 +542,7 @@ func (w *webbing) drawn(first *laid) {
 			if id != "" {
 				b := bound()
 				_, in := b.with(id)
-				key += fmt.Sprint(b.up.above(id), b.up.shared(id), b.up.under(id), in)
+				key += fmt.Sprint(w.person(id).KinPair, b.up.above(id), b.up.shared(id), b.up.under(id), in)
 			}
 		}
 		return key

@@ -359,7 +359,7 @@ func (w *webbing) found(k desk.Known) bool {
 	if x := w.sought.Get(); x.query != "" && x.query == strings.TrimSpace(q) && slices.ContainsFunc(k.Sides, func(y desk.Side) bool { return x.has(y.Key) }) {
 		return true
 	}
-	return matches(k.Name, q) || brought(k, q) != "" || slices.ContainsFunc(k.Rooms, func(r desk.Room) bool { return matches(r.Name, q) }) || slices.ContainsFunc(k.Sides, func(x desk.Side) bool {
+	return matches(k.Name, q) || w.sharedTopic(k, q) || brought(k, q) != "" || slices.ContainsFunc(k.Rooms, func(r desk.Room) bool { return matches(r.Name, q) }) || slices.ContainsFunc(k.Sides, func(x desk.Side) bool {
 		return matches(x.Name, q) || slices.ContainsFunc(x.Parts, func(p desk.Part) bool { return matches(p.Text, q) }) || slices.ContainsFunc(x.Tags, func(g desk.Tag) bool { return matches(g.Text, q) })
 	})
 }

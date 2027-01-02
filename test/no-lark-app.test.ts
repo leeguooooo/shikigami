@@ -168,6 +168,9 @@ test("WeChat that is closed is opened, and set up where it never was; then it is
     const step = () => state().apps.find((a: { app: string }) => a.app === "wechat").step;
     await whileUpgrading(["wechat-use"], 60_000, async () => { expect(step()).toBe("held"); await act("connect", { app: "wechat", text: "stuck" }); });
     expect([step(), scripts(), shown]).toEqual(["scan", 7, ["wechat"]]);
+    standing = [{ app: "wechat", state: "signin", step: "identity" } as typeof standing[number]];
+    await act("connect", { app: "wechat", text: "stuck" });
+    expect([step(), scripts(), shown]).toEqual(["identity", 8, ["wechat"]]);
     // Another app is only looked at.
     ran = []; standing = [{ app: "dingtalk", state: "missing" }];
     await act("connect", { app: "dingtalk" });
