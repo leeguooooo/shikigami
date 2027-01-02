@@ -6,7 +6,7 @@ import { apart, link, metBeside, metDirect, setApart } from "../src/platforms/la
 import { People, peopleView } from "../src/platforms/lark/people-view.ts";
 import { fetched } from "../src/platforms/lark/card.ts";
 import { circleHints, fromRemark, hintsOf, kindOf, KINDS, relationIn } from "../src/platforms/lark/relation.ts";
-import { recordCircle, sweep } from "../src/platforms/lark/sweep.ts";
+import { sweep } from "../src/platforms/lark/sweep.ts";
 import { CASES, chatOf, tell } from "./relation-set.ts";
 import { autoCleanupTempDirs, tempDir } from "./tmp";
 autoCleanupTempDirs();
@@ -153,19 +153,6 @@ test("old direct contacts get a remark pass without history, including those out
   expect([calls, reads, prompts.length]).toEqual([1, 0, 0]);
   expect(part()).toMatchObject({ text: "姨夫", kind: "family", why: { signs: ["remark"] } });
   expect(Object.fromEntries(apart(desk.db).map((n) => [n.key, n.text]))).toEqual({ [HE]: "姨夫", "wechat:short": "大姨", "wechat:corrected": "客户" });
-});
-
-test("a quiet member of a primary school group gains context, not a new identity or a fake conversation", () => {
-  metDirect(desk,{who:HE,name:"Lin",last:NOW-7*DAY},HE);
-  const view=()=>peopleView(desk,[],NOW,"zh",new Set(["wechat"])).people;
-  const group={chat:"s1@chatroom",name:"金桥小学同学群"};
-  recordCircle(desk,group,["wxid_case","wxid_stranger"],new Set());
-  expect(view().find(p=>p.id===HE)?.circleHints).toEqual([{kind:"primaryClass",count:1}]);
-  expect(desk.get("met:"+HE)).toMatchObject({last:NOW-7*DAY,chats:[HE]});
-  expect(desk.get("met:wechat:wxid_stranger")).toBeUndefined();
-  expect(part()?.kind).not.toBe("classmate");
-  recordCircle(desk,group,["wxid_other"],new Set());
-  expect(view().find(p=>p.id===HE)?.circleHints).toBeUndefined();
 });
 
 test("confirmed titles are proposed as a pair and clearing one removes the suggestion", () => {

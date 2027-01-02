@@ -33,7 +33,7 @@ export async function study(desk: Desk & { app: Exclude<Desk["app"], "lark"> }, 
     more = now !== undefined && now !== was;
     if (!more || Date.now() >= until || main.stopping || paused(main, desk) || hiddenApp(main, app)) break;
   }
-  if (all && !more && app === "wechat") await refreshCircles(main, desk, reader, rooms).catch(() => {});
+  if (all && !more && app === "wechat") await refreshCircles(main, desk, reader).catch(() => {});
   if ((named || all) && !hiddenApp(main, app)) await befriended(main, reader, Date.now(), app, () => resting(main, app));
   return more ? SOON_MS : STUDY_MS;
 }

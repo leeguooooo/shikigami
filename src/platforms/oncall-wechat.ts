@@ -332,9 +332,20 @@ export class WechatApi implements DeskApi {
     return (await go().catch(() => "unsure" as const)) === "sent" ? "sent" : "unsure";
   }
   /** How many are in a group. */
-  async roster(chat: string): Promise<string[]> {
-    const rows = await this.rows("members",this.raw(chat));
-    return rows.map(r => typeof r.wxid === "string" && WECHAT_CHAT_RE.test(r.wxid) ? this.id(r.wxid) : "");
+  /** The supported contact snapshot reports common groups even when the
+   * direct members command is unavailable. Discard nicknames and other details. */
+  async commonGroups(chats: readonly string[]): Promise<Map<string,{chat:string; name:string}[]>> {
+    const allowed = new Set(chats.filter(c => WECHAT_CHAT_RE.test(c) && !c.endsWith("@chatroom") && splitChat(c).account === this.account).map(c => this.raw(c)));
+    const result = new Map<string,{chat:string; name:string}[]>();
+    if (!allowed.size) return result;
+    const data = await this.rows("contacts","--wxid",[...allowed].join(","),"--details");
+    for (const row of data) {
+      if (typeof row.username !== "string" || !allowed.has(row.username) || !Array.isArray(row.common_groups)) continue;
+      const groups = row.common_groups.flatMap(g => isObject(g) && typeof g.chat === "string" && /^\d{1,20}@chatroom$/.test(g.chat) && typeof g.name === "string"
+        ? [{ chat:this.id(g.chat), name:g.name }] : []);
+      if (groups.length === row.common_groups.length) result.set(this.id(row.username),groups);
+    }
+    return result;
   }
   async size(chat: string): Promise<number> { return (await this.rows("members", this.raw(chat))).length; }
   /** All chats with a person and all groups, as far back as WeChat lists them. */
@@ -747,7 +758,7 @@ export class WechatDesk extends Desk {
       if (!this.api.owner) this.ready();
       const api = this.api, behind = <T>(work: () => Promise<T>) => api.aside(work, () => this.rooms().some((r) => r.run));
       return { past: (c, n) => behind(() => api.past(c, n)), get owner() { return api.owner; }, ours: (text) => this.ours().includes(print(text)),
-        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), roster: (c) => behind(() => api.roster(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
+        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), commonGroups: (c) => behind(() => api.commonGroups(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
         ready: (since, ms) => catchUp(main.db, since, undefined, ms), cut: (c, rows) => sessionsSince(main.db, splitChat(c).chat, rows.flatMap((m) => { const at = messageTime(m); return m.sender?.id === api.owner && at !== null ? [{ at, text: m.content ?? "" }] : []; }), this.wake().watches.filter((w) => w.chat === c).reduce<number | undefined>((a, w) => Math.min(a ?? w.created, w.created), undefined)) };
     }, () => this.api.aside(() => this.api.times()), () => this.api.aside(() => this.api.rooms()));
   }
