@@ -332,6 +332,10 @@ export class WechatApi implements DeskApi {
     return (await go().catch(() => "unsure" as const)) === "sent" ? "sent" : "unsure";
   }
   /** How many are in a group. */
+  async roster(chat: string): Promise<string[]> {
+    const rows = await this.rows("members",this.raw(chat));
+    return rows.map(r => typeof r.wxid === "string" && WECHAT_CHAT_RE.test(r.wxid) ? this.id(r.wxid) : "");
+  }
   async size(chat: string): Promise<number> { return (await this.rows("members", this.raw(chat))).length; }
   /** All chats with a person and all groups, as far back as WeChat lists them. */
   async rooms(): Promise<Room[]> {
@@ -743,7 +747,7 @@ export class WechatDesk extends Desk {
       if (!this.api.owner) this.ready();
       const api = this.api, behind = <T>(work: () => Promise<T>) => api.aside(work, () => this.rooms().some((r) => r.run));
       return { past: (c, n) => behind(() => api.past(c, n)), get owner() { return api.owner; }, ours: (text) => this.ours().includes(print(text)),
-        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
+        remarks: (c) => behind(() => api.remarks(c)), older: (c, at) => behind(() => api.older(c, at)), spoken: (c, from, to) => behind(() => api.spoken(c, from, to)), group: (c) => behind(() => api.past(c, DEEP)), size: (c) => behind(() => api.size(c)), roster: (c) => behind(() => api.roster(c)), title: async (c) => (await behind(() => api.recent("group"))).find((t) => t.chat === c)?.name ?? "",
         ready: (since, ms) => catchUp(main.db, since, undefined, ms), cut: (c, rows) => sessionsSince(main.db, splitChat(c).chat, rows.flatMap((m) => { const at = messageTime(m); return m.sender?.id === api.owner && at !== null ? [{ at, text: m.content ?? "" }] : []; }), this.wake().watches.filter((w) => w.chat === c).reduce<number | undefined>((a, w) => Math.min(a ?? w.created, w.created), undefined)) };
     }, () => this.api.aside(() => this.api.times()), () => this.api.aside(() => this.api.rooms()));
   }

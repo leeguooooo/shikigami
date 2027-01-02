@@ -15,6 +15,7 @@ export function phoneAct(raw: unknown): PhoneAct | undefined {
   if (!a.id || /[,\p{Cc}]/u.test(a.id + a.person)) return;
   a.text = clean(a.text);
   switch (a.do) {
+    case "pp-kin": return !a.tag && !a.person && ["yes","no","reset"].includes(a.text) ? a : undefined;
     case "pp-set":
       if (!Object.hasOwn(raw, "text") || (a.person && (a.tag !== "boss" || !a.text))) return;
       if (ON_CARD.includes(a.tag) || (a.text && ["recall", "phone", "email", "birthday"].includes(a.tag))) return a;

@@ -163,10 +163,38 @@ export function memoryPage(desk: () => Desk, env: NodeJS.ProcessEnv = process.en
       } catch { return undefined; }
     },
     phone(who, query, from) { return phoneMatters(at().ranked(who || undefined), query, from); },
-    view(who) {
-      const list = at().ranked(who || undefined), quiet = list.filter((t) => t.quiet), doubt = who ? undefined : kept((l) => wondered(l, Date.now()));
-      const a = doubt && side(rootOf(doubt.a)), b = doubt && side(rootOf(doubt.b));
-      return { ...(a && b ? { pair: { id: doubt.id, a, b } } : {}), matters: [...list.filter((t) => !t.quiet).slice(0, who ? 50 : 60), ...quiet.slice(0, 20)].map((t) => ({ ...row(t), origins: dated(at().origins("matter", t.id)), people: at().links(t.id).filter((l) => l.kind === "person").slice(0, 3).map((l) => ({ id: l.ref, name: l.name })) })), total: list.length };
+    view(who, history) {
+      const s = at();
+      const summary = (t: Thing & { quiet: boolean }) => ({
+        ...row(t), origins: dated(s.origins("matter", t.id)),
+        people: s.links(t.id).filter(l => l.kind === "person").slice(0, 3).map(l => ({ id: l.ref, name: l.name })),
+      });
+      const pair = () => {
+        const doubt = suggestion();
+        const a = doubt && side(doubt.a), b = doubt && side(doubt.b);
+        return a && b ? { pair: { id: doubt.id, a, b } } : {};
+      };
+      if (history) {
+        // Both dates are local and inclusive. Advance by a calendar day even across DST.
+        const { start, end } = history;
+        const valid = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && dayOf(Date.parse(day + "T00:00:00")) === day;
+        if ((start || end) && (!valid(start) || !valid(end) || start > end)) return undefined;
+        const since = start ? Date.parse(start + "T00:00:00") : -Infinity;
+        const until = end ? new Date(end + "T00:00:00") : undefined;
+        const before = until ? until.setDate(until.getDate() + 1) : Infinity;
+        // ranked() checks date links for every dormant matter. Page by last activity
+        // first, breaking ties by ID, then group just this page in the desktop UI.
+        const now = Date.now(), size = 40;
+        const list = s.list(who || undefined).filter(t => t.to >= since && t.to < before)
+          .sort((a, b) => b.to - a.to || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const pages = Math.ceil(list.length / size), page = Math.min(history.page, Math.max(0, pages - 1));
+        const matters = list.slice(page * size, (page + 1) * size).map(t => summary({ ...t, quiet: s.quiet(t, now) }));
+        return { history: { page, pages, start, end }, total: list.length, matters, ...(!who && !start && !page ? pair() : {}) };
+      }
+      // Older desktops have no page controls. Keep their mix of active and quiet matters.
+      const list = s.ranked(who || undefined);
+      const visible = [...list.filter(t => !t.quiet).slice(0, who ? 50 : 60), ...list.filter(t => t.quiet).slice(0, 20)];
+      return { ...(who ? {} : pair()), matters: visible.map(summary), total: list.length };
     },
     one(id) {
       const s = at(), t = s.get(id);

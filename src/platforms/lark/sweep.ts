@@ -4,6 +4,7 @@
 import type { LarkMessage } from "./chat.ts";
 import { aiRests, allowed, ALL, asksAgain, before, befriend, byRemark, DEEP, friends, friendsAgain, friendsRest, mayAsk, mayUse, partsFor, partsOf, passLeft, readable, readNow, spare, stopFriend, STUCK, sweepKey, typedBy, unpassed, unread, unreadable } from "./friends.ts";
 import { groupStudied, stopGroupStudy, studiedChat, studyGroup, studying } from "./group-study.ts";
+import { circleHints } from "./relation.ts";
 import { partners, type GroupReader } from "./groups.ts";
 import { minutes, paused, tick } from "./know.ts";
 import type { Desk } from "./oncall.ts";
@@ -165,19 +166,38 @@ function talked(line: readonly LarkMessage[]): LarkMessage[] {
   return line.filter((m) => !drop.has(m));
 }
 /** One chat, counted: who talked with the user there, however long ago. ask: there is something for the AI to read. */
-async function look(app: SideApp, room: Room, reader: GroupReader, now: number): Promise<{ oldest: number; rows: readonly LarkMessage[]; cut?: number; found: { who: string; seen: Omit<Seen, "rooms">; n: number }[] }> {
+async function look(app: SideApp, room: Room, reader: GroupReader, now: number): Promise<{ roster?: string[]; oldest: number; rows: readonly LarkMessage[]; cut?: number; found: { who: string; seen: Omit<Seen, "rooms">; n: number }[] }> {
   const at = (m: LarkMessage) => messageTime(m)!, rows = (await (room.group ? reader.group(room.chat, now - WINDOW) : reader.past(room.chat, DEEP, room.peer))).filter((m) => (messageTime(m) ?? 0) > (room.group ? now - WINDOW : 0)), cut = reader.cut?.(room.chat, rows), oldest = rows.reduce((a, m) => Math.min(a, at(m)), now);
   // What sessions wrote under the user's name is nobody's talk with them.
   const said = rows.filter((m) => !m.deleted && m.msg_type !== "system" && (m.sender?.id !== reader.owner || typedBy(reader, m, cut)));
   if (room.group) {
-    const size = await reader.size(room.chat).catch(() => undefined);
-    return { oldest, rows, cut, found: partners(said, reader.owner, size).filter((p) => p.with >= FEW).map((p) => ({ who: keyOf(app, p.id), n: p.with, seen: { name: p.name, days: p.days, n: p.with, last: p.last, ask: true as const } })) };
+    // The same membership read previously used only for the group size.
+    const roster = await reader.roster?.(room.chat).catch(() => undefined);
+    const size = reader.roster ? roster?.length : await reader.size(room.chat).catch(() => undefined);
+    return { roster, oldest, rows, cut, found: partners(said, reader.owner, size).filter((p) => p.with >= FEW).map((p) => ({ who: keyOf(app, p.id), n: p.with, seen: { name: p.name, days: p.days, n: p.with, last: p.last, ask: true as const } })) };
   }
   const line = talked([...said].sort((a, b) => at(a) - at(b))), mine = line.filter((m) => m.sender?.id === reader.owner), theirs = line.length - mine.length;
   if (mine.length === 0 || theirs === 0) return { oldest, rows: [], found: [] };
   const turns = line.filter((m, i) => i > 0 && (m.sender?.id === reader.owner) !== (line[i - 1]!.sender?.id === reader.owner)).length;
   const days = [...new Set(mine.map((m) => dayOf(at(m))))].slice(-DAYS), want = partsOf(line.filter((m) => m.msg_type === "text" && m.content?.trim()).reverse(), partsFor(days.length)).length;
   return { oldest, rows, found: [{ who: keyOf(app, room.peer ?? room.chat), n: turns, seen: { name: room.name, days, want, start: oldest, n: turns, last: at(line.at(-1)!), chat: room.chat, ...(mine.length < FEW || theirs < FEW ? {} : { ask: true as const }), ...(room.peer === undefined ? {} : { peer: room.peer }), ...(cut === undefined ? {} : { cut }) } }] };
+}
+
+// Only annotate already known direct contacts. Membership is not conversation:
+// never create a person, change closeness, or feed a silent member to the AI.
+export function recordCircle(main:Desk,room:Pick<Room,"chat"|"name">,ids:readonly string[],excluded:ReadonlySet<string>):void {
+  const chat=keyOf("wechat",room.chat);
+  const kind=circleHints([{chat,name:room.name}])[0]?.kind;
+  const roster=new Set(ids.map(id=>keyOf("wechat",id)));
+  for (const m of met(main,"wechat")) {
+    if (!m.direct || m.no) continue;
+    const next=roster.has(m.who) && !excluded.has(m.who) ? kind : undefined;
+    if (m.circleRooms?.[chat]===next) continue;
+    const rooms={...m.circleRooms};
+    if (next) rooms[chat]=next;
+    else delete rooms[chat];
+    main.set("met:"+m.who,{...m,circleRooms:Object.fromEntries(Object.entries(rooms).slice(-60))});
+  }
 }
 
 /** Whoever was found in a chat is on the page of people at once. */
@@ -275,6 +295,9 @@ export async function sweepStep(main: Desk, reader: GroupReader, list: () => Pro
     const oldest = room.group ? s.oldest : Math.min(s.oldest ?? now, got.oldest), ticks = all ? s.ticks : tick(s.ticks, now);
     main.db.transaction(() => {
       show(main, app, room, got.found);
+      if (app==="wechat" && room.group && got.roster?.length && got.roster.every(Boolean) && reader.owner===s.owner) {
+        recordCircle(main, room, got.roster, new Set(s.off ?? []));
+      }
       takeContacts(main, app, got.rows, reader.owner, { name: room.name, direct: !room.group, ...(room.group ? {} : { who: keyOf(app, room.peer ?? room.chat) }) });
       const here = got.found.map((f) => f.who), old = s.unsure?.find((r) => r.chat === room.chat)?.who ?? [], unsure = s.unsure?.filter((r) => r.chat !== room.chat) ?? [];
       if (!sure && here.length > 0) return put({ ...rest, oldest, ticks, unsure: [...unsure, { ...room, who: [...new Set([...old, ...here])] }] });

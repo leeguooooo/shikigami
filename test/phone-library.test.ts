@@ -106,3 +106,13 @@ test("only safe pair sides on home and visible detachable steps get opaque handl
     expect(JSON.stringify([pair, steps])).not.toMatch(/raw-|private/);
   } finally { db.close(); }
 });
+
+test("a month filter covers only visible progress and honors the selected person", () => {
+  const a = new Date(2025,1,3,12).getTime(), b = new Date(2026,7,2,12).getTime();
+  const {read,db}=library([day("2025-02-03",matter("ma","蓝桥讨论","已经完成",{who:"ou_hidden",from:a,to:a})),
+    day("2026-08-02",matter("mb","花园计划","查看细节",{from:b,to:b}))]);
+  try{
+    expect(read("list",{kind:"2025-02"})).toMatchObject({months:["2026-08","2025-02"],total:1,matters:[{title:"蓝桥讨论"}]});
+    expect(read("list",{kind:"2026-08",key:"merged"})).toMatchObject({months:["2025-02"],total:0});
+  }finally{db.close()}
+});

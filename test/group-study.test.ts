@@ -87,3 +87,10 @@ test("forgetting everything ends a question that is under way", () => {
   groupStudied(main, NOW);
   expect(apart(main.db)).toEqual([]);
 });
+
+test("one speaker across days cannot establish a relation, nor can group evidence replace an existing one", () => {
+  const guess = { who: "p1", what: "relation", kind: "family", value: "大姨", signs: ["address"] };
+  expect(learn([{ ...guess, proof: [2, 6] }])).toEqual([]);
+  setApart(main, LIN.who, LIN.name, "relation", "同学", NOW, "read");
+  expect(learn([{ ...guess, proof: [1, 2, 6] }])).toEqual([["林秋", "relation", "同学", "read"]]);
+});

@@ -100,6 +100,7 @@ import { leftIn } from "./left.ts";
 import { People, peopleView, type Contact, type Shown } from "./people-view.ts";
 import { appOf, keyOf } from "./people.ts";
 import { libraryPersonRef, libraryRequest, type LibraryPerson, type LibraryRequest } from "../phone-library.ts";
+import { answerPair } from "./family-pairs.ts";
 import { editPeople, phoneAct, type PhoneAct, type PhoneChange } from "./phone-edit.ts";
 import { folk, folks } from "./folks.ts";
 import { BESIDE, today } from "./free.ts";
@@ -208,7 +209,7 @@ const ACTING = ["mv-host", "mv-thing", "mv-now", "mv-no", "pause", "resume", "al
   "dy-list", "dy-connect", "dy-signin", "dy-check", "dy-cancel", "dy-look", "dy-on", "dy-off", "dy-remove", "dy-send", "dy-dismiss", "dy-visit", "dy-open", "dy-install", "wc-on", "wc-off", "wc-look", "wc-cover", "wc-uncover", "wc-take", "wc-again", "wc-done",
   "aw-say",
   "fd-cover", "fd-uncover", "fd-level", "fd-file", "fd-unfile", "fd-repo", "fd-issue", "fd-noissue", "fd-direct", "fd-fixer", "fd-again", "fd-done", "fd-send", "fd-back",
-  "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "cn-aside", "pp-heard", "pp-skip", "pp-again", "in-auto", "in-hook", "in-x", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "all-go", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "mm-word", "mm-drop", "mm-keep", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-spare", "ch-spare", "ai-small", "ai-tidy", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-copy", "tl-fix", "tl-guard", "tl-try", "tl-end", "tl-calm", "bd-done", "aw-seen", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "moment-on", "moment-off", "gr-write", "gr-send", "gr-stop", "tk-say", "tk-hear", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again", "mw-look", "me-look", "me-start", "me-update", "me-open", "me-sync", "me-hub", "me-new", "me-connect", "me-stop", "me-calm", "me-in-look", "me-in-shut", "me-in-back", "me-in-from", "me-in-folder", "me-in-web", "me-in-paste", "me-in-read", "me-in-open", "me-in-all", "me-in-group", "me-in-one", "me-in-pick", "me-in-take", "me-in-undo", "me-rec-look", "me-rec-show", "me-rec-shut", "me-rec-one", "me-rec-all", "me-rec-open", "me-rec-read", "me-rec-stop", "me-rec-calm", "me-rec-drop", "me-rec-mine", "me-rec-skip", "me-rec-unskip", "me-rec-auto", "me-rec-local"] as const;
+  "pp-kin", "pp-set", "pp-link", "pp-part", "pp-unlink", "pp-move", "pp-undo", "pp-say", "pp-hand", "pp-learn", "pp-rewrite", "pp-settle", "pp-nick", "pp-mark", "pp-heir", "pp-drop", "pp-hide", "cn-aside", "pp-heard", "pp-skip", "pp-again", "in-auto", "in-hook", "in-x", "all-learn", "all-stop", "all-forget", "all-again", "all-more", "all-go", "mm-name", "mm-cut", "mm-forget", "mm-same", "mm-two", "mm-split", "mm-word", "mm-drop", "mm-keep", "nt-open", "nt-yes", "nt-no", "nt-set", "nt-test", "ai-look", "ai-set", "ai-spare", "ch-spare", "ai-small", "ai-tidy", "ai-sort", "ai-login", "rc-look", "rc-install", "rc-no", "rc-open", "vo-set", "vo-off", "bk-back", "bk-save", "bk-open", "pa-on", "pa-off", "wx-seen", "up-seen", "tr-open", "tr-one", "tr-next", "tl-list", "tl-look", "tl-install", "tl-upgrade", "tl-remove", "tl-copy", "tl-fix", "tl-guard", "tl-try", "tl-end", "tl-calm", "bd-done", "aw-seen", "dd-done", "dd-open", "wt-drop", "wt-write", "wt-send", "wt-undo", "wt-need", "moment-on", "moment-off", "gr-write", "gr-send", "gr-stop", "tk-say", "tk-hear", "tk-pick", "tk-yes", "tk-no", "tk-undo", "tk-again", "tk-work", "bg-show", "bg-again", "mw-look", "me-look", "me-start", "me-update", "me-open", "me-sync", "me-hub", "me-new", "me-connect", "me-stop", "me-calm", "me-in-look", "me-in-shut", "me-in-back", "me-in-from", "me-in-folder", "me-in-web", "me-in-paste", "me-in-read", "me-in-open", "me-in-all", "me-in-group", "me-in-one", "me-in-pick", "me-in-take", "me-in-undo", "me-rec-look", "me-rec-show", "me-rec-shut", "me-rec-one", "me-rec-all", "me-rec-open", "me-rec-read", "me-rec-stop", "me-rec-calm", "me-rec-drop", "me-rec-mine", "me-rec-skip", "me-rec-unskip", "me-rec-auto", "me-rec-local"] as const;
 type Standing = { app: string; state: string; how?: string; step?: string };
 type Standings = Standing[];
 type Verb = (typeof LOOKING)[number] | (typeof ACTING)[number];
@@ -288,6 +289,7 @@ export interface DailyPage {
   /** The review of a year, undefined where there is none. */
   year(year: number): object | undefined;
 }
+export type MemoryRange = { page: number; start: string; end: string };
 /** What can be looked up again, and what belongs together (docs/memory.md). Only the phone projection may be sent to a paired phone. */
 export interface MemoryPage {
   /** Prepare only. apply must reject a changed or missing target. */
@@ -297,7 +299,7 @@ export interface MemoryPage {
   /** Matters, newest first; with a key those of that person. */
   library?(request: LibraryRequest, people: readonly LibraryPerson[]): object | undefined;
   phone?(who: string, query: string, from: number): object;
-  view(who: string): object;
+  view(who: string, history?: MemoryRange): object | undefined;
   one(id: string): object | undefined;
   /** tied: also words and projects, which only the map knows. */
   find(query: string, tied?: boolean): object;
@@ -669,6 +671,14 @@ export class AppSession {
           const memory = this.deps.memory;
           if (!memory || !this.withPeople) throw new Refused("unknown");
           if (m.answer === true) { this.asking?.abort(); this.asking = new AbortController(); return { id, ok: await memory.answer(text(m.query), this.locale ?? localeOf(this.desk.get("locale")), this.asking.signal) }; }
+          if (m.history !== undefined) {
+            const h = m.history as Partial<MemoryRange> | null;
+            if (!h || typeof h.page !== "number" || !Number.isSafeInteger(h.page) || h.page < 0 ||
+                typeof h.start !== "string" || typeof h.end !== "string" || (m.who !== undefined && text(m.who) !== m.who)) throw new Refused("unknown");
+            const got = memory.view(text(m.who), { page: h.page, start: h.start, end: h.end });
+            if (!got) throw new Refused("unknown");
+            return { id, ok: got };
+          }
           const mid = m.around as { kind?: unknown; ref?: unknown } | undefined;
           const got = mid !== null && typeof mid === "object" ? memory.around(text(mid.kind), text(mid.ref, 400)) : typeof m.matter === "string" ? memory.one(text(m.matter)) : text(m.query).trim() !== "" ? memory.find(text(m.query), m.map === true) : memory.view(text(m.who));
           if (!got) throw new Refused("gone");
@@ -1136,6 +1146,10 @@ export class AppSession {
   private person(verb: string, a: Record<string, unknown>): object {
     const id = text(a.id), other = text(a.person), p = this.people;
     try {
+      if (verb === "pp-kin") {
+        if (!this.desk.db.transaction(() => answerPair(this.desk, this.everybody(), id, text(a.text))).immediate()) throw new Refused("expired");
+        return {};
+      }
       if (verb === "pp-say") return p.hear(text(a.text, 1_000), false, other);
       if (verb === "pp-nick") return { undo: p.nick(id, text(a.text)).undo };
       if (verb === "pp-undo") { if (!p.undo(id)) throw new Refused("expired"); return {}; }
@@ -1188,6 +1202,19 @@ export class AppSession {
       }
     });
     return fresh(() => {
+      if (act.do === "pp-kin") {
+        const apply = () => {
+          if (!this.desk.db.transaction(() => answerPair(this.desk, this.everybody(), act.id, act.text)).immediate()) throw new Refused("expired");
+          this.done();
+        };
+        if (act.text === "reset") {
+          const people = this.everybody().filter(p => p.kinPair?.ref === act.id);
+          if (people.length !== 2) throw new Refused("gone");
+          return this.wonder(people.map(p=>p.name).join(" · "), "", () => fresh(apply));
+        }
+        apply();
+        return undefined;
+      }
       const memory = this.deps.memory;
       const change = act.do.startsWith("pp-") ? editPeople(act, this.people, () => this.everybody()) : memory?.editPhone?.(act);
       if (!change) throw new Refused("gone");

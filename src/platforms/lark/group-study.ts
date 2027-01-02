@@ -71,7 +71,7 @@ export function studyGroup(main: Desk, reader: Pick<FriendReader, "owner" | "our
 
 const close: Record<Locale, (names: string) => string> = { zh: (n) => "和" + n + "很熟", en: (n) => "Close to " + n, ja: (n) => n + "と親しい", es: (n) => "Se lleva bien con " + n };
 function apply(main: Desk, run: Run, reply: string, now: number): void {
-  const got = JSON.parse(reply.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "")) as { about?: unknown; moments?: unknown; own?: unknown }, near = new Map<string, Set<string>>(), here = new Set(metIn(main.db).map((m) => m.who)), done = new Set<string>();
+  const got = JSON.parse(reply.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "")) as { about?: unknown; moments?: unknown; own?: unknown }, near = new Map<string, Set<string>>(), here = new Set(metIn(main.db).map((m) => m.who)), known = new Set(apart(main.db).filter((n) => n.what === "relation").map((n) => n.key)), done = new Set<string>();
   const put = (p: Who, what: ApartWhat, value: string) => { if (here.has(p.who)) try { setApart(main, p.who, p.name, what, value, now, "read"); } catch { /* too long, or nothing to note */ } };
   for (const x of (Array.isArray(got.about) ? got.about : []) as { who?: unknown; what?: unknown; value?: unknown; proof?: unknown; kind?: unknown; signs?: unknown }[]) {
     const who = String(x?.who), p = Object.hasOwn(run.people, who) ? run.people[who]! : undefined, value = typeof x?.value === "string" ? x.value : "";
@@ -81,7 +81,7 @@ function apply(main: Desk, run: Run, reply: string, now: number): void {
     if (x.what === "relation") {
       // A direct chat with them says more.
       const lines = proof.filter((n) => ["me", who].includes(run.by[n - 1]!)), on = lines.map((n) => run.days[n - 1]!), r = relationIn(x, on, lines.some((n) => run.gone?.includes(n)));
-      if (r && here.has(p.who) && !friend(main, p.who) && new Set(on).size >= DAYS && days(who) > 0) noteRelation(main, p.who, p.name, r, now);
+      if (r && here.has(p.who) && !friend(main, p.who) && !known.has(p.who) && new Set(on).size >= DAYS && days("me") > 0 && days(who) > 0) noteRelation(main, p.who, p.name, r, now);
     }
     else if (x.what === "call") { const nick = nickname(value); if (nick !== undefined && key(nick) !== key(p.name) && days("me") >= DAYS) put(p, "call", nick); }
     else if (x.what === "tone") { if ((TONES as readonly string[]).includes(value) && days("me") >= DAYS && proof.filter((n) => run.by[n - 1] === "me").length >= OWN) put(p, "tone", value); }

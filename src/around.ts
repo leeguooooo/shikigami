@@ -1,6 +1,7 @@
 // The map on the page of memory (docs/memory.md): one thing in the middle, around it what belongs to it, and further out what
 // that brings to mind. Every line has its reason, and nothing is drawn without one. No AI is asked.
 import { meetingAbout, type Kind, type Matters, type Thing, type Why } from "./matters.ts";
+import { mapSelection, progressSQL, type Progress } from "./map-selection.ts";
 
 export type NodeKind = "matter" | Kind;
 export interface Node { kind: NodeKind; ref: string; name: string; /** How many matters it is in. */ n: number; line?: string; state?: Thing["state"]; waits?: string; at?: number }
@@ -27,11 +28,15 @@ const keyOf = (kind: string, ref: string) => kind + "\n" + ref;
 export function around(m: Matters, kind: string, ref: string, now = Date.now()): Around | undefined {
   const things = new Map(m.list().map((t) => [t.id, t])), of = new Map<string, Tie[]>(), names = new Map<string, string>();
   const add = (k: string, t: Tie) => { const l = of.get(k); if (l) l.push(t); else of.set(k, [t]); };
+  const people = new Map<string, ReturnType<Matters["person"]>>();
   for (const l of m.everyLink()) {
     if (!things.has(l.matter)) continue;
     // One person with several accounts, and one tie to each matter for the best reason.
-    const key = keyOf(l.kind, l.kind === "person" ? m.person(l.ref)?.key ?? l.ref : l.ref), mine = keyOf("matter", l.matter), had = of.get(mine)?.find((t) => t.key === key);
+    if (l.kind === "person" && !people.has(l.ref)) people.set(l.ref, m.person(l.ref));
+    const person = l.kind === "person" ? people.get(l.ref) : undefined;
+    const key = keyOf(l.kind, person?.key ?? l.ref), mine = keyOf("matter", l.matter), had = of.get(mine)?.find((t) => t.key === key);
     if (l.name) names.set(key, l.name);
+    else if (person?.name && !names.has(key)) names.set(key, person.name);
     if (had) { if (SAYS[l.why] > SAYS[had.why]) had.why = l.why; had.at = Math.max(had.at, l.at); continue; }
     const t: Tie = { matter: l.matter, key, why: l.why, at: l.at };
     add(mine, t); add(key, t);
@@ -87,7 +92,12 @@ export function around(m: Matters, kind: string, ref: string, now = Date.now()):
   if (!centre) return undefined;
   let all: Found[];
   if (open) {
-    const list = m.ranked(undefined, now), on = [...list.filter((t) => t.state !== "done" && !t.quiet), ...list.filter((t) => t.state === "done"), ...list.filter((t) => t.quiet)];
+    const candidates = [...things.values()].map(t => ({
+      id: t.id, state: t.state, from: t.from, to: t.to,
+      signals: (of.get(keyOf("matter", t.id)) ?? []).flatMap(({ key, at }) =>
+        /^(person|word|project)\n/.test(key) && names.has(key) ? [{ key, at, person: key.startsWith("person\n") }] : []),
+    }));
+    const on = mapSelection(candidates, m.db.query(progressSQL).all() as Progress[], MIND, now);
     all = on.map((t) => ({ key: keyOf("matter", t.id), score: fresh(t.to, now), line: { why: "recent", at: t.to } }));
   } else {
     // Around somebody stands what they and the user went through: what still runs first, and no words, which are everywhere. Those are further out.

@@ -47,6 +47,8 @@ export function folk(all: readonly Shown[], id: string, details = false) {
       !quotes.some(q => line === q || (q.length >= 6 && line.includes(q)) || (line.length >= 6 && q.includes(line)));
   };
   const extra = details ? {
+    ...(p.circleHints?.length ? {circleHints:p.circleHints.map(({kind,count})=>({kind,count}))} : {}),
+    ...(p.kinPair ? {kinPair:{ref:p.kinPair.ref, id:p.kinPair.id, name:p.kinPair.name, role:p.kinPair.role, other:p.kinPair.other, state:p.kinPair.state}} : {}),
     ...(p.gist?.text && summary(p.gist.text) ? { gist: { text: p.gist.text } } : {}),
     moments: (p.moments ?? []).filter(m => summary(m.text)).map(({ text, sure, at }) => ({ text, sure, ...(Number.isFinite(Date.parse(at)) ? { day: dayOf(Date.parse(at)) } : {}) })),
     contacts: (p.contacts ?? []).filter(c => !c.old && (c.what === "email" || c.what === "phone"))

@@ -202,11 +202,18 @@ func (d *Service) Library(ctx context.Context, by, key, kind, query string, from
 		var list desk.Things
 		list, err = d.Things(ctx, key)
 		q := strings.ToLower(strings.TrimSpace(query))
-		if q == "" && from == 0 {
+		if q == "" && from == 0 && kind == "" {
 			x.Things.Pair = list.Pair
 		}
 		for _, v := range list.Matters {
 			if !strings.Contains(strings.ToLower(v.Title+" "+v.Outcome), q) {
+				continue
+			}
+			month := v.To.Local().Format("2006-01")
+			if !slices.Contains(x.Things.Months, month) {
+				x.Things.Months = append(x.Things.Months, month)
+			}
+			if kind != "" && kind != month {
 				continue
 			}
 			if x.Things.Total >= from && len(x.Things.Matters) < 30 {
@@ -234,4 +241,25 @@ func (d *Service) Library(ctx context.Context, by, key, kind, query string, from
 		err = errGone
 	}
 	return x, err
+}
+
+func (d *Service) HistoryThings(ctx context.Context, who string, span desk.MemoryRange) (desk.HistoryPage, error) {
+	x, err := d.Things(ctx, who)
+	if err != nil {
+		return desk.HistoryPage{}, err
+	}
+	if span.Start != "" {
+		x.Pair = nil
+		x.Matters = slices.DeleteFunc(x.Matters, func(t desk.Thing) bool {
+			day := t.To.Local().Format(time.DateOnly)
+			return day < span.Start || day > span.End
+		})
+	}
+	x.Total = len(x.Matters)
+	const size = 40
+	pages := (x.Total + size - 1) / size
+	span.Page = max(0, min(span.Page, pages-1))
+	start := span.Page * size
+	x.Matters = x.Matters[start:min(start+size, x.Total)]
+	return desk.HistoryPage{Things: x, History: &desk.MemoryHistory{MemoryRange: span, Pages: pages}}, nil
 }

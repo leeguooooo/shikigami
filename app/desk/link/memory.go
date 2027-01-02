@@ -100,3 +100,8 @@ func (c *Client) EditPhone(ctx context.Context, a desk.Action) (*desk.Question, 
 	}
 	return &desk.Question{PhoneEdit: true, ID: got.Ask.Question, Action: a, Detail: got.Ask.Detail}, nil
 }
+
+func (c *Client) HistoryThings(ctx context.Context, who string, span desk.MemoryRange) (x desk.HistoryPage, err error) {
+	err = c.recall(ctx, map[string]any{"who": who, "history": span}, &x)
+	return x, err
+}

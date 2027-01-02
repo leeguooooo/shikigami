@@ -231,7 +231,7 @@ export function stop(desk: Desk): void {
 export function forget(desk: Desk): void {
   stop(desk);
   stopGroupStudy(desk); forgetLines(desk.db);
-  desk.db.run("delete from local where k glob 'talk-wechat~*' or k glob 'fact:*' or k glob 'learned:*' or k glob 'trait:*' or k glob 'person:*' or k glob 'apart:*' or k glob 'pron:*' or k glob 'contact:*' or k glob 'own:*' or k glob 'impress:*' or k glob 'impress-gone:*' or k glob 'gist:*' or k glob 'met:*' or k glob 'heard:*' or k glob 'sweep:*' or k in ('circles','placed-work','unlinked','left','heirless','heard-no','heard-gone','no-names','talk'," + APPS.map((a) => "'talk-" + a + "',").join("") + "'know','projects','tidy','book','cards','past','friends','sweep','doubts-no') or k glob 'groups-*'");
+  desk.db.run("delete from local where k glob 'kin-pair:*' or k glob 'talk-wechat~*' or k glob 'fact:*' or k glob 'learned:*' or k glob 'trait:*' or k glob 'person:*' or k glob 'apart:*' or k glob 'pron:*' or k glob 'contact:*' or k glob 'own:*' or k glob 'impress:*' or k glob 'impress-gone:*' or k glob 'gist:*' or k glob 'met:*' or k glob 'heard:*' or k glob 'sweep:*' or k in ('circles','placed-work','unlinked','left','heirless','heard-no','heard-gone','no-names','talk'," + APPS.map((a) => "'talk-" + a + "',").join("") + "'know','projects','tidy','book','cards','past','friends','sweep','doubts-no') or k glob 'groups-*'");
   desk.set(FORGOT, Date.now());
   forgetFaces(desk);
 }

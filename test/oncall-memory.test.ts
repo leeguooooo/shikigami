@@ -118,6 +118,8 @@ test("the app asks before it forgets, and gets nothing for a paired phone or wit
   await call({ do: "hello", protocol: 1, locale: "zh" });
   expect(await call({ do: "memory" })).toMatchObject({ error: "unknown" });
   await call({ do: "hello", protocol: 1, locale: "zh", folks: true });
+  const request = { do: "memory", who: "slack:U0GU00001", history: { page: 0, start: "2026-12-28", end: "2026-12-28" } };
+  expect(await call(request)).toMatchObject({ error: "unknown" });
   const phone = await call({ do: "folks", query: "顾言" });
   const person = phone.ok.people[0];
   expect(person.id).not.toBe("wechat:wx_gu");
@@ -132,6 +134,11 @@ test("the app asks before it forgets, and gets nothing for a paired phone or wit
   expect(Object.keys(related.ok.matters[0]).sort()).toEqual(["outcome", "state", "title", "to"]);
   expect(await call({ do: "memory" })).toMatchObject({ error: "unknown" });
   await call({ do: "hello", protocol: 1, locale: "zh", people: true });
+  expect((await call(request)).ok).toMatchObject({ total: 1, history: { ...request.history, pages: 1 }, matters: [{ id: "a1" }] });
+  expect((await call({ ...request, who: "ou_other" })).ok).toMatchObject({ total: 0, matters: [] });
+  for (const change of [{ page: -1 }, { page: 0.5 }, { start: "2026-02-30" }, { end: "" }, { end: "2026-12-27" }]) {
+    expect(await call({ ...request, history: { ...request.history, ...change } })).toMatchObject({ error: "unknown" });
+  }
   expect((await call({ do: "memory" })).ok).toMatchObject({ total: 1 });
   expect((await call({ do: "memory", who: "wechat:wx_gu" })).ok).toMatchObject({ total: 1 });
   expect((await call({ do: "memory", query: "退款" })).ok.hits.length).toBeGreaterThan(0);
@@ -355,4 +362,31 @@ test("paired phone changes the local index only after the right confirmation", a
   expect(await call({do:"confirm",question:ask.question})).toHaveProperty("ok");
   expect(await call({do:"confirm",question:ask.question})).toHaveProperty("error");
   expect(page.title("a1")).toBeUndefined();
+});
+
+test("desktop history pages tied timestamps before looking up associations, including one person's quiet matters", () => {
+  const source = open();
+  source.sync();
+  const original = source.list("slack:U0GU00001")[0]!;
+  const start = new Date(2026, 11, 1).getTime(), after = new Date(2027, 0, 1).getTime();
+  const rows = Array.from({ length: 85 }, (_, i) => ({
+    ...original, id: String(i).padStart(2, "0"), state: "open" as const,
+    to: [start - 1, after, after - 1][i] ?? start,
+  }));
+  let checked = 0, linked = 0;
+  source.list = who => who === "slack:U0GU00001" || !who ? rows.slice().reverse() : [];
+  source.quiet = () => { checked++; return true; };
+  source.links = () => { linked++; return []; };
+  const local = memoryPage(() => desk, env, undefined, () => source);
+  const read = (page: number, who = "slack:U0GU00001") =>
+    local.view(who, { page, start: "2026-12-01", end: "2026-12-31" }) as { history: { page: number }; matters: { id: string }[] };
+  const first = read(0);
+  expect(first).toMatchObject({ total: 83, history: { page: 0, pages: 3 } });
+  expect(first.matters.length).toBe(40);
+  expect([checked, linked]).toEqual([40, 40]);
+  const all = [...first.matters, ...read(1).matters, ...read(2).matters];
+  expect(all.map(t => t.id)).toEqual(rows.slice(2).map(t => t.id));
+  expect(read(99, "")).toMatchObject({ history: { page: 2 }, total: 83 });
+  expect(read(0, "someone else")).toMatchObject({ history: { page: 0, pages: 0 }, total: 0, matters: [] });
+  source.close();
 });

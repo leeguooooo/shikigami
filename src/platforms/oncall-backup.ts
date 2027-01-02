@@ -24,7 +24,7 @@ import { leaveEnded, type OwnLeave } from "./lark/own-leave.ts";
 
 /** What goes back with a copy: the user's choices, and what is known of people and projects with how far the learning got. A name with a colon stands for all that begin with it. */
 export const GOES_BACK = ["locale", "trial", "zone", "notify", "awake", "trusted", "delegates", "selected", "project", "send-limit:", "note:", "first-ai:", "memo:", "widen:", "heard-off", "heard-no", "heard-gone", "no-names", "tagrules",
-  "person:", "met:", "apart:", "pron:", "contact:", "own:", "impress:", "impress-gone:", "gist:", "trait:", "fact:", "away:", "heard:", "circles", "placed-work", "people-hidden", "aside", "unlinked", "heirless", "nickasks", "projects", "left", "forgot", "friends",
+  "kin-pair:", "person:", "met:", "apart:", "pron:", "contact:", "own:", "impress:", "impress-gone:", "gist:", "trait:", "fact:", "away:", "heard:", "circles", "placed-work", "people-hidden", "aside", "unlinked", "heirless", "nickasks", "projects", "left", "forgot", "friends",
   "know", "past", "learned:", "tidy", "book", "cards", "reread", "talk", "talk-", "groups-", "sweep", "sweep:", "doubts-no", "groupstudy", "casual", "sparing"] as const;
 /** Those with rules of their own below. */
 export const OWN_RULE = ["plan", "paused", "shut:", "follow:", "mandate:", "leave:me", REVIEW] as const;

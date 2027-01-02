@@ -1,6 +1,8 @@
+import { dayOf } from "../dates.ts";
 // Build a separate graph from daily summaries. Desktop search, origins and
 // neighbours can include transcripts, notes and recordings even for a safe title.
 import { clean, flat, hash } from "../daily.ts";
+import { mapSelection, progressSQL, type Progress, type Signal } from "../map-selection.ts";
 import type { Matters } from "../matters.ts";
 import { asked } from "../pieces.ts";
 import { secretive } from "../secretive.ts";
@@ -17,7 +19,7 @@ export function libraryRequest(m: Record<string, unknown>): LibraryRequest | und
   if (typeof key !== "string" || key.length > 200 || key.trim() !== key ||
       typeof kind !== "string" || typeof query !== "string" || query.length > 100 ||
       typeof from !== "number" || !Number.isSafeInteger(from) || from < 0) return;
-  if (by !== "list" && from || by !== "map" && kind || by === "detail" && !key ||
+  if (by !== "list" && from || by !== "map" && kind && (by !== "list" || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(kind)) || by === "detail" && !key ||
       (by === "look" || by === "answer") && (key || !query.trim()) ||
       (by === "map" || by === "detail") && query) return;
   if (by === "map" && (key ? !["matter", "person", "word", "project"].includes(kind) : kind !== "")) return;
@@ -34,6 +36,7 @@ type Node = {
   line: string; state: string; edges: Map<Node, string>;
 };
 
+const HOME_SIZE = 10;
 function mapOf(centre: Node | undefined, matters: Node[]) {
   const mote = (n: Node) => ({
     kind: n.kind, ref: n.ref, id: n.ref, name: n.name, line: n.line, state: n.state,
@@ -41,7 +44,7 @@ function mapOf(centre: Node | undefined, matters: Node[]) {
   });
   const bond = (why: string, at: string, i = 0) => ({ why, at, i, n: 1 });
   const neighbours = centre ? [...centre.edges.keys()] : matters;
-  const closest = neighbours.slice(0, 10);
+  const closest = neighbours.slice(0, HOME_SIZE);
   const tied = (n: Node) => ({ ...mote(n), tie: bond(centre?.edges.get(n) ?? "recent", n.at), close: 1 });
   const outer = new Map<Node, ReturnType<typeof bond>[]>();
   closest.forEach((n, i) => {
@@ -56,7 +59,7 @@ function mapOf(centre: Node | undefined, matters: Node[]) {
     .map(([n, of]) => ({ ...mote(n), of, close: 0.5 }));
   return {
     centre: centre ? mote(centre) : { kind: "home", ref: "", id: "", name: "", n: matters.length },
-    near: closest.map(tied), far, rest: neighbours.slice(10, 40).map(tied), more: neighbours.length - closest.length,
+    near: closest.map(tied), far, rest: neighbours.slice(HOME_SIZE, 40).map(tied), more: neighbours.length - closest.length,
   };
 }
 
@@ -64,11 +67,11 @@ function mapOf(centre: Node | undefined, matters: Node[]) {
 // the graph and the card resolver, including before accounts are merged.
 export const libraryPersonRef = (id: string) => "card-" + opaque("person", id);
 
-type Source = Pick<Matters, "ranked" | "everyLink" | "steps" | "get">;
+type Source = Pick<Matters, "ranked" | "everyLink" | "steps" | "get"> & Partial<Pick<Matters, "list" | "db">>;
 type Suggestion = { id: string; a: string; b: string };
 const stepRef = (root: string, step: string) => opaque("step", JSON.stringify([root, step]));
 
-function projection(source: Source, keys: Iterable<string>, suggestion?: Suggestion) {
+function projection(source: Source, keys: Iterable<string>, suggestion?: Suggestion, opening = false) {
   const links = source.everyLink();
   const identifiers = new Set([...keys, ...links.filter(l => l.kind === "person").map(l => l.ref)].map(plain));
   function summary(value: string, limit: number): string {
@@ -81,14 +84,15 @@ function projection(source: Source, keys: Iterable<string>, suggestion?: Suggest
 
   const matters = new Map<string, Node>();
   const nodes = new Map<string, Node>();
-  const rows = source.ranked().flatMap(t => {
+  const input = opening && source.list ? source.list() : source.ranked();
+  const rows = input.flatMap(t => {
     const title = summary(t.title, 160);
     if (!title) return [];
     const id = opaque("matter", t.id), outcome = summary(t.outcome, 400), to = iso(t.to);
     const n: Node = { kind: "matter", ref: id, name: title, line: outcome, state: t.state, at: to, edges: new Map() };
     nodes.set(id, n);
     matters.set(t.id, n);
-    return [{ raw: t.id, n, row: { id, title, outcome, state: t.state, quiet: t.quiet, circle: t.circle,
+    return [{ raw: t.id, n, row: { id, title, outcome, state: t.state, quiet: "quiet" in t && t.quiet === true, circle: t.circle,
       waits: t.waits === "me" ? "me" : "", from: iso(t.from), to, origins: origins(to) } }];
   });
   const side = (raw: string) => {
@@ -136,8 +140,10 @@ export function phoneLibrary(source: Source, people: readonly LibraryPerson[], r
   const personRef = (p: LibraryPerson) => merged(p) ? p.id : libraryPersonRef(p.id);
   const card = key && (by === "list" || kind === "person") ? people.find(p => p.id === key || personRef(p) === key) : undefined;
   if (by === "list" && key && !card) return;
-  const home = by === "list" && !key && !query && !from;
-  const { summary, links, rows, matters, nodes, pair } = projection(source, accounts.keys(), home ? suggestion : undefined);
+  const home = by === "list" && !key && !kind && !query && !from;
+  const opening = by === "map" && !key;
+  const signals = new Map<Node, Signal[]>();
+  const { summary, links, rows, matters, nodes, pair } = projection(source, accounts.keys(), home ? suggestion : undefined, opening);
   for (const l of links) {
     const m = matters.get(l.matter);
     if (!m || (l.kind !== "person" && l.kind !== "word" && l.kind !== "project")) continue;
@@ -149,13 +155,24 @@ export function phoneLibrary(source: Source, people: readonly LibraryPerson[], r
     const n: Node = nodes.get(ref) ?? { kind: l.kind, ref, name, line: "", state: "", at: iso(l.at), edges: new Map() };
     nodes.set(ref, n);
     const why = p ? (l.why === "named" ? "named" : "with") : l.kind === "project" ? "project" : "topic";
+    if (opening && !m.edges.has(n)) {
+      // Only projected edges, after filtering and merging accounts.
+      const group = signals.get(m) ?? [];
+      group.push({ key: ref, at: l.at, person: !!p });
+      signals.set(m, group);
+    }
     n.edges.set(m, why);
     m.edges.set(n, why);
   }
   const selected = nodes.get(card ? personRef(card) : key);
   if (by === "map") {
     if (key && selected?.kind !== kind) return;
-    return mapOf(selected, [...matters.values()]);
+    if (selected) return mapOf(selected, [...matters.values()]);
+    const candidates = rows.map(({ raw, n, row }) => ({
+      id: raw, n, state: n.state, from: Date.parse(row.from), to: Date.parse(row.to), signals: signals.get(n) ?? [],
+    }));
+    const progress = source.db?.query(progressSQL).all() as Progress[] | undefined;
+    return mapOf(undefined, mapSelection(candidates, progress ?? [], HOME_SIZE, Date.now()).map(t => t.n));
   }
   const brief = ({ n, row }: typeof rows[number]) => ({ ...row, people: [...n.edges.keys()]
     .filter(x => x.kind === "person").map(x => ({ id: x.ref, name: x.name })) });
@@ -173,8 +190,16 @@ export function phoneLibrary(source: Source, people: readonly LibraryPerson[], r
   if (!q && (by === "look" || by === "answer")) return by === "look" ? { hits: [] } : { text: "", from: [] };
   const searchable = (n: Node) => [n.name, n.line, ...[...n.edges.keys()].map(x => x.name)].map(plain);
   if (by === "list") {
-    const found = rows.filter(({ n }) => (!key || (selected && n.edges.has(selected))) && (!q || searchable(n).some(s => s.includes(q))));
-    return { ...(pair ? { pair } : {}), matters: found.slice(from, from + 30).map(brief), total: found.length };
+    // Months come from visible rows for this person and query only. Never
+    // expose that a filtered-out private item exists in a particular month.
+    const months = new Set<string>();
+    const found = rows.filter(({ n, row }) => {
+      if ((key && (!selected || !n.edges.has(selected))) || (q && !searchable(n).some(s => s.includes(q)))) return false;
+      const month = dayOf(Date.parse(row.to)).slice(0,7);
+      months.add(month);
+      return !kind || month === kind;
+    });
+    return { ...(pair ? { pair } : {}), months:[...months].sort().reverse(), matters: found.slice(from, from + 30).map(brief), total: found.length };
   }
   // Extractive answers only. Each line is a displayed outcome or a dated
   // progress summary, with the matter that opens it. Never call desktop AI.
