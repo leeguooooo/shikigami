@@ -14,7 +14,7 @@ export interface GroupReader extends FriendReader {
   /** What was written in a group since then, with the user's own under the owner. */
   group(chat: string, from: number): Promise<LarkMessage[]>;
   /** How many are in it, the user too. Undefined: the app does not say. */
-  roster?(chat:string): Promise<string[]>;
+  commonGroups?(contacts: readonly string[]): Promise<Map<string, {chat:string; name:string}[]>>;
   size(chat: string): Promise<number | undefined>;
   title(chat: string): Promise<string>;
 }
